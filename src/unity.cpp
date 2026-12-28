@@ -11,6 +11,7 @@
 #include "game/characters.cpp"
 #include "game/gait.cpp"
 #include "game/map.cpp"
+#include "game/mapview.cpp"
 #include "game/city.cpp"
 #include "game/modules.cpp"
 #include "game/town.cpp"

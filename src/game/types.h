@@ -151,12 +151,12 @@ struct GameInput {
     bool sprint = false, block = false, heavyHeld = false;
     // Pressioni (valgono per un solo passo di simulazione).
     bool blockPressed = false, dodge = false, jump = false, light = false, heavy = false, heal = false, interact = false,
-         lock = false, pause = false, crouch = false, art = false;
+         lock = false, pause = false, crouch = false, art = false, map = false;
     bool up = false, down = false, left = false, right = false, confirm = false, back = false;
     int mouseX = -1, mouseY = -1;
     bool mouseMoved = false, click = false;
     void clearEdges() {
-        blockPressed = dodge = jump = light = heavy = heal = interact = lock = pause = crouch = art = false;
+        blockPressed = dodge = jump = light = heavy = heal = interact = lock = pause = crouch = art = map = false;
         up = down = left = right = confirm = back = mouseMoved = click = false;
     }
 };

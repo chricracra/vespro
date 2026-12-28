@@ -815,6 +815,47 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.step();
     rep.check(g.mode == M_PLAY, "Riprendi torna al gioco");
 
+    // La carta, e il viaggio scelto cliccandoci sopra.
+    bot.in.map = true;
+    bot.step();
+    rep.check(g.mode == M_MAP, "M apre la mappa");
+    bot.in = GameInput();
+    bot.in.map = true;
+    bot.step();
+    rep.check(g.mode == M_PLAY, "M la richiude");
+    bot.in = GameInput();
+    {
+        const uint32_t before = g.lanternMask;
+        const int cur = g.curLantern;
+        const Vec3 where = g.player().pos;
+        g.lanternMask = 0xFFF;
+        int inside = 0;
+        for (const Lantern& l : g.world.lanterns) {
+            float x, y;
+            inside += g.mapPoint(l.pos, x, y);
+        }
+        rep.check(inside == (int)g.world.lanterns.size(), "tutti i lumini stanno dentro la carta");
+        g.mode = M_TRAVEL;
+        g.menuSel = 0;
+        const std::vector<MenuRect> rows = g.menuRects((int)g.menuItems().size());
+        rep.check(rows.front().y > 0 && rows.back().y + rows.back().h <= g.screenH && rows.front().x + rows.front().w <= g.mapRect().x,
+                  "l'elenco dei lumini sta nello schermo, di fianco alla carta");
+        float x, y;
+        g.mapPoint(g.world.lanterns[7].pos, x, y);
+        bot.in.mouseX = (int)x;
+        bot.in.mouseY = (int)y;
+        bot.in.mouseMoved = bot.in.click = true;
+        bot.step();
+        bot.in = GameInput();
+        rep.check(g.mode != M_TRAVEL && distXZ(g.player().pos, g.world.lanterns[7].pos) < 6.0f, "un click sulla carta porta a quel lumino");
+        g.lanternMask = before;
+        g.curLantern = cur;
+        g.mode = M_PLAY;
+        g.player().pos = g.player().prevPos = where;
+        g.player().state = ST_IDLE;
+        bot.idle(0.5f);
+    }
+
     // Salto e schivata
     bot.in.jump = true;
     bot.step(12);
@@ -1494,6 +1535,18 @@ int runMemories(const std::wstring& dir) {
     visit(g.world.brunoLights[0], {0, 0, 1}, "lumino_spento");
     visit(g.world.brunoLights[1], {0, 0, 1}, "lumino_acceso");
     visit(g.world.ghostSpots[1], {0, 0, -1}, "apparizione");
+    // La carta: a meta partita, e come si sceglie un lumino.
+    g.photoCam = false;
+    g.story.ada = AD_ASKED;
+    g.story.bruno = BR_ASKED;
+    g.story.lumini = 1;
+    g.bossDead[0] = true;
+    g.lanternMask = 0x35F;
+    g.mode = M_MAP;
+    shot("mappa");
+    g.mode = M_TRAVEL;
+    g.menuSel = 5;
+    shot("viaggio");
     return 0;
 }
 

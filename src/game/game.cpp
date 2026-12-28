@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include "game.h"
+#include "mapview.h"
 
 void Game::init(bool persistData) {
     persist = persistData;
@@ -285,7 +286,23 @@ void Game::update(const GameInput& in, float dt) {
             audio::play(SFX_UI_OK);
         }
         break;
+    case M_MAP:
+        for (Actor& a : actors) {
+            a.prevPos = a.pos;
+            a.prevYaw = a.yaw;
+        }
+        if (in.map || in.pause || in.back || in.confirm || in.click) {
+            mode = M_PLAY;
+            captureRequested = true;
+            audio::play(SFX_UI_OK);
+        }
+        break;
     case M_PLAY:
+        if (in.map && !memory && player().alive()) {
+            openMode(M_MAP);
+            audio::play(SFX_UI_OK);
+            break;
+        }
         if (in.pause) {
             openMode(M_PAUSE);
             audio::play(SFX_UI_OK);
@@ -608,6 +625,23 @@ std::vector<std::string> Game::menuItems() const {
     return v;
 }
 
+MenuRect Game::mapRect() const {
+    const float s = screenH / 720.0f;
+    const float h = 640.0f * s, w = h * (MapImage::kEast - MapImage::kWest) / (MapImage::kNorth - MapImage::kSouth);
+    // Nel viaggio la carta fa posto all'elenco dei lumini, a sinistra.
+    const float x = mode == M_TRAVEL ? maxf((screenW - w) * 0.5f + 170.0f * s, 340.0f * s) : (screenW - w) * 0.5f;
+    return {x, 56.0f * s, w, h};
+}
+
+bool Game::mapPoint(const Vec3& p, float& x, float& y) const {
+    float u, v;
+    MapImage::uv(p, u, v);
+    const MenuRect m = mapRect();
+    x = m.x + u * m.w;
+    y = m.y + v * m.h;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+}
+
 std::vector<MenuRect> Game::menuRects(int count) const {
     float s = screenH / 720.0f;
     float h = (optionPage() || mode == M_JOURNAL ? 36.0f : (mode == M_CONTROLS || mode == M_DIALOG ? 40.0f : 46.0f)) * s;
@@ -618,8 +652,15 @@ std::vector<MenuRect> Game::menuRects(int count) const {
     if (mode == M_CONTROLS) y = screenH - 92.0f * s;
     if (mode == M_TECHNIQUES) y = screenH - 70.0f * s;
     if (mode == M_LANTERN || mode == M_LEVELUP || mode == M_TRAVEL) y = screenH * 0.36f;
+    float x = (screenW - w) * 0.5f;
+    if (mode == M_TRAVEL) {   // dodici lumini: righe basse, di fianco alla carta
+        w = 320.0f * s;
+        h = 36.0f * s;
+        x = mapRect().x - 336.0f * s;
+        y = 128.0f * s;
+    }
     std::vector<MenuRect> r;
-    for (int i = 0; i < count; i++) r.push_back({(screenW - w) * 0.5f, y + i * h, w, h});
+    for (int i = 0; i < count; i++) r.push_back({x, y + i * h, w, h});
     return r;
 }
 
@@ -638,6 +679,15 @@ void Game::updateMenu(const GameInput& in) {
     for (int i = 0; i < n; i++) {
         const MenuRect& r = rects[i];
         if (in.mouseX >= r.x && in.mouseX < r.x + r.w && in.mouseY >= r.y && in.mouseY < r.y + r.h) hover = i;
+    }
+    if (mode == M_TRAVEL) {   // si puo scegliere il lumino anche sulla carta
+        const float reach = 15.0f * screenH / 720.0f;
+        for (int k = 0, row = 0; k < (int)world.lanterns.size(); k++) {
+            if (!(lanternMask & (1u << k))) continue;
+            float x, y;
+            if (mapPoint(world.lanterns[k].pos, x, y) && std::fabs(in.mouseX - x) < reach && std::fabs(in.mouseY - y) < reach) hover = row;
+            row++;
+        }
     }
     if (in.mouseMoved && hover >= 0 && hover != menuSel) {
         menuSel = hover;

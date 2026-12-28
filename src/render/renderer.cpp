@@ -221,6 +221,7 @@ void Renderer::loadingFrame(const char* title, float amount) {
         return (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24);
     };
     ui.clear();
+    imageRuns.clear();
     text(w / 2, h * 0.38f, 84 * s, "V E S P R O", col(222, 190, 128), 1);
     text(w / 2, h * 0.56f, 26 * s, title, col(176, 166, 152), 1);
     float bw = 420 * s, bh = 4 * s, x = w / 2 - bw / 2, y = h * 0.62f;
@@ -296,6 +297,10 @@ bool Renderer::createUiPipeline() {
     if (!v || !p) return false;
     CHECK(dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vsUi));
     CHECK(dev->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &psUi));
+    ID3DBlob* pic = compileCached(kUiHlsl, "psImage", "ps_5_0");
+    if (!pic) return false;
+    CHECK(dev->CreatePixelShader(pic->GetBufferPointer(), pic->GetBufferSize(), nullptr, &psImage));
+    pic->Release();
     const D3D11_INPUT_ELEMENT_DESC uil[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -721,6 +726,7 @@ void Renderer::begin(const Camera& c, const Environment& e) {
     lights.clear();
     particles.clear();
     ui.clear();
+    imageRuns.clear();
     view = lookAtLH(cam.eye, cam.target, {0, 1, 0});
     proj = perspectiveLH(cam.fovY, (float)backW / (float)std::max(backH, 1), 0.2f, 2200.0f);
     viewProj = view * proj;
@@ -1462,6 +1468,35 @@ void Renderer::quad(float x, float y, float w, float h, float u0, float v0, floa
 void Renderer::rect(float x, float y, float w, float h, uint32_t color) {
     quad(x, y, w, h, whiteU, whiteV, whiteU, whiteV, color, color);
 }
+bool Renderer::setUiImage(const uint32_t* rgba, int w, int h) {
+    if (!dev) return false;
+    D3D11_TEXTURE2D_DESC d = {};
+    d.Width = (UINT)w;
+    d.Height = (UINT)h;
+    d.MipLevels = 0;
+    d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    ID3D11Texture2D* tex = nullptr;
+    CHECK(dev->CreateTexture2D(&d, nullptr, &tex));
+    release(imageSrv);
+    CHECK(dev->CreateShaderResourceView(tex, nullptr, &imageSrv));
+    ctx->UpdateSubresource(tex, 0, nullptr, rgba, (UINT)w * 4, 0);
+    ctx->GenerateMips(imageSrv);
+    tex->Release();
+    return true;
+}
+void Renderer::image(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t tint) {
+    const int from = (int)ui.size();
+    quad(x, y, w, h, u0, v0, u1, v1, tint, tint);
+    if ((int)ui.size() > from) imageRuns.push_back({from, (int)ui.size()});
+}
+void Renderer::triangle(float ax, float ay, float bx, float by, float cx, float cy, uint32_t color) {
+    if ((int)ui.size() + 3 > kMaxUiVerts) return;
+    ui.insert(ui.end(), {{ax, ay, whiteU, whiteV, color}, {bx, by, whiteU, whiteV, color}, {cx, cy, whiteU, whiteV, color}});
+}
 void Renderer::rectGradient(float x, float y, float w, float h, uint32_t left, uint32_t right) {
     quad(x, y, w, h, whiteU, whiteV, whiteU, whiteV, left, right);
 }
@@ -1517,10 +1552,24 @@ void Renderer::flushUi() {
     ctx->VSSetConstantBuffers(0, 1, &cbUi);
     ctx->PSSetShaderResources(0, 1, &atlasSrv);
     ctx->PSSetSamplers(2, 1, &smpLinear);
-    ctx->Draw((UINT)ui.size(), 0);
+    int done = 0;
+    for (const std::pair<int, int>& run : imageRuns) {
+        if (run.first > done) ctx->Draw((UINT)(run.first - done), (UINT)done);
+        if (imageSrv) {
+            ctx->PSSetShader(psImage, nullptr, 0);
+            ctx->PSSetShaderResources(0, 1, &imageSrv);
+            ctx->Draw((UINT)(run.second - run.first), (UINT)run.first);
+            ctx->PSSetShader(psUi, nullptr, 0);
+            ctx->PSSetShaderResources(0, 1, &atlasSrv);
+        }
+        done = run.second;
+    }
+    if ((int)ui.size() > done) ctx->Draw((UINT)(ui.size() - done), (UINT)done);
+    imageRuns.clear();
     ID3D11ShaderResourceView* none = nullptr;
     ctx->PSSetShaderResources(0, 1, &none);
     ui.clear();
+    imageRuns.clear();
 }
 
 bool Renderer::project(const Vec3& p, float& sx, float& sy) const {
@@ -1653,7 +1702,7 @@ void Renderer::shutdown() {
     release(bsOpaque); release(bsPremul); release(bsAdd);
     release(dsWrite); release(dsRead); release(dsOff);
     release(rsSolid); release(rsShadow);
-    release(atlasSrv); release(albedoArray); release(nraArray);
+    release(atlasSrv); release(albedoArray); release(nraArray); release(imageSrv); release(psImage);
     for (Sky& s : skies) { release(s.full); release(s.env); }
     for (TimerSet& t : timers) {
         release(t.disjoint);

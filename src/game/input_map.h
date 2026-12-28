@@ -38,6 +38,7 @@ struct InputMapper {
         out.interact |= r.keyHit['E'] || padHit(XINPUT_GAMEPAD_Y);
         out.lock |= r.keyHit['Q'] || (captured && r.mouseHit[2]) || padHit(XINPUT_GAMEPAD_RIGHT_THUMB);
         out.pause |= r.keyHit[VK_ESCAPE] || padHit(XINPUT_GAMEPAD_START);
+        out.map |= r.keyHit['M'] || padHit(XINPUT_GAMEPAD_BACK);
 
         // Menu
         stickCooldown -= dt;

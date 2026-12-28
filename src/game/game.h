@@ -6,7 +6,7 @@
 #include "types.h"
 #include "world.h"
 
-enum Mode { M_TITLE, M_PLAY, M_PAUSE, M_OPTIONS, M_CONTROLS, M_LANTERN, M_LEVELUP, M_TRAVEL, M_ENDING, M_GRAPHICS, M_TECHNIQUES, M_INTRO, M_DIALOG, M_NOTE, M_JOURNAL };
+enum Mode { M_TITLE, M_PLAY, M_PAUSE, M_OPTIONS, M_CONTROLS, M_LANTERN, M_LEVELUP, M_TRAVEL, M_ENDING, M_GRAPHICS, M_TECHNIQUES, M_INTRO, M_DIALOG, M_NOTE, M_JOURNAL, M_MAP };
 enum Buffered { B_NONE, B_LIGHT, B_HEAVY, B_DODGE, B_JUMP, B_HEAL, B_ART };
 constexpr float kChargeNeeded = 0.45f;   // tenuta minima per il colpo caricato
 constexpr float kArtCost = 50.0f;        // Fervore speso dall'arte della lama
@@ -195,6 +195,8 @@ public:
     bool helpPage() const { return mode == M_CONTROLS || mode == M_TECHNIQUES; }
     std::vector<std::string> menuItems() const;
     std::vector<MenuRect> menuRects(int count) const;
+    MenuRect mapRect() const;                 // dove sta la carta di Pisa, in punti dello schermo
+    bool mapPoint(const Vec3& p, float& x, float& y) const;
 
     // Combattimento
     void startAttack(int actor, int attack);

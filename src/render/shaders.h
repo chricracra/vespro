@@ -1023,4 +1023,9 @@ float4 psMain(V i) : SV_Target {
     float a = gAtlas.Sample(sLin, i.uv).r * i.col.a;
     return float4(i.col.rgb * a, a);
 }
+// La mappa: un'immagine a colori al posto dell'atlante dei caratteri.
+float4 psImage(V i) : SV_Target {
+    float3 c = gAtlas.Sample(sLin, i.uv).rgb * i.col.rgb;
+    return float4(c * i.col.a, i.col.a);
+}
 )HLSL";

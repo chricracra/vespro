@@ -185,6 +185,11 @@ public:
     void text(float x, float y, float size, const char* utf8, uint32_t color, int align = 0, bool shadow = true);
     float textWidth(float size, const char* utf8) const;
     void flushUi();
+    // L'immagine della mappa e i triangoli per i segnali che ci stanno sopra.
+    bool hasUiImage() const { return imageSrv != nullptr; }
+    bool setUiImage(const uint32_t* rgba, int w, int h);
+    void image(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t tint);
+    void triangle(float ax, float ay, float bx, float by, float cx, float cy, uint32_t color);
 
     void present(bool vsync);
     bool screenshot(const std::wstring& path);
@@ -343,6 +348,9 @@ private:
     std::vector<LightRec> lights;
     std::vector<PVertex> particles;
     std::vector<UiVertex> ui;
+    std::vector<std::pair<int, int>> imageRuns;   // tratti di 'ui' che usano l'immagine
+    ID3D11ShaderResourceView* imageSrv = nullptr;
+    ID3D11PixelShader* psImage = nullptr;
     std::vector<std::pair<uint32_t, Glyph>> glyphs;
     float glyphHeight = 1, glyphPad = 0, whiteU = 0, whiteV = 0;
 

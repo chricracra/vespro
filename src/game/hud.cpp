@@ -1,5 +1,6 @@
 // Interfaccia: HUD, menu, avvisi e finale.
 #include "scene.h"
+#include "mapview.h"
 
 namespace {
 
@@ -21,13 +22,13 @@ static void menu(Game& g, Renderer& r, float s) {
     for (int i = 0; i < (int)items.size(); i++) {
         const MenuRect& m = rects[i];
         bool sel = i == g.menuSel;
-        float size = (g.optionPage() ? 24.0f : 29.0f) * s;
+        float size = (g.optionPage() || g.mode == M_TRAVEL ? 22.0f : 29.0f) * s;
         if (sel) {
             float cy = m.y + m.h * 0.08f, ch = m.h * 0.84f;
             r.rectGradient(m.x, cy, m.w * 0.5f, ch, rgba(160, 110, 40, 0.0f), rgba(160, 110, 40, 0.55f));
             r.rectGradient(m.x + m.w * 0.5f, cy, m.w * 0.5f, ch, rgba(160, 110, 40, 0.55f), rgba(160, 110, 40, 0.0f));
         }
-        r.text(g.screenW * 0.5f, m.y + (m.h - size) * 0.5f, size, items[i].c_str(),
+        r.text(m.x + m.w * 0.5f, m.y + (m.h - size) * 0.5f, size, items[i].c_str(),
                sel ? rgba(255, 232, 180) : rgba(200, 192, 180), 1);
     }
 }
@@ -53,16 +54,17 @@ static void controlsPage(Game& g, Renderer& r, float s) {
         {"Aggancia il bersaglio", "Q o click centrale", "R3"},
         {"Bevi la fiala", "R", "X"},
         {"Interagisci", "E", "Y"},
+        {"Mappa di Pisa", "M", "View"},
         {"Pausa", "Esc", "Start"},
         {"Schermo intero", "Alt + Invio", "—"},
     };
     float cx = g.screenW * 0.5f, y = 106 * s;
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 17; i++) {
         uint32_t c = i == 0 ? rgba(230, 190, 110) : rgba(225, 218, 205);
         r.text(cx - 100 * s, y, 20 * s, rows[i][0], c, 2);
         r.text(cx - 40 * s, y, 20 * s, rows[i][1], c);
         r.text(cx + 250 * s, y, 20 * s, rows[i][2], c);
-        y += (i == 0 ? 33 : 29) * s;
+        y += (i == 0 ? 31 : 27.5f) * s;
     }
     r.text(cx, y + 2 * s, 18 * s, "Una lama rossa che brilla annuncia un colpo che non si può deviare: schiva o salta.", rgba(255, 150, 130), 1);
 }
@@ -195,6 +197,7 @@ static void playHud(Game& g, Renderer& r, float s) {
                            : !g.bossDead[4] ? "Raggiungi la Torre Pendente"
                                             : "Torna al Pendolo";
         r.text(W - 32 * s, 30 * s, 21 * s, goal, rgba(232, 214, 170, 0.92f), 2);
+        r.text(W - 32 * s, 56 * s, 16 * s, "M  —  mappa", rgba(200, 190, 170, 0.7f), 2);
     }
 
     // Suggerimenti iniziali
@@ -393,6 +396,133 @@ static void endingScreen(Game& g, Renderer& r, float s) {
 }
 }  // namespace
 
+// ---------------------------------------------------------------- La carta di Pisa
+
+enum MarkKind { MARK_GOAL, MARK_PERSON, MARK_LIGHT, MARK_ECHOES };
+struct MapMark {
+    Vec3 pos;
+    const char* label;
+    int kind;
+};
+
+// Che cosa segnare: dove va la storia, chi ti aspetta (solo chi hai gia conosciuto), che cosa hai lasciato in giro.
+static std::vector<MapMark> mapMarks(const Game& g) {
+    std::vector<MapMark> v;
+    const World& w = g.world;
+    auto arena = [&](int i, const char* label) { v.push_back({{w.arenas[i].x, 0, w.arenas[i].z}, label, MARK_GOAL}); };
+    if (g.defending) v.push_back({w.kinzicaSpot, "Kinzica", MARK_GOAL});
+    else if (!g.bossDead[0]) arena(0, "Il Ponte");
+    else if (!g.bossDead[1] || !g.bossDead[2] || !g.story.voices()) {
+        if (!g.bossDead[1]) arena(1, "La Promessa");
+        if (!g.bossDead[2]) arena(2, "Il Ferro");
+        if (!g.story.voices())
+            v.push_back(g.story.ada == AD_NONE ? MapMark{w.adaSpot, "Le Voci", MARK_GOAL}
+                        : g.story.ada == AD_ASKED ? MapMark{w.tommasoSpot, "Tommaso", MARK_GOAL} : MapMark{w.adaSpot, "Ada", MARK_GOAL});
+    } else if (!g.bossDead[3] || g.story.count == CT_NONE) arena(3, "La Muda");
+    else if (!g.bossDead[4]) arena(4, "La Torre");
+    else v.push_back({w.bellPos, "Il Pendolo", MARK_GOAL});
+
+    if (g.story.bruno != BR_NONE) v.push_back({w.brunoSpot, "Bruno", MARK_PERSON});
+    if (g.story.bruno == BR_ASKED)
+        for (int i = 0; i < 4; i++)
+            if (!((g.story.lumini >> i) & 1u)) v.push_back({w.brunoLights[i], "", MARK_LIGHT});
+    if (g.story.ada == AD_TRUTH || g.story.ada == AD_LIE) v.push_back({g.story.ada == AD_TRUTH ? w.tommasoSpot : w.adaSpot, "Ada", MARK_PERSON});
+    if (g.dropActive) v.push_back({g.dropPos, "I tuoi echi", MARK_ECHOES});
+    return v;
+}
+
+static void diamond(Renderer& r, float x, float y, float size, uint32_t color) {
+    r.triangle(x, y - size, x + size, y, x - size, y, color);
+    r.triangle(x, y + size, x - size, y, x + size, y, color);
+}
+
+static void dot(Renderer& r, float x, float y, float radius, uint32_t color) {
+    for (int i = 0; i < 12; i++) {
+        const float a = TAU * i / 12, b = TAU * (i + 1) / 12;
+        r.triangle(x, y, x + std::cos(a) * radius, y + std::sin(a) * radius, x + std::cos(b) * radius, y + std::sin(b) * radius, color);
+    }
+}
+
+static void mapScreen(Game& g, Renderer& r, float s) {
+    if (!r.hasUiImage()) {
+        const MapImage img = paintMap(g.world.map);
+        r.setUiImage(img.px.data(), MapImage::kW, MapImage::kH);
+    }
+    const float W = (float)g.screenW, H = (float)g.screenH;
+    const MenuRect m = g.mapRect();
+    r.rect(0, 0, W, H, rgba(6, 5, 5, 0.82f));
+    r.rect(m.x - 4 * s, m.y - 4 * s, m.w + 8 * s, m.h + 8 * s, rgba(96, 72, 44));
+    r.image(m.x, m.y, m.w, m.h, 0, 0, 1, 1, rgba(255, 255, 255));
+
+    static const struct {
+        float x, z;
+        const char* name;
+    } places[] = {{-520, 735, "Piazza dei Miracoli"}, {-408, 815, "Torre"},          {-95, 420, "Piazza dei Cavalieri"},
+                  {62, 205, "Borgo Stretto"},         {62, 112, "Vettovaglie"},       {-405, 262, "Via Santa Maria"},
+                  {-285, 40, "Lungarno Pacinotti"},   {-215, -66, "Lungarno Gambacorti"}, {92, -14, "Ponte di Mezzo"},
+                  {-30, -112, "Logge di Banchi"},     {-365, -118, "La Spina"},       {-700, -385, "San Paolo a Ripa"},
+                  {-880, -262, "Cittadella"},         {430, -455, "Giardino Scotto"}, {-60, -265, "Corso Italia"}};
+    for (const auto& p : places) {
+        float x, y;
+        if (g.mapPoint({p.x, 0, p.z}, x, y)) r.text(x, y - 7 * s, 14 * s, p.name, rgba(52, 34, 20), 1, false);
+    }
+
+    // I lumini: accesi d'oro, quelli ancora da trovare appena accennati.
+    const bool travel = g.mode == M_TRAVEL;
+    for (int k = 0, row = 0; k < (int)g.world.lanterns.size(); k++) {
+        float x, y;
+        const bool lit = (g.lanternMask & (1u << k)) != 0;
+        const bool chosen = lit && travel && row == g.menuSel;
+        if (lit) row++;
+        if (!g.mapPoint(g.world.lanterns[k].pos, x, y)) continue;
+        if (!lit) {
+            dot(r, x, y, 3.5f * s, rgba(70, 52, 36, 0.75f));
+            continue;
+        }
+        if (chosen) dot(r, x, y, (12.0f + 2.0f * std::sin(g.time * 5.0f)) * s, rgba(255, 255, 255, 0.85f));
+        dot(r, x, y, 7 * s, rgba(50, 30, 12));
+        dot(r, x, y, 5 * s, rgba(255, 196, 60));
+        if (chosen) r.text(x, y + 14 * s, 17 * s, g.world.lanterns[k].name, rgba(255, 244, 214), 1);
+    }
+
+    for (const MapMark& k : mapMarks(g)) {
+        float x, y;
+        if (!g.mapPoint(k.pos, x, y)) continue;
+        if (k.kind == MARK_GOAL) {
+            const float size = (10.0f + 1.5f * std::sin(g.time * 4.0f)) * s;
+            diamond(r, x, y, size + 2.5f * s, rgba(40, 8, 6));
+            diamond(r, x, y, size, rgba(214, 56, 40));
+        } else if (k.kind == MARK_LIGHT) {
+            dot(r, x, y, 5.5f * s, rgba(40, 20, 40));
+            dot(r, x, y, 4 * s, rgba(255, 150, 190));
+        } else {
+            diamond(r, x, y, 8.5f * s, rgba(10, 24, 30));
+            diamond(r, x, y, 6 * s, k.kind == MARK_ECHOES ? rgba(160, 235, 255) : rgba(90, 200, 130));
+        }
+        if (k.label[0]) r.text(x, y - 27 * s, 17 * s, k.label, k.kind == MARK_GOAL ? rgba(255, 214, 190) : rgba(226, 246, 230), 1);
+    }
+
+    // Tu: una punta che guarda dove guardi.
+    float px, py;
+    if (g.mapPoint(g.player().pos, px, py)) {
+        const float fx = std::sin(g.player().yaw), fy = -std::cos(g.player().yaw);
+        auto arrow = [&](float k, uint32_t color) {
+            r.triangle(px + fx * 13 * k, py + fy * 13 * k, px - fx * 8 * k - fy * 8 * k, py - fy * 8 * k + fx * 8 * k, px - fx * 3 * k, py - fy * 3 * k, color);
+            r.triangle(px + fx * 13 * k, py + fy * 13 * k, px - fx * 3 * k, py - fy * 3 * k, px - fx * 8 * k + fy * 8 * k, py - fy * 8 * k - fx * 8 * k, color);
+        };
+        arrow(1.45f * s, rgba(20, 10, 6));
+        arrow(1.0f * s, rgba(255, 250, 235));
+    }
+
+    r.text(m.x + m.w * 0.5f, 14 * s, 30 * s, travel ? "Viaggia" : "Pisa", rgba(236, 200, 120), 1);
+    r.text(m.x + 4 * s, m.y + m.h + 6 * s, 14 * s, "© OpenStreetMap contributors", rgba(190, 180, 160, 0.8f));
+    r.text(m.x + m.w - 4 * s, m.y + m.h + 6 * s, 15 * s,
+           travel ? "Invio o click: vai   ·   Esc: indietro"
+                  : g.story.bruno == BR_ASKED ? "Rosso: la storia  ·  Verde: chi conosci  ·  Oro: lumini  ·  Rosa: i lumini di Rosa  ·  M: chiudi"
+                                              : "Rosso: la storia   ·   Verde: chi conosci   ·   Oro: lumini   ·   M: chiudi",
+           rgba(215, 205, 185), 2);
+}
+
 void drawHud(Game& g, Renderer& r) {
     float s = g.screenH / 720.0f;
     float W = (float)g.screenW, H = (float)g.screenH;
@@ -429,11 +559,17 @@ void drawHud(Game& g, Renderer& r) {
         menu(g, r, s);
         break;
     }
+    case M_MAP:
+        mapScreen(g, r, s);
+        break;
+    case M_TRAVEL:
+        mapScreen(g, r, s);
+        menu(g, r, s);
+        break;
     case M_LANTERN:
-    case M_LEVELUP:
-    case M_TRAVEL: {
+    case M_LEVELUP: {
         r.rect(W * 0.5f - 290 * s, H * 0.13f, 580 * s, H * 0.74f, rgba(8, 7, 7, 0.82f));
-        const char* title = g.mode == M_LANTERN ? g.world.lanterns[g.curLantern].name : g.mode == M_LEVELUP ? "Potenzia" : "Viaggia";
+        const char* title = g.mode == M_LANTERN ? g.world.lanterns[g.curLantern].name : "Potenzia";
         r.text(W * 0.5f, H * 0.13f + 22 * s, 36 * s, title, rgba(236, 200, 120), 1);
         ornament(r, W * 0.5f, H * 0.13f + 70 * s, 220 * s, s);
         std::string info = "Livello " + std::to_string(g.level()) + "     Echi " + std::to_string(g.echoes);

@@ -62,6 +62,9 @@ struct CityBuilder {
     // Quadrilatero piano a-b-c-d (in giro).
     void quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& n, const Vec3& tint, int mat,
               Lod lod = LOD_ALL, Layer layer = L_SOLID);
+    // Vetro di una finestra, con gli stessi quattro angoli di quad (basso-basso-alto-alto): la shader vi disegna la stanza.
+    void pane(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& n, const Vec3& tint, bool shop, float seed,
+              Lod lod = LOD_ALL, Layer layer = L_SOLID);
     // Superficie orizzontale (poligono anche con buchi), rivolta in alto.
     void floor(const std::vector<P2>& ring, const std::vector<std::vector<P2>>& holes, float y, const Vec3& tint, int mat,
                Lod lod = LOD_ALL);

@@ -1820,13 +1820,16 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     look(0, 322, 0, 0.02f, L"18_miracoli");
     look(-3, 357, 0.1f, 0.12f, L"19_galileo");
     g.story.galileo = GL_LISTEN;
+    for (int k = 0; k < 4; k++) g.bossDead[k] = true;   // il Pendente aspetta dopo gli altri quattro
+    for (int k : {SEEN_MEM_SPIRES, SEEN_MEM_MARKET, SEEN_MEM_FALL, SEEN_WEIGHTS}) g.story.markSeen((decltype(SEEN_WEIGHTS))k);   // niente ricordi in mezzo
+    g.spawnActors();
     teleport(0, 371, 0);
     run(0.6f);
     bot.skipTalk();
     bot.in.lock = true;
     run(1.8f);
     shot(L"20_pendente");
-    g.actors[g.bossActor[2]].hp = g.actors[g.bossActor[2]].maxHp * 0.45f;
+    if (g.bossActor[4] >= 0) g.actors[g.bossActor[4]].hp = g.actors[g.bossActor[4]].maxHp * 0.45f;
     run(3.6f);
     shot(L"21_pendente_fase2");
     g.story.count = CT_HUNGER;
@@ -1911,7 +1914,9 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     bot.skipTalk();
     measure("Lungarno nativa");
     shot(L"32_lungarno_nativa");
-    for (bool& d : g.bossDead) d = false;
+    for (int k = 0; k < 5; k++) g.bossDead[k] = k < 4;
+    g.memory = MEM_NONE;
+    g.story.count = CT_NAMES;
     g.curLantern = 5;
     g.story.markSeen(SEEN_PENDENTE);
     g.spawnActors();
@@ -1922,7 +1927,7 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     bot.skipTalk();
     bot.in.lock = true;
     run(1.8f);
-    g.actors[g.bossActor[2]].hp = g.actors[g.bossActor[2]].maxHp * 0.45f;
+    if (g.bossActor[4] >= 0) g.actors[g.bossActor[4]].hp = g.actors[g.bossActor[4]].maxHp * 0.45f;
     run(3.6f);
     measure("Boss finale nativa");
     shot(L"33_boss_finale_nativa");

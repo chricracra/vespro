@@ -600,6 +600,7 @@ std::vector<std::string> Game::menuItems() const {
              "Luci dinamiche: " + onOff(g.dynamicLights),
              std::string("Personaggi: ") + (g.sculpted ? "Scolpiti" : "Classici"),
              "Usura delle superfici: " + onOff(g.wear),
+             "Interni alle finestre: " + onOff(g.rooms),
              "Indietro"};
         break;
     }    case M_CONTROLS:
@@ -733,6 +734,7 @@ void Game::menuAdjust(int i, int dir) {
         case 11: g.dynamicLights = !g.dynamicLights; break;
         case 12: g.sculpted = !g.sculpted; break;
         case 13: g.wear = !g.wear; break;
+        case 14: g.rooms = !g.rooms; break;
         default: return;
         }
     } else {
@@ -1078,10 +1080,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted, g.wear);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1106,6 +1108,7 @@ void Game::loadSettings() {
         else if (k == "lights") g.dynamicLights = v != 0;
         else if (k == "sculpted") g.sculpted = v != 0;
         else if (k == "wear") g.wear = v != 0;
+        else if (k == "rooms") g.rooms = v != 0;
         else if (k == "scale") g.renderScale = range(50, 150);
         else if (k == "vsync") g.vsync = v != 0;
         else if (k == "fullscreen") g.fullscreen = v != 0;

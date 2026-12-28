@@ -47,6 +47,19 @@ void CityBuilder::quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& 
     for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) dst.i.push_back(base + i);
 }
 
+void CityBuilder::pane(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& n, const Vec3& tint, bool shop,
+                       float seed, Lod lod, Layer layer) {
+    quad(a, b, c, d, n, tint, MAT_WINDOW, lod, layer);
+    MeshData& dst = at(lod, layer);
+    const float hw = length(b - a) * 0.5f, hh = length(d - a) * 0.5f;
+    const float x[4] = {-hw, hw, hw, -hw}, y[4] = {-hh, -hh, hh, hh};
+    for (int k = 0; k < 4; k++) {
+        Vertex& v = dst.v[dst.v.size() - 4 + k];
+        v.tp = {x[k], y[k], seed};
+        v.tn = {hw, hh, shop ? 1.0f : 0.0f};
+    }
+}
+
 void CityBuilder::wall(const P2& p0, const P2& p1, float y0, float y1, const P2& out, const Vec3& tint, int mat, Lod lod,
                        Layer layer) {
     if (y1 - y0 < 0.001f) return;

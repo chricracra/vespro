@@ -4,7 +4,8 @@
 // ====================================================================== comune
 static const char* kCommonHlsl = R"HLSL(
 #pragma pack_matrix(row_major)
-#define MAT_COUNT 29
+#define MAT_COUNT 30
+#define MAT_WINDOW 29
 #define MAT_BRICK 28
 #define MAT_SOIL 1
 #define MAT_WATER 24
@@ -35,7 +36,7 @@ cbuffer Frame : register(b0) {
     float4 gSkyRot;            // cos/sin cielo A, cos/sin cielo B
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
-    float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura
+    float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura, interni
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -328,6 +329,7 @@ GOut psGeo(VSOut i) {
     float3 ntp = normalize(i.tn);
     float3 tp = i.tp, albedo, N = Ng;
     float ao = 1, rough = A.w, metal = A.z;
+    float3 glow = 0;
     bool recolor = B.y > 0.5;
 
     [branch] if (A.x >= 0 && gFlags.y > 0.5) {
@@ -433,10 +435,85 @@ GOut psGeo(VSOut i) {
         float3 c2 = cross(dt2, ntp), c1 = cross(ntp, dt1);
         float det = dot(dt1, c2);
         if (abs(det) > 1e-14) N = normalize(Ng + (dp1 * dot(d, c2) + dp2 * dot(d, c1)) / det * length(dt1) / max(length(dp1), 1e-6));
+    } else if (m == MAT_WINDOW) {
+        // Finestra abitata: dietro il vetro c'e una stanza in prospettiva, senza un triangolo in piu.
+        // tp = posizione rispetto al centro del vano (m) e seme; tn = mezza larghezza, mezza altezza, negozio.
+        float lamp = i.prm.x > 0.5 ? 1.0 : 0.0;
+        [branch] if (gAmbient.w < 0.5) {
+            albedo = i.col.rgb * i.col.rgb;
+            if (lamp < 0.5) { rough = 0.07; metal = 0.35; } else rough = 0.7;
+        } else {
+            float3 T = normalize(cross(float3(0, 1, 0), Ng));
+            if (dot(dp1, T) * dt1.x + dot(dp2, T) * dt2.x < 0) T = -T;
+            float2 h = i.tn.xy, p = i.tp.xy;
+            bool shop = i.tn.z > 0.5;
+            float seed = i.tp.z;
+            float h1 = frac(seed * 7.13), h2 = frac(seed * 13.71), h3 = frac(seed * 23.17), h4 = frac(seed * 31.93);
+            float3 d = float3(dot(-V, T), -V.y, max(dot(V, Ng), 0.06));
+            if (abs(d.x) < 1e-4) d.x = 1e-4;
+            if (abs(d.y) < 1e-4) d.y = 1e-4;
+            float3 lo = float3(-h.x - (shop ? 0.45 : 0.75), -h.y - (shop ? 0.15 : 0.9), 0);
+            float3 hi = float3(h.x + (shop ? 0.45 : 0.75), h.y + 0.40, shop ? 3.0 : 2.6);
+            float tx = ((d.x > 0 ? hi.x : lo.x) - p.x) / d.x;
+            float ty = ((d.y > 0 ? hi.y : lo.y) - p.y) / d.y;
+            float tz = hi.z / d.z;
+            float t = min(min(tx, ty), tz);
+            float3 q = float3(p, 0) + d * t;
+            float detail = saturate(1.6 - (length(dt1.xy) + length(dt2.xy)) * 22.0);
+            float3 wall = h1 < 0.35 ? float3(0.62, 0.50, 0.32) : h1 < 0.58 ? float3(0.50, 0.24, 0.15)
+                        : h1 < 0.80 ? float3(0.30, 0.38, 0.30) : float3(0.40, 0.44, 0.52);
+            float3 c = wall;
+            if (t == tz) {
+                if (shop) {
+                    float row = (q.y - lo.y) / 0.44, cell = floor(q.x / 0.14);
+                    float pick = frac(sin(cell * 12.9898 + floor(row) * 78.233 + seed * 41.0) * 43758.5453);
+                    if (frac(row) < 0.09) c = float3(0.10, 0.055, 0.025);
+                    else if (frac(row) < 0.35 + pick * 0.5 && frac(q.x / 0.14) > 0.14 && q.y < h.y)
+                        c = lerp(c, 0.12 + 0.55 * frac(pick * float3(7.1, 3.3, 5.7)), detail);
+                } else {
+                    float fx = (h2 - 0.5) * (hi.x * 1.3);
+                    if (abs(q.x - fx) < 0.45 && q.y < lo.y + 1.0 + h3 * 0.9) {   // mobile o libreria
+                        c = float3(0.13, 0.065, 0.03);
+                        if (h4 > 0.5 && abs(q.x - fx) < 0.40 && frac((q.y - lo.y) * 3.1) > 0.25)
+                            c = lerp(c, 0.10 + 0.45 * frac(floor(q.x * 17.0) * float3(0.37, 0.71, 0.53)), 0.8 * detail);
+                        else if (abs(q.x - fx) < 0.02) c *= 0.5;
+                    } else {
+                        float2 f = abs(float2(q.x + fx * 0.9, q.y - 0.25));
+                        if (f.x < 0.30 && f.y < 0.22) c = f.x < 0.25 && f.y < 0.17 ? lerp(float3(0.20, 0.30, 0.38), float3(0.45, 0.33, 0.16), h4) : float3(0.30, 0.20, 0.07);
+                    }
+                }
+            } else if (t == tx) {
+                c = wall * 0.70;
+            } else if (d.y < 0) {
+                c = float3(0.20, 0.11, 0.055) * (0.8 + 0.3 * step(0.5, frac(q.x * 4.0)) * detail);
+            } else {
+                c = float3(0.66, 0.62, 0.54);
+            }
+            // Tende: ai lati, oppure la tendina di pizzo sui vetri bassi.
+            float3 cloth = h2 < 0.5 ? float3(0.70, 0.66, 0.56) : h2 < 0.75 ? float3(0.42, 0.10, 0.07) : float3(0.55, 0.52, 0.36);
+            float cover = 0;
+            if (!shop && h3 > 0.20) cover = step(0.30 + 0.62 * h4 - 0.07 * sin(p.y * 3.1 + seed * 20.0), abs(p.x) / max(h.x, 0.1));
+            if (!shop && h1 > 0.62 && p.y < -0.05) cover = max(cover, 0.72);
+            float folds = 0.78 + 0.22 * sin(p.x * 52.0 + sin(p.y * 2.3 + seed * 9.0) * 1.7) * detail;
+            if (lamp > 0.5) {
+                float3 bulb = float3((h3 - 0.5) * 0.7, hi.y - 0.35, hi.z * 0.55) - q;
+                float3 tone = h4 < 0.55 ? float3(1.0, 0.64, 0.33) : h4 < 0.92 ? float3(1.0, 0.82, 0.60) : float3(0.55, 0.70, 1.0);
+                float3 room = c * (0.16 + 1.7 / (1.0 + 0.8 * dot(bulb, bulb)));
+                albedo = lerp(room, cloth * folds * 0.60, cover) * tone * (0.45 + 0.9 * i.col.r * i.col.r) * lerp(0.15, 1.0, gAmbient.y);
+            } else {
+                albedo = lerp(c * 0.07, cloth * folds * 0.45, cover);
+                // Il vetro spento riflette il cielo: piu in alto e di sbieco, piu chiaro.
+                float fres = pow(1.0 - saturate(dot(Ng, V)), 4.0);
+                float sky = 0.5 + 0.5 * saturate(p.y / max(h.y, 0.1) + (noise3(i.wp * 1.9) - 0.5));
+                glow = float3(0.018, 0.030, 0.056) * sky * (0.5 + 3.0 * fres) * (1.0 - 0.6 * cover) + cloth * folds * cover * 0.012;
+            }
+            rough = 0.05;
+            metal = 0.0;
+            N = normalize(Ng + (float3(h1, h2, h3) - 0.5) * 0.035);   // ogni lastra riflette un poco per conto suo
+        }
     } else {
         albedo = i.col.rgb * i.col.rgb;
-        // Variazione naturale di pelle e ossa.
-        if (B.x > 0) albedo *= 0.8 + 0.4 * noise3(i.tp * 28.0) + 0.15 * (noise3(i.tp * 90.0) - 0.5);
+        // Variazione naturale di pelle e ossa.        if (B.x > 0) albedo *= 0.8 + 0.4 * noise3(i.tp * 28.0) + 0.15 * (noise3(i.tp * 90.0) - 0.5);
     }
     if (i.prm.y >= 0) rough = i.prm.y;
     if (i.prm.z >= 0) metal = i.prm.z;
@@ -492,7 +569,7 @@ GOut psGeo(VSOut i) {
     o.albedo = float4(saturate(albedo), ao);
     // Il canale della metallicita porta anche il segno "oggetto in movimento" (per l'anti-aliasing temporale).
     o.normal = float4(octEncode(N), rough, saturate(metal) * 0.49 + (p0.y > 0.5 ? 0.51 : 0.0));
-    o.emissive = float4(albedo * i.prm.x * gAmbient.y, 1);
+    o.emissive = float4(albedo * i.prm.x * gAmbient.y + glow, 1);
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }

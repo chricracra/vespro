@@ -63,6 +63,7 @@ static const MatDef kMats[MAT_COUNT] = {
     {-1, 1.0f, 0.35f, 0.07f, 0, 0, 0, 0, 0},                   // GLOSS (vetri e vernici)
     {-1, 1.0f, 0, 0.92f, 0, 0, 0, 0, 0},                       // WOOL (tessuto procedurale, senza cuciture)
     {14, 1 / 2.6f, 0, 1.0f, 1.1f, 1, 0, 0, 0},                 // BRICK (mattoni disegnati sopra i rilievi dell'intonaco)
+    {-1, 1.0f, 0, 0.06f, 0, 0, 0, 0, 0},                       // WINDOW (vetro con la stanza dietro)
 };
 
 struct GrassVert {
@@ -1038,6 +1039,7 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.ambient[0] = env.ambient;
     f.ambient[1] = env.night;
     f.ambient[2] = cfg.wear ? 1.0f : 0.0f;
+    f.ambient[3] = cfg.rooms ? 1.0f : 0.0f;
 
     for (int i = 0; i < lightCount; i++) {
         set4(f.lightPos[i], lights[i].pos, lights[i].radius);

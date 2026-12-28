@@ -363,7 +363,14 @@ struct Town {
         } else if (o.type == OP_SHOP) {
             fill = {0.10f, 0.11f, 0.13f};
         }
-        b.quad(e.at(o.u0, v0, d1), e.at(o.u1, v0, d1), e.at(o.u1, o.v1, d1), e.at(o.u0, o.v1, d1), n, fill, fillMat, lod, layer);
+        const bool glazed = o.type != OP_DOOR && o.type != OP_SLIT && o.type != OP_TALL && !(o.closed && recess == 0 && !o.lit);
+        const Vec3 lowL = e.at(o.u0, v0, d1), lowR = e.at(o.u1, v0, d1), highR = e.at(o.u1, o.v1, d1), highL = e.at(o.u0, o.v1, d1);
+        if (glazed) {
+            const float seed = std::fmod(std::fabs(lowL.x * 0.7137f + lowL.z * 0.3719f + lowL.y * 0.1931f), 1.0f);
+            b.pane(lowL, lowR, highR, highL, n, fill, o.type == OP_SHOP, seed, lod, layer);
+        } else {
+            b.quad(lowL, lowR, highR, highL, n, fill, fillMat, lod, layer);
+        }
     }
 
     // Cornici, persiane, porte e lumini: i pezzi ripetuti dei vani (si vedono solo da vicino).

@@ -19,7 +19,7 @@ enum MeshId {
 enum MatId {
     MAT_PLAIN, MAT_SOIL, MAT_PATH, MAT_ROCK, MAT_RUIN, MAT_ABBEY_FLOOR, MAT_ABBEY_WALL, MAT_COURT_FLOOR,
     MAT_COURT_WALL, MAT_BARK, MAT_WOOD, MAT_METAL, MAT_CLOTH, MAT_LEATHER, MAT_CARPET, MAT_GOLD, MAT_SKIN, MAT_BONE,
-    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_BRICK, MAT_COUNT
+    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_BRICK, MAT_WINDOW, MAT_COUNT
 };
 
 struct Vertex {
@@ -121,6 +121,7 @@ struct GraphicsSettings {
     bool fullscreen = true;
     bool sculpted = true;   // personaggi con corpo e armatura modellati
     bool wear = true;       // usura: chiazze e sporco a terra, coppi vecchi, intonaci spenti
+    bool rooms = true;      // interni finti dietro i vetri delle finestre
 };
 
 struct PostFx {

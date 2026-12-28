@@ -290,7 +290,7 @@ void placeArenas(World& w) {
     const P2 mid = (south + north) * 0.5f, f = norm2(north - south), side(f.z, -f.x);
     bridge.x = mid.x;
     bridge.z = mid.z;
-    bridge.hx = 7.3f;
+    bridge.hx = 9.0f;   // tutta la larghezza: rasente al parapetto non si passa oltre
     bridge.hz = len2(north - south) * 0.5f - 2.0f;
     bridge.yaw = std::atan2(f.x, f.z);
     bridge.radius = bridge.hz;
@@ -348,7 +348,7 @@ void placeLanterns(World& w) {
         float x, z, yaw;
         const char* name;
     } spots[] = {
-        {-118, -24, 1.57f, "Palazzo Blu"},           {-28, -66, 0.68f, "Logge di Banchi"},
+        {-152, -28, 1.57f, "Palazzo Blu"},           {-28, -66, 0.68f, "Logge di Banchi"},
         {42, 40, 0.0f, "Ponte di Mezzo, riva nord"}, {52, 126, -0.2f, "Borgo Stretto"},
         {14, 96, 0.0f, "Piazza delle Vettovaglie"},  {-92, 345, -0.73f, "Piazza dei Cavalieri"},
         {-424, 140, 0.0f, "Via Santa Maria"},        {-440, 712, 0.45f, "Piazza dei Miracoli"},
@@ -384,7 +384,7 @@ void placeEnemies(World& w) {
         return distXZ(w.lanterns[0].pos, p) > 34.0f;
     };
     static const std::vector<P2> routes[] = {
-        {{-118, -24}, {-30, -60}},
+        {{-152, -28}, {-30, -60}},
         {{42, 40}, {52, 126}, {40, 210}, {-30, 330}, {-92, 345}},
         {{-140, 372}, {-300, 300}, {-386, 243}, {-424, 140}},
         {{-386, 243}, {-365, 420}, {-380, 640}, {-440, 712}},
@@ -417,19 +417,19 @@ void placeEnemies(World& w) {
 
 void placeStory(World& w) {
     static const float notes[NT_COUNT][3] = {
-        {-132, -24, NT_REGISTRO}, {-18, -72, NT_VOLANTINO}, {-880, -218, NT_VERBALE},  {10, 112, NT_DISEGNO},
+        {-166, -27, NT_REGISTRO}, {-18, -72, NT_VOLANTINO}, {-880, -218, NT_VERBALE},  {10, 112, NT_DISEGNO},
         {-60, -30, NT_KINZICA},   {50, 150, NT_MARTA},      {-146, 398, NT_LAPIDE},    {-152, 388, NT_TACCHE},
         {-388, 250, NT_TACCUINO}, {-420, 716, NT_LETTERA},
     };
     for (const auto& n : notes) w.notes.push_back({w.openSpot({n[0], n[1]}, 0.7f), (int)n[2]});
-    w.galileoSpot[0] = w.openSpot({-106, -22}, 0.8f);
+    w.galileoSpot[0] = w.openSpot({-141, -25}, 0.8f);
     w.galileoSpot[1] = w.openSpot({-100, 338}, 0.8f);
     w.galileoSpot[2] = w.openSpot({-428, 718}, 0.8f);
     w.kinzicaSpot = w.openSpot({-38, -68}, 1.0f);
     w.adaSpot = w.openSpot({4, 106}, 0.8f);
     w.brunoSpot = w.openSpot({-290, -36}, 0.8f);
     w.tommasoSpot = w.openSpot({455, -420}, 0.8f);
-    const P2 lumini[4] = {{-240, -30}, {-398, -74}, {300, -150}, {10, 70}};
+    const P2 lumini[4] = {{-240, -30}, {-398, -74}, {210, -172}, {10, 70}};
     for (int i = 0; i < 4; i++) w.brunoLights[i] = w.openSpot(lumini[i], 0.7f);
     const P2 ghosts[4] = {{-70, -30}, {46, 172}, {-388, 232}, {-430, 700}};
     for (int i = 0; i < 4; i++) w.ghostSpots[i] = w.openSpot(ghosts[i], 0.7f);

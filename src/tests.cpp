@@ -75,37 +75,72 @@ struct Bot {
         g.newGame();
         skipTalk();
     }
-    // Cammina in linea retta usando la camera; se si incastra prova a scartare di lato.
-    bool walkTo(float x, float z, float tol, float timeout) {
+    // Fra i due punti passa un corpo, non solo lo sguardo.
+    bool wide(const Vec3& a, const Vec3& b) const {
+        const P2 from(a), to(b);
+        const P2 d = norm2(to - from), side(d.z * 0.55f, -d.x * 0.55f);
+        return g.world.clearLine(from, to) && g.world.clearLine(from + side, to + side) && g.world.clearLine(from - side, to - side);
+    }
+    // Cammina fino alla meta seguendo le strade, con le collisioni vere. Falso se resta incastrato.
+    // Durante il viaggio, davanti al Conte si prende tempo (ultima voce) e Galileo si ascolta.
+    bool travel(const Vec3& goal, float tol, float timeout) {
+        std::vector<P2> way = g.world.map.path(P2(g.player().pos), P2(goal));
+        size_t i = 0;
         in = GameInput();
         Vec3 last = g.player().pos;
-        int side = 1;
-        for (int i = 0; i < (int)(timeout / kStep); i++) {
-            if (g.mode == M_DIALOG) {
+        int stuck = 0;
+        float side = 1;
+        for (int t = 0; t < (int)(timeout / kStep); t++) {
+            if (g.mode == M_DIALOG || g.mode == M_NOTE) {
                 skipTalk();
-                // Davanti al Conte, per ora, si prende tempo (ultima voce); Galileo si ascolta.
                 if (g.mode == M_DIALOG && g.dialog.id == DLG_COUNT) choose(2);
                 else if (g.mode == M_DIALOG && g.dialog.id == DLG_CONFESS) choose(0);
                 skipTalk();
                 in = GameInput();
             }
-            Vec3 to = Vec3(x, 0, z) - g.player().pos;
-            to.y = 0;
-            if (length(to) < tol) {
+            if (g.mode != M_PLAY || !g.player().alive()) return false;
+            const Vec3 pos = g.player().pos;
+            if (distXZ(pos, goal) < tol) {
                 idle(0.1f);
                 return true;
             }
-            if (g.mode != M_PLAY || !g.player().alive()) return false;
+            // Un guardiano sbarra la strada: lo si affronta.
+            if (g.activeBoss >= 0 && !g.world.arenas[g.activeBoss].contains(goal, 0.0f)) {
+                if (!fight(g.bossActor[g.activeBoss], 400)) return false;
+                way = g.world.map.path(P2(g.player().pos), P2(goal));
+                i = 0;
+                continue;
+            }
+            while (i < way.size() && distXZ(pos, way[i].at(0)) < 0.9f) i++;
+            // Si tagliano gli angoli solo quando davanti e sgombro.
+            while (i + 1 < way.size() && distXZ(pos, way[i + 1].at(0)) < 14.0f && wide(pos, way[i + 1].at(0))) i++;
+            Vec3 to = (i < way.size() ? way[i].at(0) : goal) - pos;
+            to.y = 0;
+            // Se la meta si vede ed e vicina si va dritti, come farebbe chiunque.
+            if (distXZ(pos, goal) < 30.0f && wide(pos, goal)) {
+                to = goal - pos;
+                to.y = 0;
+            }
             g.camYaw = yawOf(to);
+            in = GameInput();
             in.moveY = 1;
             in.sprint = g.stamina > 20;
-            if (i % 90 == 89) {
-                if (distXZ(last, g.player().pos) < 0.8f) {
-                    in.moveX = (float)side;
+            if (t % 90 == 89) {
+                if (distXZ(last, pos) < 0.7f) {
+                    stuck++;
+                    in.moveX = side;
                     in.moveY = 0;
-                    step(45);
-                    in.moveX = 0;
+                    in.dodge = stuck % 2 == 0;
+                    step(40);
                     side = -side;
+                    if (stuck % 4 == 0) {
+                        way = g.world.map.path(P2(g.player().pos), P2(goal));
+                        i = 0;
+                    }
+                    if (stuck > 12) return false;
+                    in = GameInput();
+                } else {
+                    stuck = 0;
                 }
                 last = g.player().pos;
             }
@@ -116,6 +151,7 @@ struct Bot {
     // Aggancia e colpisce finché il bersaglio muore.
     bool fight(int target, float timeout) {
         in = GameInput();
+        std::vector<P2> way;
         for (int i = 0; i < (int)(timeout / kStep); i++) {
             if (!g.actors[target].alive()) return true;
             skipTalk();
@@ -125,8 +161,17 @@ struct Bot {
             float reach = kindDef(e.kind).radius + 1.35f;
             in = GameInput();
             if (g.lockTarget != target) g.lockTarget = target;
-            if (dist > reach) {
-                g.camYaw = yawOf(e.pos - g.player().pos);
+            const bool seen = wide(g.player().pos, e.pos);
+            if (dist > reach || !seen) {
+                Vec3 goal = e.pos;
+                if (!seen) {   // e dietro un muro: per le strade
+                    g.lockTarget = -1;
+                    if (i % 30 == 0 || way.empty()) way = g.world.map.path(P2(g.player().pos), P2(e.pos));
+                    size_t k = 0;
+                    while (k + 1 < way.size() && (distXZ(g.player().pos, way[k].at(0)) < 0.9f || wide(g.player().pos, way[k + 1].at(0)))) k++;
+                    goal = way[k].at(0);
+                }
+                g.camYaw = yawOf(goal - g.player().pos);
                 in.moveY = 1;
             } else if (i % 18 == 0) {
                 in.light = true;
@@ -136,6 +181,19 @@ struct Bot {
         return false;
     }
 };
+
+// Un prato sgombro ai Miracoli: le prove di combattimento si svolgono qui, con coordinate relative.
+static Vec3 spot(const Game& g, float x, float z) {
+    static Vec3 field;
+    static bool found = false;
+    if (!found) {
+        field = g.world.openSpot({-500.0f, 750.0f}, 14.0f, 80.0f);
+        found = true;
+    }
+    Vec3 p = field + Vec3(x, 0, z);
+    p.y = g.world.ground(p.x, p.z);
+    return p;
+}
 
 // Ogni colpo d'arma deve raggiungere un bersaglio fermo alla sua portata.
 static void testReach(Report& rep) {
@@ -154,23 +212,23 @@ static void testReach(Report& rep) {
             else if (atk.type == AT_CHARGE) { dists[0] = maxf(contact, atk.minR); dists[1] = (atk.minR + atk.maxR) * 0.5f; dists[2] = atk.maxR - 0.5f; }
             else { dists[0] = contact; dists[1] = (contact + atk.maxR * 0.75f) * 0.5f; dists[2] = atk.maxR * 0.75f; }
             for (int n = 0; n < 3; n++) {
-                g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = false;
+                for (bool& d_ : g.bossDead) d_ = false;
                 g.spawnActors();
                 int other = -1;
                 for (int i = 1; i < (int)g.actors.size(); i++)
                     if (g.actors[i].kind == (kind == K_PLAYER ? K_HOLLOW : (Kind)kind)) { other = i; break; }
                 if (other < 0) {   // nemici che compaiono solo con certe scelte
                     other = (int)g.actors.size();
-                    g.actors.push_back(makeActor((Kind)kind, {0, 0, 118}, PI));
+                    g.actors.push_back(makeActor((Kind)kind, spot(g, 0, 0), PI));
                 }
                 for (int i = 1; i < (int)g.actors.size(); i++) g.actors[i].active = i == other;
                 int attacker = kind == K_PLAYER ? 0 : other, target = kind == K_PLAYER ? other : 0;
                 Actor& a = g.actors[attacker];
                 Actor& t = g.actors[target];
-                a.pos = a.prevPos = {0, 0, 118};
+                a.pos = a.prevPos = spot(g, 0, 0);
                 a.yaw = 0;
                 a.arena = -1;
-                t.pos = t.prevPos = {0, 0, 118 + dists[n]};
+                t.pos = t.prevPos = spot(g, 0, dists[n]);
                 t.yaw = PI;
                 t.hp = t.maxHp = 1e6f;
                 t.poise = t.maxPoise = 1e6f;
@@ -193,10 +251,10 @@ static void duel(Game& g, Bot& bot, float lead, const std::function<void()>& rea
     g.mode = M_PLAY;
     for (int i = 2; i < (int)g.actors.size(); i++) g.actors[i].active = false;
     Actor& p = g.player();
-    p.pos = p.prevPos = {0, g.world.ground(0, 20), 20};
+    p.pos = p.prevPos = spot(g, 0, 0);
     p.yaw = g.camYaw = 0;
     Actor& e = g.actors[1];
-    e.pos = e.prevPos = e.home = {0, g.world.ground(0, 21.3f), 21.3f};
+    e.pos = e.prevPos = e.home = spot(g, 0, 1.3f);
     e.yaw = PI;
     e.aggro = true;
     e.cooldown = 100;
@@ -241,10 +299,10 @@ static void stage(Game& g, Bot& bot, float dist, float enemyYaw, bool aware) {
     g.stamina = g.maxStamina;
     for (int i = 2; i < (int)g.actors.size(); i++) g.actors[i].active = false;
     Actor& p = g.player();
-    p.pos = p.prevPos = {0, g.world.ground(0, 20), 20};
+    p.pos = p.prevPos = spot(g, 0, 0);
     p.yaw = g.camYaw = 0;
     Actor& e = g.actors[1];
-    e.pos = e.prevPos = e.home = {0, g.world.ground(0, 20 + dist), 20 + dist};
+    e.pos = e.prevPos = e.home = spot(g, 0, dist);
     e.yaw = e.homeYaw = enemyYaw;
     e.aggro = aware;
     e.cooldown = 100;
@@ -310,7 +368,7 @@ static void testTechniques(Report& rep) {
     {
         Actor& second = g.actors[2];
         second.active = true;
-        second.pos = second.prevPos = second.home = {1.9f, g.world.ground(1.9f, 20), 20};
+        second.pos = second.prevPos = second.home = spot(g, 1.9f, 0);
         second.aggro = true;
         second.cooldown = 100;
         second.hp = second.maxHp = 1000;
@@ -383,8 +441,17 @@ static void testTechniques(Report& rep) {
 
     rep.line("\n== Fisica ==");
     // Solo barili e giare come ostacoli, per non dipendere da massi casuali.
+    // Un barile con spazio libero a sud, per prendere la rincorsa.
+    int barrel = 0;
+    for (int i = 0; i < (int)g.world.props.size(); i++) {
+        const Vec3 at = g.world.props[i].pos;
+        if (g.world.props[i].type == 0 && g.world.freeAt({at.x, at.z - 2.4f}, 0.8f) && g.world.freeAt({at.x, at.z + 1.6f}, 0.8f)) {
+            barrel = i;
+            break;
+        }
+    }
     auto nearProp = [&](int index, float back) {
-        stage(g, bot, 40.0f, 0, false);
+        stage(g, bot, 14.0f, 0, false);
         g.actors[1].active = false;
         for (Collider& c : g.world.colliders) c.enabled = false;
         for (const Prop& prop : g.world.props) g.world.colliders[prop.collider].enabled = true;
@@ -392,33 +459,33 @@ static void testTechniques(Report& rep) {
         Actor& p = g.player();
         p.pos = p.prevPos = {prop.pos.x, g.world.ground(prop.pos.x, prop.pos.z - back), prop.pos.z - back};
     };
-    nearProp(5, 2.4f);
+    nearProp(barrel, 2.4f);
     bot.in.moveY = 1;
     press(&GameInput::jump);
     bot.step(28);
     bot.in = GameInput();
     bot.step(30);
-    rep.check(g.player().state == ST_IDLE && g.player().air > 0.7f && !g.broken[5], "si salta sopra un barile e ci si resta");
+    rep.check(g.player().state == ST_IDLE && g.player().air > 0.7f && !g.broken[barrel], "si salta sopra un barile e ci si resta");
     bot.in.moveY = 1;
     bot.step(40);
     rep.check(g.player().air == 0, "scendendo si torna a terra");
 
-    nearProp(5, 1.6f);
+    nearProp(barrel, 1.6f);
     bot.in.moveY = 1;
     bot.step(30);
-    rep.check(!g.broken[5] && distXZ(g.player().pos, g.world.props[5].pos) > 0.7f, "camminando il barile blocca");
+    rep.check(!g.broken[barrel] && distXZ(g.player().pos, g.world.props[barrel].pos) > 0.7f, "camminando il barile blocca");
     press(&GameInput::dodge);
     bot.step(20);
-    rep.check(g.broken[5] && !g.debris.empty(), "rotolandoci contro si fracassa");
-    nearProp(5, 1.3f);
+    rep.check(g.broken[barrel] && !g.debris.empty(), "rotolandoci contro si fracassa");
+    nearProp(barrel, 1.3f);
     press(&GameInput::light);
     bot.step(50);
-    rep.check(g.broken[5] != 0, "anche la spada lo sfonda");
+    rep.check(g.broken[barrel] != 0, "anche la spada lo sfonda");
     bot.in = GameInput();
     bot.step(600);
     rep.check(g.debris.empty(), "le schegge svaniscono");
     g.spawnActors();
-    rep.check(!g.broken[5] && g.world.colliders[g.world.props[5].collider].enabled, "al riposo gli oggetti tornano interi");
+    rep.check(!g.broken[barrel] && g.world.colliders[g.world.props[barrel].collider].enabled, "al riposo gli oggetti tornano interi");
 }
 // Rinascendo a una lanterna nessuno deve aggredire il giocatore fermo.
 static void testLanterns(Report& rep) {
@@ -438,6 +505,8 @@ static void testLanterns(Report& rep) {
     }
 }
 
+static void dumpAround(Report& rep, const Game& g, const Vec3& goal);
+
 // Morire contro un boss deve riportare tutto allo stato iniziale, senza bloccare la partita.
 static void testBossDeath(Report& rep) {
     rep.line("\n== Morte contro un boss ==");
@@ -447,14 +516,13 @@ static void testBossDeath(Report& rep) {
     bot.newGame();
     g.curLantern = 1;
     g.spawnActors();
+    g.mode = M_PLAY;
     g.echoes = 500;
     const Arena& ar = g.world.arenas[0];
+    const Vec3 centre(ar.x, 0, ar.z);
+    const Vec3 before = centre - yawDir(ar.yaw) * (ar.hz + 3.0f);
 
-    auto enter = [&] {
-        Actor& p = g.player();
-        p.pos = p.prevPos = {0, g.world.ground(0, 105), 105};
-        return bot.walkTo(0, 113, 1.2f, 15) && g.activeBoss == 0;
-    };
+    auto enter = [&] { return bot.travel(before, 1.5f, 60) && bot.travel(centre - yawDir(ar.yaw) * 6.0f, 1.5f, 20) && g.activeBoss == 0; };
     auto standAndDie = [&] {
         g.god = false;
         bot.in = GameInput();
@@ -470,15 +538,15 @@ static void testBossDeath(Report& rep) {
         rep.check(boss.alive() && boss.hp == boss.maxHp && boss.phase == 0 && !boss.aggro && distXZ(boss.pos, boss.home) < 0.5f,
                   "il boss torna integro, in fase 1, al suo posto");
         rep.check(g.hazards.empty() && g.rings.empty() && g.projectiles.empty(), "nessun incantesimo resta a terra");
-        rep.check(!g.world.groupOn[ar.group],
-                  "la nebbia d'ingresso si riapre, quella d'uscita resta");
+        rep.check(!g.world.groupOn[ar.group] && g.world.groupOn[g.world.bridgeGroup], "la nebbia d'ingresso si riapre, gli altri ponti restano chiusi");
     };
     auto recover = [&](int expected) {
         g.god = true;
         rep.check(enter(), "rientrando lo scontro ricomincia");
-        rep.check(bot.walkTo(g.dropPos.x, g.dropPos.z, 1.2f, 20), "raggiunge gli echi nell'arena");
-        bot.in.interact = true;
-        bot.step(2);
+        if (!rep.check(bot.travel(g.dropPos, 1.2f, 40), "raggiunge gli echi nell'arena")) {
+            rep.line("       echi a (%.1f, %.1f), Elia a (%.1f, %.1f)", g.dropPos.x, g.dropPos.z, g.player().pos.x, g.player().pos.z);
+            dumpAround(rep, g, g.dropPos);
+        }
         for (int i = 0; i < 120 && g.dropActive; i++) {   // se era in un'animazione, riprova
             bot.in.interact = true;
             bot.step(2);
@@ -486,30 +554,33 @@ static void testBossDeath(Report& rep) {
         rep.check(!g.dropActive && g.echoes == expected, "recupera gli echi durante lo scontro");
     };
 
+    g.god = true;
     rep.check(enter(), "lo scontro inizia");
+    g.god = false;
     bot.fight(g.bossActor[0], 6.0f);
     rep.check(g.actors[g.bossActor[0]].hp < g.actors[g.bossActor[0]].maxHp, "il boss viene ferito");
     rep.check(standAndDie(), "il boss uccide il giocatore fermo (fase 1)");
-    rep.check(g.dropActive && g.dropAmount == 500 && distXZ(g.dropPos, {ar.x, 0, ar.z}) < ar.radius, "gli echi restano nell'arena");
+    rep.check(g.dropActive && g.dropAmount == 500 && ar.contains(g.dropPos, 0.0f), "gli echi restano nell'arena");
     checkReset();
     recover(500);
 
-    Actor& boss = g.actors[g.bossActor[0]];
-    boss.hp = boss.maxHp * 0.45f;
+    g.actors[g.bossActor[0]].hp = g.actors[g.bossActor[0]].maxHp * 0.45f;
     for (int i = 0; i < 60 * 20 && g.actors[g.bossActor[0]].phase == 0; i++) bot.step();
     rep.check(g.actors[g.bossActor[0]].phase == 1, "passa alla fase 2");
     rep.check(standAndDie(), "il boss uccide il giocatore fermo (fase 2)");
     checkReset();
     recover(500);
 
-    rep.check(bot.fight(g.bossActor[0], 300) && g.bossDead[0], "dopo le morte il boss si può ancora abbattere");
-    rep.check(!g.world.groupOn[g.world.bridgeGroup], "la nebbia si dissolve");
+    g.god = true;
+    rep.check(bot.fight(g.bossActor[0], 300) && g.bossDead[0], "dopo le morti il boss si può ancora abbattere");
+    rep.check(!g.world.groupOn[g.world.bridgeGroup] && !g.world.groupOn[ar.group], "la nebbia si dissolve, sul ponte e sugli altri");
+    bot.idle(0.2f);
+    rep.check(g.bossActor[1] > 0 && g.bossActor[2] > 0 && g.bossActor[3] < 0, "senza riposare compaiono i due guardiani dei pesi");
     g.god = false;
     g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
     bot.idle(6.0f);
     bot.skipTalk();
-    rep.check(g.player().alive() && g.bossActor[0] < 0 && !g.world.groupOn[g.world.bridgeGroup],
-              "morendo dopo, il boss abbattuto non ritorna");
+    rep.check(g.player().alive() && g.bossActor[0] < 0 && !g.world.groupOn[g.world.bridgeGroup], "morendo dopo, il boss abbattuto non ritorna");
 }
 
 // La catena reale dei comandi (messaggi Windows -> finestra -> traduttore -> partita), a finestra nascosta.
@@ -559,21 +630,21 @@ static void testInput(Report& rep) {
     rep.check(g.mode == M_PLAY && g.story.hasSeen(SEEN_AWAKE), "Invio sfoglia il dialogo fino al gioco");
     rep.check(g.player().state != ST_ATTACK, "chiudere il dialogo non fa attaccare");
     frames(90);
-    float z0 = g.player().pos.z;
+    Vec3 w0 = g.player().pos;
     down('W');
     frames(60);
     up('W');
-    float walked = g.player().pos.z - z0;
+    float walked = distXZ(g.player().pos, w0);
     rep.check(walked > 2.0f, "W fa camminare");
     frames(30);
-    float z1 = g.player().pos.z;
+    Vec3 w1 = g.player().pos;
     frames(30);
-    rep.check(std::fabs(g.player().pos.z - z1) < 0.05f, "rilasciando W ci si ferma");
+    rep.check(distXZ(g.player().pos, w1) < 0.05f, "rilasciando W ci si ferma");
     down(VK_SHIFT);
     down('W');
-    z0 = g.player().pos.z;
+    w0 = g.player().pos;
     frames(60);
-    rep.check(g.player().pos.z - z0 > walked * 1.15f, "Shift fa correre");
+    rep.check(distXZ(g.player().pos, w0) > walked * 1.15f, "Shift fa correre");
     up('W');
     up(VK_SHIFT);
     frames(90);
@@ -623,9 +694,27 @@ static void testInput(Report& rep) {
     w.destroy();
 }
 
+// Piantina dei dintorni di un punto in cui il bot si e fermato (per capire che cosa lo ferma).
+static void dumpAround(Report& rep, const Game& g, const Vec3& goal) {
+    const P2 c(g.world.arenas[0].x * 0 + g.actors[0].pos.x, g.actors[0].pos.z);
+    rep.line("@S %.2f %.2f %.2f %.2f", c.x, c.z, goal.x, goal.z);
+    for (const Wall& w : g.world.walls)
+        if (segDist(c, w.a, w.b) < 22 && (w.group < 0 || g.world.groupOn[w.group]))
+            rep.line("@W %.2f %.2f %.2f %.2f", w.a.x, w.a.z, w.b.x, w.b.z);
+    for (const Collider& k : g.world.colliders)
+        if (k.enabled && len2(P2(k.x, k.z) - c) < 22) rep.line("@C %.2f %.2f %.2f %.2f %.2f %.2f", k.x, k.z, k.circle ? k.radius : k.hx, k.hz, k.yaw, k.circle ? 1.0f : 0.0f);
+    P2 prev = c;
+    for (const P2& q : g.world.map.path(c, P2(goal))) {
+        rep.line("@P %.2f %.2f %.2f %.2f", prev.x, prev.z, q.x, q.z);
+        if (len2(q - c) > 40) break;
+        prev = q;
+    }
+}
+
+// La partita intera, a piedi per la citta vera.
 static void testGame(Report& rep, const std::wstring& dir) {
     rep.line("\n== Partita completa ==");
-    DeleteFileW((dir + L"\\save_pisa.txt").c_str());
+    DeleteFileW((dir + L"\\save_citta.txt").c_str());
     static Game g;
     g.init(false);
     g.persist = true;
@@ -652,57 +741,90 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.step(12);
     rep.check(g.player().air > 0.4f, "il salto solleva da terra");
     bot.idle(1.0f);
-    float z0 = g.player().pos.z;
+    const Vec3 p0 = g.player().pos;
     bot.in.moveY = 1;
     bot.in.dodge = true;
     bot.step(2);
     rep.check(g.player().state == ST_ROLL && g.stamina < g.maxStamina, "la schivata consuma stamina");
     bot.step(45);
-    rep.check(g.player().pos.z - z0 > 2.5f, "la schivata percorre distanza");
+    rep.check(distXZ(g.player().pos, p0) > 2.5f, "la schivata percorre distanza");
     bot.idle(2.0f);
 
-    // Combattimento senza invulnerabilità
-    rep.check(bot.walkTo(-6, 22, 1.5f, 20), "raggiunge il primo nemico");
-    bool won = bot.fight(1, 40);
-    rep.check(won, "uccide uno Scordato con attacchi normali");
+    // Ogni viaggio viene cronometrato (di corsa, senza esplorare): serve a stimare la durata.
+    float walking = 0;
+    g.god = true;
+    auto go = [&](const Vec3& to, float tol, const char* what) {
+        const int start = bot.ticks;
+        const Vec3 from = g.player().pos;
+        const bool ok = bot.travel(to, tol, 420);
+        const float seconds = (bot.ticks - start) * kStep;
+        walking += seconds;
+        rep.line("       -> %s: %.0f s, %.0f m in linea d'aria", what, seconds, distXZ(from, to));
+        if (!ok)
+            rep.line("       BLOCCATO a (%.1f, %.1f) andando verso (%.1f, %.1f)", g.player().pos.x, g.player().pos.z, to.x, to.z);
+        return rep.check(ok, what);
+    };
+    auto use = [&] {
+        bot.idle(0.1f);
+        bot.in.interact = true;
+        bot.step(2);
+        bot.in = GameInput();
+    };
+    auto note = [&](int id, const char* what) {
+        for (const NoteSpot& n : g.world.notes)
+            if (n.id == id) {
+                go(n.pos, 1.5f, what);
+                use();
+                rep.check(g.story.hasNote(id), "il frammento finisce nel Diario");
+                bot.skipTalk();
+                return;
+            }
+    };
+
+    // Primo nemico: quello piu vicino alla partenza.
+    int foe = -1;
+    for (int i = 1; i < (int)g.actors.size(); i++)
+        if (!kindDef(g.actors[i].kind).boss && (foe < 0 || distXZ(g.actors[i].pos, g.player().pos) < distXZ(g.actors[foe].pos, g.player().pos))) foe = i;
+    go(g.actors[foe].home, 6.0f, "raggiunge il primo nemico");
+    g.god = false;
+    rep.check(bot.fight(foe, 60), "uccide uno Scordato con attacchi normali");
     rep.line("       salute rimasta %.0f/%.0f, echi %d", g.player().hp, g.player().maxHp, g.echoes);
     rep.check(g.echoes >= 70, "il nemico rilascia echi");
 
-    // Fiala
     g.player().hp = 40;
     bot.idle(1.0f);
+    const int flasks = g.flasks;
     bot.in.heal = true;
     bot.step(90);
-    rep.check(g.player().hp > 70 && g.flasks == g.maxFlasks - 1, "la fiala cura");
+    rep.check(g.player().hp > 70 && g.flasks == flasks - 1, "la fiala cura");
 
     // Morte, ritorno e recupero degli echi
-    int carried = g.echoes;
-    rep.check(bot.walkTo(8, 38, 1.5f, 20), "si avvicina al secondo nemico");
-    bot.in = GameInput();
-    for (int i = 0; i < 60 * 90 && g.player().alive(); i++) bot.step();
-    rep.check(!g.player().alive(), "restando fermo il giocatore muore");
-    rep.check(g.echoes == 0 && g.dropActive && g.dropAmount == carried, "gli echi restano dove si cade");
-    Vec3 drop = g.dropPos;
+    const int carried = g.echoes;
+    const Vec3 fallAt = g.player().pos;
+    g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
+    bot.step(2);
+    rep.check(!g.player().alive() && g.echoes == 0 && g.dropActive && g.dropAmount == carried, "gli echi restano dove si cade");
+    const Vec3 drop = g.dropPos;
     bot.idle(6.0f);
     rep.check(g.player().alive() && g.player().hp == g.player().maxHp && distXZ(g.player().pos, g.world.lanterns[0].pos) < 3,
-              "rinasce alla lanterna con la salute piena");
-    rep.check(g.actors[1].alive(), "i nemici ritornano");
+              "rinasce al lumino con la salute piena");
     g.god = true;
-    rep.check(bot.walkTo(drop.x, drop.z, 1.2f, 30), "torna sul luogo della caduta");
-    bot.in.interact = true;
-    bot.step(2);
+    go(drop, 1.2f, "torna sul luogo della caduta");
+    use();
     rep.check(g.echoes == carried && !g.dropActive, "recupera gli echi");
 
-    // Lanterna e potenziamento
-    rep.check(bot.walkTo(-9, 94.4f, 1.0f, 40), "raggiunge la seconda lanterna");
-    bot.in.interact = true;
-    bot.step(2);
-    rep.check(g.mode == M_LANTERN && g.curLantern == 1, "riposa alla lanterna");
+    note(NT_REGISTRO, "raggiunge il registro");
+    note(NT_VOLANTINO, "raggiunge il volantino");
+
+    // Secondo lumino e potenziamento
+    go(g.world.lanterns[1].pos, 1.8f, "raggiunge le Logge di Banchi");
+    use();
+    rep.check(g.mode == M_LANTERN && g.curLantern == 1, "riposa al lumino");
     g.echoes = 5000;
     bot.in.confirm = true;   // Potenzia
     bot.step();
     rep.check(g.mode == M_LEVELUP, "apre il potenziamento");
-    float hpBefore = g.player().maxHp;
+    const float hpBefore = g.player().maxHp;
     bot.in.confirm = true;   // Vigore
     bot.step();
     rep.check(g.vigor == 11 && g.echoes < 5000 && g.player().maxHp > hpBefore, "aumenta il Vigore");
@@ -710,89 +832,76 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.step();
     bot.in.back = true;
     bot.step();
-    rep.check(g.mode == M_PLAY, "si rialza dalla lanterna");
+    rep.check(g.mode == M_PLAY, "si rialza dal lumino");
     bot.idle(0.5f);
 
-    // Il verbale del 2019 (serve per il vero finale)
-    rep.check(bot.walkTo(-10, 90, 1.5f, 30) && bot.walkTo(-23.5f, 101, 1.3f, 30), "raggiunge il verbale accanto alla volante");
-    bot.in.interact = true;
-    bot.step(2);
-    rep.check(g.mode == M_NOTE && g.story.hasNote(NT_VERBALE), "il verbale si legge e finisce nel Diario");
-    bot.skipTalk();
-
     // Kinzica: la si aiuta
-    rep.check(bot.walkTo(0, 82, 2.0f, 30) && bot.walkTo(18.2f, 72, 1.2f, 30), "raggiunge Kinzica");
-    bot.in.interact = true;
-    bot.step(2);
+    go(g.world.kinzicaSpot, 2.0f, "raggiunge Kinzica");
+    use();
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_KINZICA, "Kinzica chiede aiuto");
     rep.check(bot.choose(0), "si sceglie di coprirla");
     bot.skipTalk();
     rep.check(g.mode == M_PLAY && g.defending && g.defenders.size() == 3, "arrivano tre Scordati");
-    for (int i : std::vector<int>(g.defenders)) bot.fight(i, 40);
+    for (int i : std::vector<int>(g.defenders))
+        if (!rep.check(bot.fight(i, 60), "un assalitore cade")) {
+            rep.line("       assalitore a (%.1f, %.1f), Elia a (%.1f, %.1f)", g.actors[i].pos.x, g.actors[i].pos.z, g.player().pos.x, g.player().pos.z);
+            dumpAround(rep, g, g.actors[i].pos);
+        }
     bot.idle(0.5f);
     bot.skipTalk();
     rep.check(g.story.kinzica == KZ_HELPED && !g.defending && g.maxFlasks == 6 && g.flasks == 6, "salvata Kinzica: una fiala in piu");
 
-    // Le tre regioni
-    struct Leg { std::vector<std::pair<float, float>> path; int boss; };
-    const Leg legs[] = {
-        {{{8, 82}, {0, 97}, {0, 104}, {0, 113}}, 0},
-        {{{0, 132}, {0, 146}, {0, 156}, {0, 172}, {0, 200}, {0, 228}, {0, 237}, {0, 245}}, 1},
-        {{{0, 262}, {0, 275}, {0, 282}, {0, 300}, {0, 325}, {0, 350}, {0, 362}, {0, 371}}, 2},
-    };
-    for (const Leg& leg : legs) {
-        bool walked = true;
-        for (auto& wp : leg.path)
-            if (!bot.walkTo(wp.first, wp.second, 1.6f, 45)) {
-                rep.line("       bloccato a (%.1f, %.1f) andando verso (%.1f, %.1f)", g.player().pos.x, g.player().pos.z, wp.first, wp.second);
-                walked = false;
-                break;
-            }
+    // I guardiani, nell'ordine della storia.
+    auto guardian = [&](int k, const char* where) {
+        const Arena& a = g.world.arenas[k];
+        go({a.x, 0, a.z}, 6.0f, where);
+        bot.idle(0.3f);
         bot.skipTalk();
-        rep.check(walked, "percorso fino all'arena del boss");
-        rep.check(g.activeBoss == leg.boss, "lo scontro con il boss inizia");
-        rep.check(g.world.groupOn[g.world.arenas[leg.boss].group] != 0, "la nebbia chiude l'arena");
-        int boss = g.bossActor[leg.boss];
-        int start = bot.ticks;
-        bool killed = boss > 0 && bot.fight(boss, 300);
-        rep.check(killed && g.bossDead[leg.boss], kindDef(g.world.arenas[leg.boss].boss).name);
+        rep.check(g.activeBoss == k, "lo scontro con il guardiano inizia");
+        rep.check(g.world.groupOn[a.group] != 0, "la nebbia chiude l'arena");
+        const int boss = g.bossActor[k];
+        const int start = bot.ticks;
+        const bool killed = boss > 0 && bot.fight(boss, 400);
+        rep.check(killed && g.bossDead[k], kindDef(a.boss).name);
         rep.line("       (bot invulnerabile: %.0f s, fase %d)", (bot.ticks - start) * kStep, boss > 0 ? g.actors[boss].phase + 1 : 0);
-        const uint8_t& exit = g.world.groupOn[g.world.arenas[leg.boss].group];
-        if (leg.boss == 0) {
-            rep.check(!exit, "la nebbia si dissolve");
-            bot.idle(5.0f);
-            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_SABOTAGE, "il registro rivela chi ha cambiato destinazione");
-            bot.skipTalk();
-        } else if (leg.boss == 1) {
-            bot.idle(5.0f);
-            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT && exit, "il Conte pone la sua scelta: l'uscita resta chiusa");
-            bot.skipTalk();
-            rep.check(!g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
-            rep.check(bot.choose(2) && g.mode == M_PLAY && g.story.count == CT_NONE, "si puo prendere tempo");
-            rep.check(bot.walkTo(-15.4f, 256, 1.2f, 30), "va alla lapide");
-            bot.in.interact = true;
-            bot.step(2);
-            rep.check(g.mode == M_NOTE && g.story.hasNote(NT_LAPIDE), "legge i nomi");
-            bot.skipTalk();
-            rep.check(bot.walkTo(0, 258, 1.2f, 30), "torna dal Conte");
-            bot.in.interact = true;
-            bot.step(2);
-            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte aspetta ancora");
-            rep.check(bot.choose(0) && g.story.count == CT_NAMES, "si dicono i quattro nomi");
-            bot.skipTalk();
-            rep.check(!exit, "la nebbia si dissolve");
-        } else {
-            rep.check(!exit, "la nebbia si dissolve");
-        }
-        bot.idle(1.0f);
-        bot.skipTalk();
-    }
+        rep.check(!g.world.groupOn[a.group], "la nebbia si dissolve");
+        bot.idle(0.5f);
+    };
+    guardian(0, "raggiunge il Ponte di Mezzo");
+    bot.idle(5.0f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_SABOTAGE, "il registro rivela chi ha cambiato destinazione");
+    bot.skipTalk();
+    guardian(1, "raggiunge San Paolo a Ripa");
+    guardian(2, "raggiunge la Cittadella");
+    note(NT_VERBALE, "raggiunge il verbale in Cittadella");
+    guardian(3, "raggiunge Piazza dei Cavalieri");
+    bot.idle(5.0f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte pone la sua scelta");
+    bot.skipTalk();
+    rep.check(!g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
+    rep.check(bot.choose(2) && g.mode == M_PLAY && g.story.count == CT_NONE, "si puo prendere tempo");
+    bot.idle(0.5f);
+    rep.check(g.bossActor[4] < 0, "finche non si risponde, il Pendente non c'e");
+    note(NT_LAPIDE, "va alla lapide");
+    go({g.world.arenas[3].x, 0, g.world.arenas[3].z + 4.0f}, 2.0f, "torna dal Conte");
+    use();
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte aspetta ancora");
+    rep.check(bot.choose(0) && g.story.count == CT_NAMES, "si dicono i quattro nomi");
+    bot.skipTalk();
+    bot.idle(0.5f);
+    rep.check(g.bossActor[4] > 0, "risposto al Conte, il Pendente si mostra");
+
+    go(g.world.galileoSpot[2], 3.0f, "Galileo, verso i Miracoli");
+    bot.idle(0.5f);
+    bot.skipTalk();
+    if (g.mode == M_DIALOG) bot.choose(0);
+    bot.skipTalk();
     rep.check(g.story.galileo == GL_LISTEN, "Galileo ha confessato ed e stato ascoltato");
+    guardian(4, "raggiunge la Torre Pendente");
     rep.check(g.countUsed, "il Conte ha trattenuto il Pendente");
 
-    rep.check(bot.walkTo(0, 396, 1.6f, 40) && bot.walkTo(0, 408, 1.6f, 30) && bot.walkTo(0, 413.5f, 1.2f, 20), "raggiunge il Pendolo");
-    bot.in.interact = true;
-    bot.step(2);
+    go(g.world.bellPos, 3.0f, "raggiunge il Pendolo");
+    use();
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_FINAL, "ai piedi della Torre si sceglie il finale");
     bot.skipTalk();
     rep.check(g.dialog.options.size() == 4 && g.dialog.options[2].enabled, "con tutte le condizioni si puo tuffarsi");
@@ -801,14 +910,18 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.in.confirm = true;
     bot.step();
     rep.check(g.mode == M_TITLE, "dal finale si torna al titolo");
+    rep.line("       tempo di solo cammino (di corsa, per la via piu breve): %.1f minuti", walking / 60.0f);
+
     static Game g2;
     g2.init(false);
     g2.persist = true;
     g2.saveDir = dir;
-    rep.check(g2.loadGame() && g2.bossDead[0] && g2.bossDead[1] && g2.bossDead[2] && g2.finished && g2.vigor == 11 &&
-                  g2.echoes == g.echoes && g2.curLantern == g.curLantern && g2.lanternMask == g.lanternMask &&
-                  g2.story.kinzica == g.story.kinzica && g2.story.count == g.story.count && g2.story.galileo == g.story.galileo &&
-                  g2.story.ending == g.story.ending && g2.story.notes == g.story.notes && g2.story.seen == g.story.seen,
+    bool bosses = g2.loadGame();
+    for (int k = 0; k < kArenas; k++) bosses &= g2.bossDead[k];
+    rep.check(bosses && g2.finished && g2.vigor == 11 && g2.echoes == g.echoes && g2.curLantern == g.curLantern &&
+                  g2.lanternMask == g.lanternMask && g2.story.kinzica == g.story.kinzica && g2.story.count == g.story.count &&
+                  g2.story.galileo == g.story.galileo && g2.story.ending == g.story.ending && g2.story.notes == g.story.notes &&
+                  g2.story.seen == g.story.seen,
               "il salvataggio si ricarica identico");
 
     // Opzioni
@@ -818,6 +931,38 @@ static void testGame(Report& rep, const std::wstring& dir) {
     g.saveSettings();
     g2.loadSettings();
     rep.check(g2.settings.gfx.shadows == 1 && !g2.settings.gfx.ssao && g2.settings.music == 3, "le opzioni si salvano");
+
+    // Tutto quello che si puo cercare deve essere raggiungibile a piedi.
+    rep.line("\n== Raggiungibilita ==");
+    bot.newGame();
+    g.god = true;
+    g.story.kinzica = KZ_HELPED;
+    for (bool& d : g.bossDead) d = true;
+    g.story.count = CT_NAMES;
+    g.story.galileo = GL_SNUFF;
+    g.story.markSeen(SEEN_SABOTAGE);
+    g.spawnActors();
+    g.mode = M_PLAY;
+    for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+    auto reach = [&](const Vec3& to, const char* what) {
+        const bool ok = bot.travel(to, 1.8f, 420);
+        if (!ok) {
+            rep.line("       BLOCCATO a (%.1f, %.1f) andando verso %s (%.1f, %.1f)", g.player().pos.x, g.player().pos.z, what, to.x, to.z);
+            dumpAround(rep, g, to);
+        }
+        rep.check(ok, what);
+        if (!ok) {
+            Actor& p = g.player();
+            p.pos = p.prevPos = to;
+        }
+    };
+    for (const Lantern& l : g.world.lanterns) reach(l.pos, l.name);
+    for (const NoteSpot& n : g.world.notes) reach(n.pos, noteText(n.id).title);
+    reach(g.world.adaSpot, "Ada");
+    reach(g.world.brunoSpot, "Bruno");
+    reach(g.world.tommasoSpot, "Tommaso");
+    for (int i = 0; i < 4; i++) reach(g.world.brunoLights[i], "un lumino di Bruno");
+    for (int i = 0; i < 4; i++) reach(g.world.ghostSpots[i], "un'apparizione di Nina");
 }
 
 // Tutte le combinazioni di scelte, e le strade che la partita completa non percorre.
@@ -850,7 +995,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
     rep.check(bad == 0 && gifts == 1, "ogni combinazione da un solo finale coerente");
     for (int id = DLG_AWAKE; id < DLG_IDS; id++) {
         StoryState s;
-        for (int region = 0; region < 3; region++)
+        for (int region = 0; region < 4; region++)
             if (makeDialog(id, s, region).lines.empty()) rep.check(false, "un dialogo e vuoto");
     }
 
@@ -860,9 +1005,10 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g.saveDir = dir;
     g.god = true;
     Bot bot{g, {}};
-    auto put = [&](float x, float z) {
+    auto put = [&](const Vec3& at) {
         Actor& p = g.player();
-        p.pos = p.prevPos = {x, g.world.ground(x, z), z};
+        const Vec3 q = g.world.openSpot(P2(at), 0.45f, 6.0f);
+        p.pos = p.prevPos = q;
     };
     auto find = [&](Kind k) {
         for (int i = 1; i < (int)g.actors.size(); i++)
@@ -875,10 +1021,12 @@ static void testStory(Report& rep, const std::wstring& dir) {
         bot.step(2);
         bot.in = GameInput();
     };
+    auto atKinzica = [&] { put(g.world.kinzicaSpot + Vec3(1.2f, 0, 0)); };
+    auto atBell = [&] { put(g.world.bellPos + Vec3(0, 0, -2.0f)); };
 
     // Abbandonare Kinzica
     bot.newGame();
-    put(18.2f, 72);
+    atKinzica();
     interact();
     rep.check(bot.choose(1), "si puo lasciare Kinzica al suo destino");
     bot.skipTalk();
@@ -890,7 +1038,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
 
     // Morire durante la difesa: si puo riprovare
     bot.newGame();
-    put(18.2f, 72);
+    atKinzica();
     interact();
     bot.choose(0);
     bot.skipTalk();
@@ -899,12 +1047,11 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g.damage(0, 100000, 0, g.player().pos + Vec3(0, 0, 1), DF_UNPARRYABLE, 1);
     bot.idle(6.0f);
     g.god = true;
-    rep.check(g.player().alive() && !g.defending && g.story.kinzica == KZ_NONE && g.npcs().size() == 4,
-              "dopo la caduta Kinzica e di nuovo li");
+    rep.check(g.player().alive() && !g.defending && g.story.kinzica == KZ_NONE && g.npcs().size() == 4, "dopo la caduta Kinzica e di nuovo li");
 
     // Chiudere il gioco fra un guardiano e la scelta del Conte
     bot.newGame();
-    g.bossDead[0] = g.bossDead[1] = true;
+    g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = g.bossDead[3] = true;
     g.story.markSeen(SEEN_SABOTAGE);
     g.saveGame();
     static Game g2;
@@ -913,14 +1060,12 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g2.saveDir = dir;
     const bool loaded = g2.loadGame();
     g2.spawnActors();
-    g2.setArenaWalls();
-    rep.check(loaded && g2.story.count == CT_NONE && !g2.bossDead[4] &&
-                  g2.npcs().back().type == NPC_COUNT,
-              "ricaricando, il Conte e ancora li e l'uscita e chiusa");
-    g.curLantern = 3;
+    rep.check(loaded && g2.story.count == CT_NONE && g2.bossActor[4] < 0 && g2.npcs().back().type == NPC_COUNT,
+              "ricaricando, il Conte e ancora li e la via dei Miracoli e chiusa");
+    g.curLantern = 5;
     g.spawnActors();
     g.mode = M_PLAY;
-    put(0, 250);
+    put({g.world.arenas[3].x, 0, g.world.arenas[3].z - 6.0f});
     bot.idle(5.0f);
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "la scelta viene riproposta");
     bot.skipTalk();
@@ -932,27 +1077,27 @@ static void testStory(Report& rep, const std::wstring& dir) {
     rep.check(g.mode == M_DIALOG && g.story.count == CT_NONE, "Esc non sceglie al posto del giocatore");
     rep.check(bot.choose(1) && g.story.count == CT_HUNGER, "si puo prendere la sua fame");
     bot.skipTalk();
-    rep.check(std::fabs(g.damageScale() - 1.2f) < 0.01f && !g.bossDead[4],
-              "danni +20% e la via si apre");
+    bot.idle(0.5f);
+    rep.check(std::fabs(g.damageScale() - 1.2f) < 0.01f && g.bossActor[4] > 0, "danni +20% e la via si apre");
 
     // La lampada di Galileo, spenta: piu stamina, niente piu Galileo
     const float stamina = g.maxStamina;
-    put(0.6f, 358);
+    put(g.world.galileoSpot[2] + Vec3(1.5f, 0, 0));
     bot.idle(0.5f);
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_CONFESS, "Galileo ferma chi entra ai Miracoli");
     bot.skipTalk();
     rep.check(bot.choose(1) && g.story.galileo == GL_SNUFF, "si puo spegnere la lampada");
     bot.skipTalk();
     rep.check(g.maxStamina > stamina && g.npcs().empty(), "tempra +3 e Galileo sparisce");
-    g.restAt(5);
-    int strong = find(K_KNIGHT);
-    rep.check(strong > 0 && g.actors[strong].maxHp >= kindDef(K_KNIGHT).hp, "i nemici dei Miracoli ci sono");
+    g.restAt(7);
+    const int strong = find(K_KNIGHT);
+    rep.check(strong > 0 && g.actors[strong].maxHp >= kindDef(K_KNIGHT).hp, "i cavalieri ci sono");
 
     // Senza Conte ne Galileo, fermando il Pendolo si diventa pietra
-    g.bossDead[2] = true;
+    g.bossDead[4] = true;
     g.spawnActors();
     g.mode = M_PLAY;
-    put(0, 413.5f);
+    atBell();
     interact();
     rep.check(bot.choose(0) && g.story.ending == END_STONE, "finale La Pietra");
 
@@ -996,39 +1141,19 @@ static void testStory(Report& rep, const std::wstring& dir) {
     // Gli altri due finali, giocati.
     for (const int choice : {0, 1}) {
         bot.newGame();
-        g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = true;
+        for (bool& d : g.bossDead) d = true;
         g.spawnActors();
         g.mode = M_PLAY;
-        put(0, 413.5f);
+        atBell();
         interact();
         const bool chosen = bot.choose(choice);
         const Ending expected = choice == 0 ? END_MEMORY : END_CYCLE;
-        rep.check(chosen && g.mode == M_ENDING && g.story.ending == expected,
-                  choice == 0 ? "finale La Memoria" : "finale Il Ciclo");
+        rep.check(chosen && g.mode == M_ENDING && g.story.ending == expected, choice == 0 ? "finale La Memoria" : "finale Il Ciclo");
         bot.idle(45.0f);
         bot.in.confirm = true;
         bot.step();
         rep.check(g.mode == M_TITLE, "e si torna al titolo");
     }
-
-    // Frammenti: ogni punto e raggiungibile e si legge
-    bot.newGame();
-    g.god = true;
-    for (int i = 1; i < (int)g.actors.size(); i++) g.actors[i].active = false;
-    int readable = 0;
-    for (int i = 0; i < (int)g.world.notes.size(); i++) {
-        const Vec3 at = g.world.notes[i].pos;
-        bool reached = false;
-        for (int k = 0; k < 8 && !reached; k++) {   // prova da piu lati
-            Vec3 from = at + yawDir(k * TAU / 8) * 1.2f;
-            Vec3 moved = from;
-            g.world.collide(moved, 0.4f, 0);
-            reached = distXZ(moved, at) < 1.9f && distXZ(moved, from) < 0.5f;
-        }
-        readable += reached;
-        if (!reached) rep.line("       frammento irraggiungibile: %s", noteText(g.world.notes[i].id).title);
-    }
-    rep.check(readable == NT_COUNT, "tutti i frammenti del diario si possono raggiungere");
 }
 
 }  // namespace

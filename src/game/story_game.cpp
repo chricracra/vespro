@@ -238,7 +238,16 @@ void Game::startDefense() {
     defenders.clear();
     const Vec3 k = world.kinzicaSpot;
     for (int i = 0; i < 3; i++) {
-        Vec3 at = k + Vec3(-7.0f - (i == 1 ? 2.0f : 0.0f), 0, (i - 1) * 6.0f);
+        // Arrivano da un punto libero che vede Kinzica: mai da dentro una casa o da dietro un muro.
+        Vec3 at = k;
+        for (int t = 0; t < 72; t++) {
+            const float a = -PI * 0.5f + (i - 1) * 0.9f + ((t % 24 + 1) / 2) * (t % 2 ? 0.27f : -0.27f), d = 8.0f - (t / 24) * 2.0f;
+            const P2 q(k.x + std::sin(a) * d, k.z + std::cos(a) * d);
+            if (world.freeAt(q, 0.7f) && world.clearLine(q, P2(k))) {
+                at = q.at(0);
+                break;
+            }
+        }
         at.y = world.ground(at.x, at.z);
         Actor e = makeActor(K_HOLLOW, at, PI * 0.5f);
         e.aggro = true;

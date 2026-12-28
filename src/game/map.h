@@ -49,8 +49,16 @@ struct MapRoad {
     std::string name;
 };
 
+// Un tratto di strada che passa dentro un edificio: li si costruisce un voltone.
+struct Passage {
+    P2 a, b;
+    float half;
+};
+
 class Map {
 public:
+    std::vector<std::vector<Passage>> passages;   // per edificio
+    bool inPassage(int building, const P2& p) const;
     std::vector<MapBuilding> buildings;
     std::vector<MapRoad> roads;
     std::vector<MapPoly> water, green, squares;
@@ -89,5 +97,9 @@ private:
     int cellX(float x) const;
     int cellZ(float z) const;
     void index();
+    void clearFacades();
+    void mergeSidewalks();
+    void findPassages();
     void buildGraph();
+    bool walkable(const P2& a, const P2& b, bool bridge) const;   // senza case (salvo voltoni) ne acqua in mezzo
 };

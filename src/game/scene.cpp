@@ -47,15 +47,17 @@ static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
 
 // La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
 static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky) {
-    const EnvKey lungarni{{-0.45f, 0.55f, 0.55f}, {1.6f, 1.55f, 2.2f}, {0.050f, 0.055f, 0.095f}, 0.0022f, SKY_ABBEY,
-                          {1.0f, 0.93f, 1.10f}, 1.55f, 0.75f, 0.45f, {1.02f, 0.99f, 1.04f}, 1.08f, 1.22f};
-    const EnvKey cavalieri{{0.45f, 0.45f, 0.45f}, {2.4f, 1.35f, 1.35f}, {0.095f, 0.052f, 0.082f}, 0.0026f, SKY_CITADEL,
-                           {0.90f, 0.88f, 1.05f}, 1.30f, 0.55f, 0.55f, {1.02f, 0.97f, 1.03f}, 1.04f, 1.02f};
-    EnvKey miracoli{{-0.66f, 0.36f, 0.40f}, {2.9f, 1.85f, 1.15f}, {0.085f, 0.062f, 0.082f}, 0.0017f, SKY_MOOR,
-                    {0.80f, 0.78f, 0.90f}, 1.00f, 0.10f, 0.30f, {1.02f, 0.99f, 0.97f}, 1.10f, 0.78f};
+    // Un solo tramonto per tutta la citta (le ombre non devono girare camminando): cambiano tinta e foschia.
+    const Vec3 sun(-0.55f, 0.40f, 0.50f);
+    const EnvKey lungarni{sun, {2.0f, 1.55f, 1.90f}, {0.058f, 0.055f, 0.092f}, 0.0022f, SKY_ABBEY,
+                          {1.02f, 0.95f, 1.08f}, 1.55f, 0.55f, 0.45f, {1.02f, 0.99f, 1.03f}, 1.07f, 1.18f};
+    const EnvKey cavalieri{sun, {2.3f, 1.55f, 1.65f}, {0.072f, 0.054f, 0.086f}, 0.0024f, SKY_ABBEY,
+                           {1.05f, 0.93f, 1.02f}, 1.48f, 0.45f, 0.50f, {1.02f, 0.98f, 1.02f}, 1.06f, 1.12f};
+    EnvKey miracoli{sun, {2.7f, 1.85f, 1.45f}, {0.088f, 0.063f, 0.084f}, 0.0018f, SKY_ABBEY,
+                    {1.08f, 0.92f, 0.94f}, 1.35f, 0.20f, 0.35f, {1.02f, 0.99f, 0.98f}, 1.08f, 1.02f};
     // La fame del Conte, presa, arrossa il cielo sopra i Miracoli.
-    if (redSky) miracoli = {{-0.35f, 0.30f, 0.70f}, {4.4f, 1.15f, 0.75f}, {0.20f, 0.030f, 0.030f}, 0.0040f, SKY_CITADEL,
-                            {1.0f, 0.55f, 0.50f}, 1.10f, 0.20f, 0.85f, {1.08f, 0.92f, 0.90f}, 1.06f, 0.95f};
+    if (redSky) miracoli = {sun, {4.0f, 1.15f, 0.75f}, {0.20f, 0.030f, 0.030f}, 0.0040f, SKY_CITADEL,
+                            {1.0f, 0.55f, 0.50f}, 1.20f, 0.20f, 0.85f, {1.08f, 0.92f, 0.90f}, 1.06f, 0.95f};
     const EnvKey morning{{0.12f, 0.24f, 0.97f}, {6.2f, 4.9f, 3.3f}, {0.55f, 0.44f, 0.36f}, 0.0016f, SKY_DAWN,
                          {1, 1, 1}, 1.1f, 0.25f, 1.2f, {1.02f, 1.0f, 0.97f}, 1.08f, 1.0f};
     // Dai Lungarni si passa al Borgo salendo verso nord; attorno ai Miracoli cambia il cielo.

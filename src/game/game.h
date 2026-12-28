@@ -158,6 +158,7 @@ public:
     void startIntro();
     void setArenaWalls();
     bool arenaOpen(int arena) const;   // il guardiano si mostra gia
+    void spawnOpenBosses();
 
     // Menu
     // Sfondo del titolo (anche mentre si sfogliano le opzioni aperte dal titolo).

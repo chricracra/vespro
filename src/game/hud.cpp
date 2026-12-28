@@ -143,8 +143,8 @@ static void playHud(Game& g, Renderer& r, float s) {
     if (p.alive() && g.activeBoss < 0 && g.mode == M_PLAY) {
         const char* goal = g.defending ? "Difendi Kinzica"
                            : !g.bossDead[0] ? "Raggiungi il Ponte di Mezzo"
-                           : !g.bossDead[1] && !g.bossDead[2] ? "I pesi: Santa Maria della Spina e la Cittadella (a ponente)"
-                           : !g.bossDead[1] ? "Il peso della Promessa: San Paolo a Ripa"
+                           : !g.bossDead[1] && !g.bossDead[2] ? "I pesi: San Paolo a Ripa e la Cittadella, a ponente"
+                           : !g.bossDead[1] ? "Il peso della Promessa: San Paolo a Ripa, oltre la Spina"
                            : !g.bossDead[2] ? "Il peso del Ferro: la Cittadella"
                            : !g.bossDead[3] ? "Raggiungi la Torre della Muda, in Piazza dei Cavalieri"
                            : g.story.count == CT_NONE ? "Rispondi al Conte"

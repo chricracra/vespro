@@ -51,7 +51,21 @@ bool Game::arenaOpen(int k) const {
     case 1:
     case 2: return bossDead[0];
     case 3: return bossDead[1] && bossDead[2];
-    default: return bossDead[3];
+    default: return bossDead[3] && story.count != CT_NONE;   // la via dei Miracoli si apre rispondendo al Conte
+    }
+}
+
+// I guardiani gia al loro posto. Si chiama anche durante il gioco: aprendosi un'arena, il suo compare subito.
+// Attenzione: allunga 'actors', quindi non va chiamata mentre si tiene un riferimento a un attore.
+void Game::spawnOpenBosses() {
+    for (int b = 0; b < kArenas; b++) {
+        if (bossActor[b] >= 0 || bossDead[b] || !arenaOpen(b)) continue;
+        const Arena& ar = world.arenas[b];
+        Actor e = makeActor(ar.boss, {ar.bossX, 0, ar.bossZ}, ar.bossYaw);
+        e.pos.y = e.prevPos.y = e.home.y = world.ground(e.pos.x, e.pos.z);
+        e.arena = b;
+        bossActor[b] = (int)actors.size();
+        actors.push_back(e);
     }
 }
 
@@ -90,16 +104,8 @@ void Game::spawnActors() {
         // La fame del Conte, presa, rende piu feroce cio che aspetta ai Miracoli.
         if (story.count == CT_HUNGER && regionAt(at) == 2) actors.back().hp = actors.back().maxHp = actors.back().maxHp * 1.3f;
     }
-    for (int b = 0; b < kArenas; b++) {
-        bossActor[b] = -1;
-        if (bossDead[b] || !arenaOpen(b)) continue;
-        const Arena& ar = world.arenas[b];
-        Actor e = makeActor(ar.boss, {ar.bossX, 0, ar.bossZ}, ar.bossYaw);
-        e.pos.y = e.prevPos.y = e.home.y = world.ground(e.pos.x, e.pos.z);
-        e.arena = b;
-        bossActor[b] = (int)actors.size();
-        actors.push_back(e);
-    }
+    for (int& b : bossActor) b = -1;
+    spawnOpenBosses();
 
     if (story.kinzica == KZ_LEFT) spawnKinzicaLost();
     defending = false;
@@ -380,6 +386,7 @@ void Game::sim(const GameInput& in, float dt) {
 }
 
 void Game::updateTriggers(float dt) {
+    spawnOpenBosses();
     Actor& p = actors[0];
     if (activeBoss < 0 && p.alive()) {
         for (int k = 0; k < kArenas; k++) {

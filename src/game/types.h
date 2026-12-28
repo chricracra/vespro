@@ -93,6 +93,9 @@ struct Actor {
     bool fired = false, fired2 = false, sweeping = false;
     Vec3 prevBase, prevTip;
     Vec3 moveDir, leapFrom, leapTo;
+    // Inseguendo per le strade: prossima tappa, quando ricalcolarla, da quanto il bersaglio non si vede.
+    Vec3 waypoint;
+    float repath = 0, unseen = 0;
     float speed = 0, walkPhase = 0;
     // IA
     bool aggro = false;

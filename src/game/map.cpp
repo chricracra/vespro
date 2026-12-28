@@ -187,7 +187,11 @@ bool Map::load(const std::wstring& path) {
             if (r.name.find("Ponte di Mezzo") != std::string::npos) r.width = 16.0f;
             else if (r.name.find("Ponte") != std::string::npos) r.width = maxf(r.width, 10.0f);
         }
+    mergeSidewalks();
     index();
+    clearFacades();
+    index();
+    findPassages();
     buildGraph();
     logf("Mappa di Pisa: %zu edifici, %zu strade, %zu specchi d'acqua, %zu alberi, %zu nodi", buildings.size(), roads.size(),
          water.size(), trees.size(), nodes.size());
@@ -220,6 +224,130 @@ void Map::index() {
                 {maxf(r.pts[i].x, r.pts[i + 1].x) + pad, maxf(r.pts[i].z, r.pts[i + 1].z) + pad}, k);
         }
     }
+}
+
+// I marciapiedi dei ponti sono mappati come passerelle a se, sopra l'impalcato del ponte vero: i due parapetti si
+// incrocerebbero. La passerella diventa un percorso sul ponte, e il parapetto resta uno solo.
+void Map::mergeSidewalks() {
+    auto key = [](const P2& p) { return (long long)std::llround(p.x * 2.0f) * 100000LL + std::llround(p.z * 2.0f); };
+    std::unordered_map<long long, P2> moved;
+    for (MapRoad& thin : roads) {
+        if (!thin.bridge) continue;
+        for (const MapRoad& deck : roads) {
+            if (&deck == &thin || !deck.bridge || deck.width < thin.width + 2.0f) continue;
+            const float half = deck.width * 0.5f;
+            std::vector<P2> on;
+            for (const P2& p : thin.pts) {
+                float best = 1e9f;
+                P2 q;
+                for (size_t i = 0; i + 1 < deck.pts.size(); i++) {
+                    float t;
+                    const float d = segDist(p, deck.pts[i], deck.pts[i + 1], &t);
+                    if (d < best) best = d, q = deck.pts[i] + (deck.pts[i + 1] - deck.pts[i]) * t;
+                }
+                if (best > half + 2.5f) break;
+                on.push_back(best > half - 2.0f ? q + (p - q) * ((half - 2.0f) / best) : p);
+            }
+            if (on.size() != thin.pts.size()) continue;
+            for (size_t i = 0; i < on.size(); i++) moved[key(thin.pts[i])] = on[i];
+            thin.bridge = false;
+            break;
+        }
+    }
+    for (MapRoad& r : roads)
+        for (P2& p : r.pts) {
+            const auto it = moved.find(key(p));
+            if (it != moved.end()) p = it->second;
+        }
+    logf("Passerelle unite al loro ponte: %zu punti", moved.size());
+}
+
+// Sotto i portici la mappa traccia la strada dentro la sagoma della casa, lungo il muro: si sposta appena fuori,
+// verso la via o la piazza. Le strade che attraversano la casa di traverso (i voltoni) restano dove sono.
+void Map::clearFacades() {
+    auto key = [](const P2& p) { return (long long)std::llround(p.x * 2.0f) * 100000LL + std::llround(p.z * 2.0f); };
+    std::unordered_map<long long, P2> moved;
+    for (const MapRoad& r : roads) {
+        if (r.bridge) continue;
+        for (size_t i = 0; i < r.pts.size(); i++) {
+            const P2 p = r.pts[i];
+            if (moved.count(key(p))) continue;
+            std::vector<int> near_;
+            buildingsNear(p, 3.0f, near_);
+            for (int k : near_) {
+                const MapBuilding& m = buildings[k];
+                float depth = 1e9f;
+                P2 q, out;
+                bool along = false;
+                for (size_t v = 0; v < m.ring.size(); v++) {
+                    const P2 a = m.ring[v], b = m.ring[(v + 1) % m.ring.size()], edge = norm2(b - a);
+                    float t;
+                    const float d = segDist(p, a, b, &t);
+                    if (d > 2.5f) continue;
+                    // Uno dei tratti che partono da qui corre parallelo a questo lato?
+                    bool parallel = false;
+                    if (i > 0) parallel |= std::fabs(cross2(edge, norm2(p - r.pts[i - 1]))) < 0.35f;
+                    if (i + 1 < r.pts.size()) parallel |= std::fabs(cross2(edge, norm2(r.pts[i + 1] - p))) < 0.35f;
+                    along |= parallel;
+                    if (d < depth) {
+                        depth = d;
+                        q = a + (b - a) * t;
+                        out = P2(edge.z, -edge.x);
+                    }
+                }
+                const bool inside = m.contains(p);
+                if (!along || (!inside && depth > 0.6f) || depth > 2.5f) continue;
+                if (inside && depth > 0.05f) out = norm2(q - p);
+                const P2 to = q + out * 1.15f;
+                if (buildingAt(to) < 0 && !inWater(to)) {
+                    moved[key(p)] = to;
+                    break;
+                }
+            }
+        }
+    }
+    for (MapRoad& r : roads)
+        if (!r.bridge)
+            for (P2& p : r.pts) {
+                const auto it = moved.find(key(p));
+                if (it != moved.end()) p = it->second;
+            }
+    logf("Strade spostate fuori dai muri: %zu punti", moved.size());
+}
+
+// Solo dove la strada entra davvero (non dove sfiora uno spigolo o finisce contro una porta).
+void Map::findPassages() {
+    passages.assign(buildings.size(), {});
+    int count = 0;
+    for (const MapRoad& r : roads) {
+        if (r.bridge) continue;
+        const float half = clampf(r.width * 0.5f, 1.3f, 1.9f);
+        for (size_t i = 0; i + 1 < r.pts.size(); i++) {
+            const P2 a = r.pts[i], b = r.pts[i + 1];
+            const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.4f));
+            for (int s = 0; s <= steps; s++) {
+                const P2 p = a + (b - a) * (s / (float)steps);
+                for (int k : bGrid[(size_t)cellZ(p.z) * gw + cellX(p.x)]) {
+                    const MapBuilding& m = buildings[k];
+                    std::vector<Passage>& list = passages[k];
+                    if (!list.empty() && len2(list.back().a - a) < 0.1f && len2(list.back().b - b) < 0.1f) continue;
+                    if (!m.contains(p)) continue;
+                    float depth = 1e9f;
+                    for (size_t v = 0; v < m.ring.size(); v++) depth = minf(depth, segDist(p, m.ring[v], m.ring[(v + 1) % m.ring.size()]));
+                    if (depth < 0.35f) continue;
+                    list.push_back({a, b, half});
+                    count++;
+                }
+            }
+        }
+    }
+    logf("Voltoni: %d tratti di strada passano dentro gli edifici", count);
+}
+
+bool Map::inPassage(int building, const P2& p) const {
+    for (const Passage& s : passages[building])
+        if (segDist(p, s.a, s.b) < 0.3f) return true;
+    return false;
 }
 
 int Map::buildingAt(const P2& p) const {
@@ -293,15 +421,6 @@ const MapBuilding* Map::byName(const char* part) const {
 void Map::buildGraph() {
     nodes.clear();
     std::unordered_map<long long, int> where;
-    // I passaggi coperti e i tratti che attraversano case o acqua non si possono percorrere.
-    auto walkable = [&](const P2& a, const P2& b, bool bridge) {
-        const int steps = std::max(2, (int)std::ceil(len2(b - a) / 1.0f));
-        for (int i = 1; i < steps; i++) {
-            const P2 p = a + (b - a) * (i / (float)steps);
-            if (buildingAt(p) >= 0 || (!bridge && inWater(p) && !onBridge(p, 0.5f))) return false;
-        }
-        return true;
-    };
     auto node = [&](const P2& p) {
         const long long key = (long long)std::llround(p.x * 2.0f) * 100000LL + std::llround(p.z * 2.0f);
         auto it = where.find(key);
@@ -357,22 +476,35 @@ void Map::buildGraph() {
     }
 }
 
+// Non si passa attraverso le case (salvo dai voltoni) ne sull'acqua.
+bool Map::walkable(const P2& a, const P2& b, bool bridge) const {
+    const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.8f));
+    for (int i = 1; i < steps; i++) {
+        const P2 p = a + (b - a) * (i / (float)steps);
+        const int k = buildingAt(p);
+        if ((k >= 0 && !inPassage(k, p)) || (!bridge && inWater(p) && !onBridge(p, 0.5f))) return false;
+    }
+    return true;
+}
+
+// Il nodo piu vicino che si raggiunge in linea retta (non quello oltre il muro).
 int Map::nearestNode(const P2& p) const {
-    int best = -1;
-    float d2 = 1e18f;
-    for (int ring = 1; ring <= 12 && best < 0; ring++) {
+    std::vector<std::pair<float, int>> near_;
+    for (int ring = 1; ring <= 12 && near_.empty(); ring++) {
         const float r = ring * kCell;
         for (int j = cellZ(p.z - r); j <= cellZ(p.z + r); j++)
             for (int i = cellX(p.x - r); i <= cellX(p.x + r); i++)
                 for (int k : nGrid[(size_t)j * gw + i]) {
                     const P2 d = nodes[k].p - p;
-                    if (dot2(d, d) < d2) {
-                        d2 = dot2(d, d);
-                        best = k;
-                    }
+                    near_.push_back({dot2(d, d), k});
                 }
     }
-    return best;
+    if (near_.empty()) return -1;
+    const size_t tries = std::min<size_t>(near_.size(), 40);
+    std::partial_sort(near_.begin(), near_.begin() + tries, near_.end());
+    for (size_t i = 0; i < tries; i++)
+        if (walkable(p, nodes[near_[i].second].p, false)) return near_[i].second;
+    return near_[0].second;
 }
 
 std::vector<P2> Map::path(const P2& from, const P2& to) const {

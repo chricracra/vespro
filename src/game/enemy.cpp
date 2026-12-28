@@ -9,6 +9,21 @@ static void walk(Actor& e, const Vec3& dir, float speed, float dt, bool backward
     e.walkPhase += e.speed * dt * TAU / ((1.3f + 0.3f * sp) * scale);
 }
 
+// Dove dirigersi per raggiungere 'goal': dritto se si vede, altrimenti lungo le strade.
+static Vec3 toward(const World& w, Actor& e, const Vec3& goal, float dt) {
+    if (w.clearLine(P2(e.pos), P2(goal))) return goal;
+    e.repath -= dt;
+    if (e.repath <= 0 || distXZ(e.pos, e.waypoint) < 0.8f) {
+        e.repath = 0.8f;
+        const std::vector<P2> way = w.map.path(P2(e.pos), P2(goal));
+        e.waypoint = way.front().at(e.pos.y);
+        // La tappa piu lontana che si vede da qui, fra le prime.
+        for (size_t k = 0; k < way.size() && k < 8; k++)
+            if (w.clearLine(P2(e.pos), way[k])) e.waypoint = way[k].at(e.pos.y);
+    }
+    return e.waypoint;
+}
+
 void Game::updateEnemy(int i, float dt) {
     Actor& e = actors[i];
     if (!e.active) return;
@@ -73,22 +88,27 @@ void Game::updateEnemy(int i, float dt) {
         }
         e.aggro = true;
     } else {
-        // Accovacciati si viene notati molto piu tardi, e quasi mai alle spalle.
+        // Accovacciati si viene notati molto piu tardi, e quasi mai alle spalle. Attraverso i muri, mai.
         const float sight = d.aggro * (p.crouching ? 0.45f : 1.0f), hearing = p.crouching ? 1.1f : 5.5f;
-        if (!e.aggro && p.alive() && dist < sight && (off < 105 * DEG || dist < hearing) && std::fabs(p.pos.y - e.pos.y) < 5.0f) {
+        if (!e.aggro && p.alive() && dist < sight && (off < 105 * DEG || dist < hearing) && std::fabs(p.pos.y - e.pos.y) < 5.0f &&
+            world.clearLine(P2(e.pos), P2(p.pos))) {
             e.aggro = true;
             e.cooldown = 0.35f;
+            e.unseen = 0;
             sound(SFX_ROAR, e.pos, 0.3f, 1.7f / d.scale);
         }
-        if (e.aggro && (!p.alive() || distXZ(e.pos, e.home) > 34.0f || dist > d.aggro + 18.0f)) e.aggro = false;
+        if (e.aggro) e.unseen = world.clearLine(P2(e.pos), P2(p.pos)) ? 0.0f : e.unseen + dt;
+        if (e.aggro && (!p.alive() || distXZ(e.pos, e.home) > 34.0f || dist > d.aggro + 18.0f || e.unseen > 6.0f)) e.aggro = false;
     }
 
     if (!e.aggro) {
         Vec3 h = e.home - e.pos;
         h.y = 0;
         if (length(h) > 0.6f) {
-            e.yaw = turnToward(e.yaw, yawOf(h), 4.0f * dt);
-            walk(e, normalize(h), d.walk, dt, false);
+            Vec3 step = toward(world, e, e.home, dt) - e.pos;
+            step.y = 0;
+            e.yaw = turnToward(e.yaw, yawOf(step), 4.0f * dt);
+            walk(e, normalize(step), d.walk, dt, false);
         } else {
             e.yaw = turnToward(e.yaw, e.homeYaw, 3.0f * dt);
             e.speed = 0;
@@ -102,6 +122,14 @@ void Game::updateEnemy(int i, float dt) {
     }
 
     e.cooldown -= dt * mul;
+    // Se il bersaglio e dietro un muro si segue la strada, e non si attacca.
+    if (!d.boss && e.unseen > 0) {
+        Vec3 step = toward(world, e, p.pos, dt) - e.pos;
+        step.y = 0;
+        e.yaw = turnToward(e.yaw, yawOf(step), 5.5f * mul * dt);
+        walk(e, normalize(step), d.walk * 1.35f * mul, dt, false);
+        return;
+    }
     e.yaw = turnToward(e.yaw, wantYaw, (d.boss ? 3.6f : 5.5f) * mul * dt);
 
     // Scelta pesata dell'attacco fra quelli adatti alla distanza.

@@ -118,6 +118,7 @@ void Game::startMemory(int id) {
     memoryEvening = id == MEM_FALL ? 1.0f : 0.0f;
     flashTime = 0;
     splashTime = 0;
+    purpleSky = false;
     toastTime = 0;
     p.pos = p.prevPos = {at.x, world.ground(at.x, at.z), at.z};
     p.yaw = p.prevYaw = d.yaw;
@@ -238,12 +239,17 @@ void Game::memoryFireworks(float dt) {
     memoryEvening = saturate(memoryEvening + (sky ? dt / 4.0f : 0.0f));
     flashTime = maxf(0.0f, flashTime - dt * 1.6f);
     if (!sky) return;
+    // Quando lei dice "quello viola", in cielo c'e quello viola.
+    const bool purple = (barkTime > 0 && barkText.find("viola") != std::string::npos) ||
+                        (mode == M_DIALOG && dialogLine < (int)dialog.lines.size() && std::string(dialog.lines[dialogLine].text).find("viola") != std::string::npos);
+    if (purple && !purpleSky) fireworkTimer = 0;
+    purpleSky = purple;
     fireworkTimer -= dt;
     if (fireworkTimer > 0) return;
     fireworkTimer = fxRng.range(0.45f, 1.0f) * (fallTime >= 0 ? 0.55f : 1.0f);
     static const Vec3 colours[5] = {{1.0f, 0.55f, 0.2f}, {0.45f, 0.7f, 1.0f}, {1.0f, 0.35f, 0.45f}, {0.75f, 0.45f, 1.0f}, {0.5f, 1.0f, 0.55f}};
     const Vec3 at = actors[0].pos + memoryRiver * fxRng.range(26.0f, 55.0f) + Vec3(fxRng.range(-30.0f, 30.0f), fxRng.range(20.0f, 38.0f), 0);
-    const Vec3 colour = colours[fxRng.irange(0, 4)];
+    const Vec3 colour = colours[purple ? 3 : fxRng.irange(0, 4)];
     burst(at, colour * 2.6f, 240, 15.0f, 0.85f, 2.6f, true, 2.2f);
     flashTime = 1.0f;
     flashColour = colour;
@@ -412,7 +418,7 @@ void Game::updateFall(float dt) {
             splashTime = time;
             sound(SFX_BOOM, splash, 0.5f, 2.0f);
         }
-        if (nina.pos.y < -4.0f) nina.active = false;
+        if (nina.pos.y < -2.5f) nina.active = false;
     }
     if (before < kFallCut && fallTime >= kFallCut) {
         heldAtFall = holding;
@@ -428,4 +434,11 @@ void Game::updateFall(float dt) {
         memoryBeat = (int)memoryDef(memory).beats.size();
         openDialog(heldAtFall ? DLG_M_FALL_HELD : DLG_M_FALL_LOOKED);
     }
+}
+// Le mani si vedono strette solo quando lei e al suo posto, girata come lui.
+bool Game::handsJoined() const {
+    if (!memory || !holding || fallTime >= kFallCut) return false;
+    const Actor& p = actors[0];
+    const Vec3 place = p.pos - yawRight(p.yaw) * 0.82f;
+    return distXZ(place, nina.pos) < 0.28f && std::fabs(wrapAngle(nina.yaw - p.yaw)) < 0.45f;
 }

@@ -30,7 +30,7 @@ cbuffer Frame : register(b0) {
     float4 gSkyRot;            // cos/sin cielo A, cos/sin cielo B
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
-    float4 gAmbient;           // intensita ambientale
+    float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -468,7 +468,7 @@ GOut psGeo(VSOut i) {
     o.albedo = float4(saturate(albedo), ao);
     // Il canale della metallicita porta anche il segno "oggetto in movimento" (per l'anti-aliasing temporale).
     o.normal = float4(octEncode(N), rough, saturate(metal) * 0.49 + (p0.y > 0.5 ? 0.51 : 0.0));
-    o.emissive = float4(albedo * i.prm.x, 1);
+    o.emissive = float4(albedo * i.prm.x * gAmbient.y, 1);
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }

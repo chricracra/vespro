@@ -1,5 +1,6 @@
 // La storia dentro il gioco: personaggi, dialoghi, scelte e le loro conseguenze, introduzione e finali.
 #include <algorithm>
+#include <cstring>
 #include "game.h"
 
 // ---------------------------------------------------------------- Personaggi e interazioni
@@ -83,11 +84,20 @@ void Game::bark(const char* who, const char* text, float seconds) {
 // ---------------------------------------------------------------- Dialoghi
 
 // Una camera di lato rispetto a chi parla, che non finisca dentro una casa.
-static Vec3 sideView(const World& world, const Vec3& mid, float yaw, float first = 3.6f) {
+static Vec3 sideView(const World& world, const Vec3& mid, float yaw, float first = 3.6f, const std::vector<Actor>* crowd = nullptr) {
+    // Nei ricordi la camera non si mette dietro la schiena di un passante.
+    auto hidden = [&](const Vec3& eye) {
+        if (!crowd) return false;
+        for (const Actor& a : *crowd) {
+            if (distXZ(a.pos, mid) < 1.2f) continue;   // e uno di quelli che parlano
+            if (segDist(P2(a.pos), P2(mid), P2(eye)) < 0.55f) return true;
+        }
+        return false;
+    };
     for (float away : {first, 2.6f, 1.8f})
         for (float turn : {1.45f, -1.45f, 2.3f, -2.3f, 0.8f, -0.8f}) {
             const Vec3 eye = mid + yawDir(yaw + turn) * away + Vec3(0, 1.75f, 0);
-            if (!world.solidAt(eye, 0.3f, true) && world.clearLine(P2(mid), P2(eye))) return eye;
+            if (!world.solidAt(eye, 0.3f, true) && world.clearLine(P2(mid), P2(eye)) && !hidden(eye)) return eye;
         }
     return mid + Vec3(0, 3.2f, 0) - yawDir(yaw) * 1.5f;
 }
@@ -110,8 +120,46 @@ void Game::openDialog(int id, const Vec3* focus) {
     }
     // Con un interlocutore la camera si mette di lato e li inquadra entrambi.
     // Nei ricordi Nina ti viene accanto e ti guarda: le promesse si fanno da vicino.
+    // Se nel dialogo parla qualcuno che e li, va inquadrato anche lui.
+    const Actor* speaker = nullptr;
+    if (memory && focus && fallTime < 0)
+        for (const DialogLine& l : dialog.lines) {
+            const Kind kind = !std::strcmp(l.who, "Rosa") ? K_ROSA : !std::strcmp(l.who, "Bruno") ? K_BRUNO : !std::strcmp(l.who, "Ada") ? K_ADA : K_PLAYER;
+            if (kind == K_PLAYER) continue;
+            for (const Actor& a : memoryFolk)
+                if (a.kind == kind && distXZ(a.pos, p.pos) < 9.0f) speaker = &a;
+            if (speaker) break;
+        }
+    if (speaker) {
+        Vec3 line(speaker->pos.x - p.pos.x, 0, speaker->pos.z - p.pos.z);
+        const float apart = length(line);
+        line = apart > 0.2f ? line * (1.0f / apart) : yawDir(p.yaw);
+        const Vec3 nearer = speaker->pos - line * 1.9f;   // due passi avanti: si parla da vicino
+        if (apart > 2.1f && world.freeAt(P2(nearer), 0.35f) && world.clearLine(P2(p.pos), P2(nearer))) p.pos = p.prevPos = {nearer.x, world.ground(nearer.x, nearer.z), nearer.z};
+        const Vec3 mid = (p.pos + speaker->pos) * 0.5f;
+        dialogCam = true;
+        dialogTarget = mid + Vec3(0, 1.15f, 0);
+        dialogEye = sideView(world, mid, yawOf(line), maxf(2.8f, distXZ(p.pos, speaker->pos) * 0.9f + 1.2f), &memoryFolk);
+        p.yaw = p.prevYaw = yawOf(line);
+        // Nina, piccola, sta davanti a lui, dalla parte di chi guarda.
+        Vec3 toward_(dialogEye.x - mid.x, 0, dialogEye.z - mid.z);
+        toward_ = normalize(toward_);
+        // Mai dentro un banco: il primo posto libero fra quelli buoni.
+        for (const Vec3& offset : {line * 0.65f + toward_ * 0.35f, line * 0.15f + toward_ * 0.75f, toward_ * 0.8f - line * 0.35f}) {
+            const Vec3 q = p.pos + offset;
+            bool clear_ = world.freeAt(P2(q), 0.22f);
+            for (const Vec3& s : memoryStalls) clear_ = clear_ && distXZ(s, q) > 1.05f;
+            if (!clear_) continue;
+            nina.pos = {q.x, world.ground(q.x, q.z), q.z};
+            break;
+        }
+        nina.prevPos = nina.pos;
+        nina.yaw = nina.prevYaw = yawOf({speaker->pos.x - nina.pos.x, 0, speaker->pos.z - nina.pos.z});
+        nina.speed = 0;
+        return;
+    }
     Vec3 close_;
-    if (memory && focus && fallTime < 0) {
+    if (memory && focus && fallTime < 0 && id != DLG_P_FIREWORKS) {
         Vec3 d(nina.pos.x - p.pos.x, 0, nina.pos.z - p.pos.z);
         const Vec3 q = p.pos + (length(d) > 0.2f ? normalize(d) : yawDir(p.yaw)) * 0.85f;
         if (world.freeAt(P2(q), 0.22f) && world.clearLine(P2(p.pos), P2(q))) nina.pos = {q.x, world.ground(q.x, q.z), q.z};
@@ -122,11 +170,17 @@ void Game::openDialog(int id, const Vec3* focus) {
         focus = &close_;
     }
     dialogCam = focus != nullptr;
-    if (id == DLG_P_FIREWORKS) {   // gli occhi al cielo, verso il fiume
+    if (id == DLG_P_FIREWORKS) {   // tutti e due voltati verso il fiume, di fianco, col naso al cielo
         focus = nullptr;
         dialogCam = false;
         camYaw = yawOf(memoryRiver);
-        camPitch = -0.30f;
+        camPitch = -0.24f;
+        p.yaw = p.prevYaw = yawOf(memoryRiver);
+        const Vec3 q = p.pos + yawRight(p.yaw) * 0.75f + yawDir(p.yaw) * 0.25f;
+        if (world.freeAt(P2(q), 0.22f)) nina.pos = {q.x, world.ground(q.x, q.z), q.z};
+        nina.prevPos = nina.pos;
+        nina.yaw = nina.prevYaw = p.yaw;
+        nina.speed = 0;
     }
     if (focus) {
         const Vec3 mid = (p.pos + *focus) * 0.5f;
@@ -135,7 +189,7 @@ void Game::openDialog(int id, const Vec3* focus) {
         if (length(line) < 0.3f) line = {0, 0, 1};
         line = normalize(line);
         dialogTarget = mid + Vec3(0, 1.25f, 0);
-        dialogEye = sideView(world, mid, yawOf(line), memory ? 2.7f : 3.6f);
+        dialogEye = sideView(world, mid, yawOf(line), memory ? 2.7f : 3.6f, memory ? &memoryFolk : nullptr);
         p.yaw = p.prevYaw = yawOf(line);
     }
 }

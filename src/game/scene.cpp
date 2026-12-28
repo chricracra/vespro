@@ -46,7 +46,7 @@ static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
 }
 
 // La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
-static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky, bool memory, float evening) {
+static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky, bool memory, float evening, bool day) {
     // Un solo tramonto per tutta la citta (le ombre non devono girare camminando): cambiano tinta e foschia.
     const Vec3 sun(-0.55f, 0.40f, 0.50f);
     const EnvKey lungarni{sun, {2.0f, 1.55f, 1.90f}, {0.058f, 0.055f, 0.092f}, 0.0022f, SKY_ABBEY,
@@ -84,8 +84,16 @@ static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bo
         a = &from;
         b = &to;
         t = evening;
+        if (day) {   // il mercato del sabato e il pomeriggio di maggio: sole alto, lampioni spenti
+            static const EnvKey noon{{-0.42f, 0.78f, 0.32f}, {5.6f, 5.0f, 4.1f}, {0.36f, 0.42f, 0.55f}, 0.0008f, SKY_DAWN,
+                                     {0.62f, 0.82f, 1.25f}, 1.75f, 0.0f, 0.25f, {1.02f, 1.01f, 0.98f}, 1.10f, 0.92f};
+            k = noon;
+            a = b = &noon;
+            t = 0;
+        }
     }
     Environment e;
+    e.night = day ? 0.04f : 1.0f;
     e.skyA = a->sky;
     e.skyB = b->sky;
     e.skyBlend = t;
@@ -755,7 +763,7 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
         for (const Actor& a : g.memoryFolk)
             if (distXZ(a.pos, cam.eye) < 70.0f) drawActor(g, r, a, -1, cloth, g.cosmetics.npcDoll, 1.0f, steps);
         gHeadPitch = 0;
-        gHandPose = g.holding && distXZ(g.nina.pos, g.player().pos) < 1.3f ? 2 : 0;
+        gHandPose = g.handsJoined() ? 2 : 0;
         if (g.fallTime >= Game::kFallCut) {   // in bilico sul marmo, si volta a cercarlo, poi scivola
             const float u = g.fallTime - Game::kFallSlip;
             if (u < 0) {
@@ -807,8 +815,8 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
     const World& w = g.world;
     const Material iron(MAT_METAL), gold(MAT_GOLD);
 
-    // Luci fisse e fiamme
-    for (size_t i = 0; i < w.lights.size(); i++) {
+    // Luci fisse e fiamme (nei ricordi di giorno sono spente)
+    for (size_t i = 0; g.memory != MEM_SPIRES && g.memory != MEM_MARKET && i < w.lights.size(); i++) {
         const StaticLight& l = w.lights[i];
         if (length(l.pos - cam.eye) > 60.0f) continue;
         float flick = 0.85f + 0.1f * std::sin(g.time * 11.0f + i * 1.7f) + 0.07f * std::sin(g.time * 23.0f + i);
@@ -1309,7 +1317,8 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);
     if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(14, 0, 22);
     if (g.mode == M_INTRO) focus = cam.target;
-    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike, g.memory != MEM_NONE, g.memoryEvening);
+    const bool day = g.memory == MEM_SPIRES || g.memory == MEM_MARKET;
+    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike, g.memory != MEM_NONE, g.memoryEvening, day);
 
     env.pusher = focus;
     r.begin(cam, env);
@@ -1333,8 +1342,9 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
             if (i > 0) continue;
             Actor boy = a;
             boy.kind = K_ELIA_BOY;
-            gHandPose = g.holding && distXZ(g.nina.pos, a.pos) < 1.3f ? 1 : 0;
+            gHandPose = g.handsJoined() ? 1 : 0;
             // Con il naso all'aria; poi, troppo tardi, giu.
+            if (g.memory == MEM_PROLOGUE && g.memoryBeat >= 4) gHeadPitch = -30.0f;
             if (g.fallTime > 0.3f) gHeadPitch = g.fallTime < 5.2f ? -34.0f * smooth01((g.fallTime - 0.3f) / 0.9f) : lerpf(-34.0f, 24.0f, smooth01((g.fallTime - 5.2f) / 0.6f));
             drawActor(g, r, boy, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
             gHandPose = 0;

@@ -97,6 +97,7 @@ struct Environment {
     float gradeSat = 1.0f;
     float exposure = 1.0f;
     float time = 0;
+    float night = 1.0f;        // quanto sono accese finestre e lampioni (0 di giorno)
     Vec3 pusher{0, -100, 0};   // chi piega l'erba passando
 };
 

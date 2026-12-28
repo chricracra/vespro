@@ -79,6 +79,7 @@ public:
     float flashTime = 0;                // il bagliore dell'ultimo fuoco
     float splashTime = 0;               // quando e dove l'acqua si e chiusa
     Vec3 splashAt;
+    bool purpleSky = false;
     Vec3 flashColour, memoryLumini = Vec3(0, -100, 0);
     Vec3 fallFrom, fallLedge;           // la caduta: da dove sale, dove arriva
     float fallSide = 1;
@@ -186,6 +187,7 @@ public:
     const char* memoryTitle() const;
     const char* memoryGoal() const;
     std::vector<std::string> memoryMisplaced() const;
+    bool handsJoined() const;
     bool memorySpot(Vec3& out, bool& needsHand, bool& needsPress) const;
 
     // Menu

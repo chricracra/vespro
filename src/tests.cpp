@@ -1486,7 +1486,7 @@ int runMemories(const std::wstring& dir) {
             return;
         }
         const bool hand = g.holding && distXZ(p.pos, g.nina.pos) < 1.3f;
-        if (hand && g.nina.speed > 1.0f && once(20000 + g.memory * 100 + g.memoryBeat)) {
+        if (hand && g.nina.speed > 1.0f && g.handsJoined() && once(20000 + g.memory * 100 + g.memoryBeat)) {
             shot(tag + "_in_cammino");
             const Vec3 mid = (p.pos + g.nina.pos) * 0.5f;
             look(mid + yawDir(p.yaw) * 2.7f + Vec3(0, 1.45f, 0), mid + Vec3(0, 0.85f, 0), tag + "_mano_davanti");

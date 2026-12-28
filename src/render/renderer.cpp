@@ -1036,6 +1036,7 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.flags[2] = cfg.parallax ? 1.0f : 0.0f;
     f.flags[3] = cfg.taa ? (float)(frameIndex % 64) : 0.0f;
     f.ambient[0] = env.ambient;
+    f.ambient[1] = env.night;
 
     for (int i = 0; i < lightCount; i++) {
         set4(f.lightPos[i], lights[i].pos, lights[i].radius);

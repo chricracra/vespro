@@ -1344,4 +1344,9 @@ float4 psImage(V i) : SV_Target {
     float3 c = gAtlas.Sample(sLin, i.uv).rgb * i.col.rgb;
     return float4(c * i.col.a, i.col.a);
 }
+// Le illustrazioni: colori gia moltiplicati per la trasparenza.
+float4 psArt(V i) : SV_Target {
+    float4 t = gAtlas.Sample(sLin, i.uv);
+    return t * i.col.a;
+}
 )HLSL";

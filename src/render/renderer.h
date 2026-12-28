@@ -193,6 +193,11 @@ public:
     // L'immagine della mappa e i triangoli per i segnali che ci stanno sopra.
     bool hasUiImage() const { return imageSrv != nullptr; }
     bool setUiImage(const uint32_t* rgba, int w, int h);
+    // Illustrazioni facoltative in assets\arte (nome senza estensione: .png, .jpg o .jpeg). -1 se non ci sono.
+    // Con 'cutout' lo sfondo magenta diventa trasparente e l'immagine si ritaglia sulla figura.
+    int art(const std::string& name, bool cutout);
+    bool artSize(int id, int& w, int& h) const;
+    void picture(int id, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float alpha);
     void image(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t tint);
     void triangle(float ax, float ay, float bx, float by, float cx, float cy, uint32_t color);
 
@@ -356,7 +361,12 @@ private:
     std::vector<LightRec> lights;
     std::vector<PVertex> particles;
     std::vector<UiVertex> ui;
-    std::vector<std::pair<int, int>> imageRuns;   // tratti di 'ui' che usano l'immagine
+    struct ImageRun { int from, to, art; };       // art < 0: l'immagine della mappa
+    std::vector<ImageRun> imageRuns;              // tratti di 'ui' che usano un'immagine
+    struct Art { std::string name; ID3D11ShaderResourceView* view; int w, h; };
+    std::vector<Art> arts;
+    std::wstring artDir;
+    ID3D11PixelShader* psArt = nullptr;
     ID3D11ShaderResourceView* imageSrv = nullptr;
     ID3D11PixelShader* psImage = nullptr;
     std::vector<std::pair<uint32_t, Glyph>> glyphs;

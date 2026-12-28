@@ -164,6 +164,7 @@ bool Renderer::init(HWND hwnd, int w, int h) {
 
 bool Renderer::load(const std::wstring& assetDir, const std::wstring& cacheDir,
                     const std::function<void(const char*, float)>& progress) {
+    artDir = assetDir + L"\\arte\\";
     if (!cacheDir.empty()) {
         shaderCache = cacheDir;
         CreateDirectoryW(shaderCache.c_str(), nullptr);
@@ -303,6 +304,10 @@ bool Renderer::createUiPipeline() {
     if (!pic) return false;
     CHECK(dev->CreatePixelShader(pic->GetBufferPointer(), pic->GetBufferSize(), nullptr, &psImage));
     pic->Release();
+    ID3DBlob* drawing = compileCached(kUiHlsl, "psArt", "ps_5_0");
+    if (!drawing) return false;
+    CHECK(dev->CreatePixelShader(drawing->GetBufferPointer(), drawing->GetBufferSize(), nullptr, &psArt));
+    drawing->Release();
     const D3D11_INPUT_ELEMENT_DESC uil[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -1519,7 +1524,20 @@ bool Renderer::setUiImage(const uint32_t* rgba, int w, int h) {
 void Renderer::image(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t tint) {
     const int from = (int)ui.size();
     quad(x, y, w, h, u0, v0, u1, v1, tint, tint);
-    if ((int)ui.size() > from) imageRuns.push_back({from, (int)ui.size()});
+    if ((int)ui.size() > from) imageRuns.push_back({from, (int)ui.size(), -1});
+}
+void Renderer::picture(int id, float x, float y, float w, float h, float u0, float v0, float u1, float v1, float alpha) {
+    if (id < 0 || id >= (int)arts.size() || !arts[id].view) return;
+    const int from = (int)ui.size();
+    const uint32_t tint = 0x00FFFFFFu | ((uint32_t)(saturate(alpha) * 255.0f) << 24);
+    quad(x, y, w, h, u0, v0, u1, v1, tint, tint);
+    if ((int)ui.size() > from) imageRuns.push_back({from, (int)ui.size(), id});
+}
+bool Renderer::artSize(int id, int& w, int& h) const {
+    if (id < 0 || id >= (int)arts.size() || !arts[id].view) return false;
+    w = arts[id].w;
+    h = arts[id].h;
+    return true;
 }
 void Renderer::triangle(float ax, float ay, float bx, float by, float cx, float cy, uint32_t color) {
     if ((int)ui.size() + 3 > kMaxUiVerts) return;
@@ -1581,16 +1599,17 @@ void Renderer::flushUi() {
     ctx->PSSetShaderResources(0, 1, &atlasSrv);
     ctx->PSSetSamplers(2, 1, &smpLinear);
     int done = 0;
-    for (const std::pair<int, int>& run : imageRuns) {
-        if (run.first > done) ctx->Draw((UINT)(run.first - done), (UINT)done);
-        if (imageSrv) {
-            ctx->PSSetShader(psImage, nullptr, 0);
-            ctx->PSSetShaderResources(0, 1, &imageSrv);
-            ctx->Draw((UINT)(run.second - run.first), (UINT)run.first);
+    for (const ImageRun& run : imageRuns) {
+        if (run.from > done) ctx->Draw((UINT)(run.from - done), (UINT)done);
+        ID3D11ShaderResourceView* view = run.art < 0 ? imageSrv : arts[run.art].view;
+        if (view) {
+            ctx->PSSetShader(run.art < 0 ? psImage : psArt, nullptr, 0);
+            ctx->PSSetShaderResources(0, 1, &view);
+            ctx->Draw((UINT)(run.to - run.from), (UINT)run.from);
             ctx->PSSetShader(psUi, nullptr, 0);
             ctx->PSSetShaderResources(0, 1, &atlasSrv);
         }
-        done = run.second;
+        done = run.to;
     }
     if ((int)ui.size() > done) ctx->Draw((UINT)(ui.size() - done), (UINT)done);
     imageRuns.clear();
@@ -1730,7 +1749,9 @@ void Renderer::shutdown() {
     release(bsOpaque); release(bsPremul); release(bsAdd);
     release(dsWrite); release(dsRead); release(dsOff);
     release(rsSolid); release(rsShadow);
-    release(atlasSrv); release(albedoArray); release(nraArray); release(imageSrv); release(psImage);
+    release(atlasSrv); release(albedoArray); release(nraArray); release(imageSrv); release(psImage); release(psArt);
+    for (Art& a : arts) release(a.view);
+    arts.clear();
     for (Sky& s : skies) { release(s.full); release(s.env); }
     for (TimerSet& t : timers) {
         release(t.disjoint);

@@ -11,33 +11,48 @@ static const wchar_t* kTexNames[19] = {L"soil",    L"path",   L"rock",   L"ruin"
                                        L"courtw",  L"bark",   L"wood",   L"metal", L"cloth",   L"leather", L"carpet",
                                        L"plaster", L"roof",   L"marble", L"street", L"asphalt"};
 
+// Copia 'frame' in 'out' alla grandezza w x h nel formato chiesto. Il ridimensionatore di WIC non sempre
+// restituisce il formato che riceve (RGBA esce in BGRA, cioe rosso e blu scambiati): la conversione va per ultima.
+static bool copyScaled(IWICImagingFactory* factory, IWICBitmapFrameDecode* frame, const WICPixelFormatGUID& format, UINT w, UINT h,
+                       void* out) {
+    IWICFormatConverter *first = nullptr, *last = nullptr;
+    IWICBitmapScaler* scaler = nullptr;
+    UINT sw = 0, sh = 0;
+    frame->GetSize(&sw, &sh);
+    IWICBitmapSource* src = frame;
+    bool ok = true;
+    if (sw != w || sh != h) {
+        const WICPixelFormatGUID& middle = IsEqualGUID(format, GUID_WICPixelFormat32bppPRGBA) ? GUID_WICPixelFormat32bppPBGRA
+                                                                                             : GUID_WICPixelFormat32bppBGRA;
+        ok = SUCCEEDED(factory->CreateFormatConverter(&first)) &&
+             SUCCEEDED(first->Initialize(frame, middle, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+             SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
+             SUCCEEDED(scaler->Initialize(first, w, h, WICBitmapInterpolationModeFant));
+        src = scaler;
+    }
+    ok = ok && SUCCEEDED(factory->CreateFormatConverter(&last)) &&
+         SUCCEEDED(last->Initialize(src, format, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+         SUCCEEDED(last->CopyPixels(nullptr, w * 4, w * h * 4, (BYTE*)out));
+    release(last);
+    release(scaler);
+    release(first);
+    return ok;
+}
+
 static std::vector<uint8_t> decodeImage(IWICImagingFactory* factory, const std::wstring& path, int size) {
     std::vector<uint8_t> out;
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
-    IWICFormatConverter* conv = nullptr;
-    IWICBitmapScaler* scaler = nullptr;
     if (factory && SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
                                                                 WICDecodeMetadataCacheOnDemand, &dec)) &&
-        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
-        SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
-                                   WICBitmapPaletteTypeCustom))) {
-        UINT w = 0, h = 0;
-        conv->GetSize(&w, &h);
-        IWICBitmapSource* src = conv;
-        if ((w != (UINT)size || h != (UINT)size) && SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
-            SUCCEEDED(scaler->Initialize(conv, size, size, WICBitmapInterpolationModeFant)))
-            src = scaler;
+        SUCCEEDED(dec->GetFrame(0, &frame))) {
         out.resize((size_t)size * size * 4);
-        if (FAILED(src->CopyPixels(nullptr, size * 4, (UINT)out.size(), out.data()))) out.clear();
+        if (!copyScaled(factory, frame, GUID_WICPixelFormat32bppRGBA, (UINT)size, (UINT)size, out.data())) out.clear();
     }
-    release(scaler);
-    release(conv);
     release(frame);
     release(dec);
     return out;
 }
-
 // Le texture dei personaggi: dimensione originale (al massimo 2048), con le mipmap.
 ID3D11ShaderResourceView* Renderer::charTexture(const std::wstring& path) const {
     for (const auto& t : charTextures)
@@ -493,4 +508,149 @@ bool Renderer::loadSkies(const std::wstring& dir, const std::function<void(const
         if (progress) progress("Dipingo il cielo…", 0.95f + 0.05f * (i + 1) / SKY_COUNT);
     }
     return true;
+}
+
+// ---------------------------------------------------------------- Illustrazioni facoltative (assets\arte)
+
+// Legge un'immagine mantenendone le proporzioni (lato lungo al massimo 'maxSide'), in RGBA.
+static bool decodeArt(const std::wstring& path, int maxSide, std::vector<uint32_t>& px, int& w, int& h) {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IWICImagingFactory* factory = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    bool ok = false;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, (void**)&factory);
+    if (factory && SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &frame))) {
+        UINT sw = 0, sh = 0;
+        frame->GetSize(&sw, &sh);
+        if (sw >= 8 && sh >= 8 && sw <= 16384 && sh <= 16384) {
+            const float k = std::min(1.0f, maxSide / (float)std::max(sw, sh));
+            w = std::max(1, (int)(sw * k));
+            h = std::max(1, (int)(sh * k));
+            px.resize((size_t)w * h);   // PRGBA: i PNG gia trasparenti restano giusti
+            ok = copyScaled(factory, frame, GUID_WICPixelFormat32bppPRGBA, (UINT)w, (UINT)h, px.data());
+        }
+    }
+    release(frame);
+    release(dec);
+    release(factory);    if (SUCCEEDED(com)) CoUninitialize();
+    return ok;
+}
+
+// Toglie lo sfondo magenta (dal bordo verso l'interno), la filigrana staccata dalla figura e l'alone rosa,
+// poi ritaglia sulla figura. Se lo sfondo non e magenta l'immagine resta com'e.
+static void cutMagenta(std::vector<uint32_t>& px, int& w, int& h) {
+    const int n = w * h;
+    auto channel = [](uint32_t c, int k) { return (int)((c >> (8 * k)) & 255); };
+    auto pinkness = [&](uint32_t c) { return std::min(channel(c, 0), channel(c, 2)) - channel(c, 1); };
+    auto isBack = [&](uint32_t c) { return pinkness(c) > 90 && std::abs(channel(c, 0) - channel(c, 2)) < 110; };
+
+    std::vector<uint8_t> back((size_t)n, 0);
+    std::vector<int> todo;
+    auto seed = [&](int i) {
+        if (!back[i] && isBack(px[i])) back[i] = 1, todo.push_back(i);
+    };
+    for (int x = 0; x < w; x++) seed(x), seed(n - w + x);
+    for (int y = 0; y < h; y++) seed(y * w), seed(y * w + w - 1);
+    if (todo.empty()) return;
+    while (!todo.empty()) {
+        const int i = todo.back();
+        todo.pop_back();
+        if (i % w) seed(i - 1);
+        if (i % w != w - 1) seed(i + 1);
+        if (i >= w) seed(i - w);
+        if (i < n - w) seed(i + w);
+    }
+    for (int i = 0; i < n; i++)   // i vuoti chiusi (fra braccio e busto) sono magenta pieno
+        if (channel(px[i], 0) > 200 && channel(px[i], 2) > 200 && channel(px[i], 1) < 80) back[i] = 1;
+
+    // Restano solo le figure grandi: la filigrana e la polvere sullo sfondo se ne vanno.
+    std::vector<uint8_t> seen((size_t)n, 0);
+    std::vector<int> part;
+    for (int start = 0; start < n; start++) {
+        if (back[start] || seen[start]) continue;
+        part.assign(1, start);
+        seen[start] = 1;
+        for (size_t k = 0; k < part.size(); k++) {
+            const int i = part[k];
+            auto grow = [&](int j) {
+                if (!back[j] && !seen[j]) seen[j] = 1, part.push_back(j);
+            };
+            if (i % w) grow(i - 1);
+            if (i % w != w - 1) grow(i + 1);
+            if (i >= w) grow(i - w);
+            if (i < n - w) grow(i + w);
+        }
+        if ((int)part.size() < n / 50)
+            for (int i : part) back[i] = 1;
+    }
+
+    std::vector<uint32_t> out((size_t)n, 0);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const int i = y * w + x;
+            if (back[i]) continue;
+            int r = channel(px[i], 0), g = channel(px[i], 1), b = channel(px[i], 2);
+            float alpha = 1.0f;
+            bool edge = false;
+            for (int dy = -2; dy <= 2 && !edge; dy++)
+                for (int dx = -2; dx <= 2 && !edge; dx++)
+                    edge = x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && back[i + dy * w + dx];
+            const int pink = std::min(r, b) - g;
+            if (edge && pink > 20) {
+                alpha = 1.0f - saturate((pink - 20) / 140.0f);
+                r -= pink;
+                b -= pink;
+            }
+            r = (int)(r * alpha), g = (int)(g * alpha), b = (int)(b * alpha);
+            out[i] = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)(alpha * 255.0f) << 24);
+            x0 = std::min(x0, x), x1 = std::max(x1, x);
+            y0 = std::min(y0, y), y1 = std::max(y1, y);
+        }
+    if (x1 < x0) return;   // tutto magenta: si lascia perdere il ritaglio
+    const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+    px.assign((size_t)cw * ch, 0);
+    for (int y = 0; y < ch; y++)
+        for (int x = 0; x < cw; x++) px[(size_t)y * cw + x] = out[(size_t)(y + y0) * w + x + x0];
+    w = cw;
+    h = ch;
+}
+
+int Renderer::art(const std::string& name, bool cutout) {
+    for (int i = 0; i < (int)arts.size(); i++)
+        if (arts[i].name == name) return arts[i].view ? i : -1;
+    Art a{name, nullptr, 0, 0};
+    std::vector<uint32_t> px;
+    for (const wchar_t* ext : {L".png", L".jpg", L".jpeg", L".webp"}) {
+        const std::wstring path = artDir + std::wstring(name.begin(), name.end()) + ext;
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (!decodeArt(path, cutout ? 1200 : 2560, px, a.w, a.h)) {
+            logf("Illustrazione illeggibile: %s", name.c_str());
+            continue;
+        }
+        if (cutout) cutMagenta(px, a.w, a.h);
+        D3D11_TEXTURE2D_DESC d = {};
+        d.Width = (UINT)a.w;
+        d.Height = (UINT)a.h;
+        d.MipLevels = 0;
+        d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        ID3D11Texture2D* tex = nullptr;
+        if (SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tex))) {
+            if (SUCCEEDED(dev->CreateShaderResourceView(tex, nullptr, &a.view))) {
+                ctx->UpdateSubresource(tex, 0, nullptr, px.data(), (UINT)a.w * 4, 0);
+                ctx->GenerateMips(a.view);
+                logf("Illustrazione %s: %dx%d", name.c_str(), a.w, a.h);
+            }
+            tex->Release();
+        }
+        break;
+    }
+    arts.push_back(a);
+    return a.view ? (int)arts.size() - 1 : -1;
 }

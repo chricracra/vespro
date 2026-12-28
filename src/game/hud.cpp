@@ -293,12 +293,34 @@ static uint32_t speakerColor(const std::string& who, float a = 1.0f) {
     return rgba(170, 235, 200, a);
 }
 
+// Il file del ritratto di chi parla (assets\arte\ritratti), vuoto per la narrazione.
+static const char* portraitName(const std::string& who) {
+    static const char* names[][2] = {{"Elia", "elia"}, {"Nina", "nina"}, {"Marta", "marta"}, {"Ghelardi", "marta"},
+                                     {"Galileo", "galileo"}, {"Kinzica", "kinzica"}, {"Il Conte", "ugolino"},
+                                     {"Ada", "ada"}, {"Tommaso", "tommaso"}, {"Bruno", "bruno"}, {"Rosa", "rosa"}};
+    for (const auto& n : names)
+        if (who.rfind(n[0], 0) == 0) return n[1];   // anche «Marta (radio)» e «Rosa (un ricordo)»
+    return "";
+}
+
 static void dialogScreen(Game& g, Renderer& r, float s) {
     const float W = (float)g.screenW, H = (float)g.screenH;
     const DialogLine& line = g.dialog.lines[g.dialogLine];
-    const float boxW = 900 * s, x = (W - boxW) * 0.5f, y = H - 210 * s;
+    float boxW = 900 * s, x = (W - boxW) * 0.5f;
+    const float y = H - 210 * s;
+    // Il ritratto, se c'e, sta a sinistra del riquadro, che si sposta per fargli posto.
+    const char* face = portraitName(line.who);
+    const int portrait = face[0] ? r.art(std::string("ritratti\\") + face, true) : -1;
+    int pw = 0, ph = 0;
+    if (r.artSize(portrait, pw, ph)) {
+        float h = 330 * s, w = h * pw / ph;
+        if (w > 270 * s) w = 270 * s, h = w * ph / pw;
+        x = maxf(x, w + 24 * s);
+        boxW = minf(boxW, W - x - 12 * s);
+        r.picture(portrait, x - w - 10 * s, y + 170 * s - h, w, h, 0, 0, 1, 1, 1.0f);
+    }
     r.rect(x, y, boxW, 170 * s, rgba(8, 7, 8, 0.86f));
-    ornament(r, W * 0.5f, y, 440 * s, s);
+    ornament(r, x + boxW * 0.5f, y, boxW * 0.49f, s);
     const std::string who = line.who;
     if (!who.empty()) r.text(x + 34 * s, y + 14 * s, 27 * s, line.who, speakerColor(who));
     const float size = 23 * s;
@@ -347,9 +369,23 @@ static void noteScreen(Game& g, Renderer& r, float s) {
 static void introScreen(Game& g, Renderer& r, float s) {
     const float W = (float)g.screenW, H = (float)g.screenH;
     const IntroShot& shot = introShots()[g.introShot];
-    // Bande nere da film.
-    r.rect(0, 0, W, 76 * s, rgba(0, 0, 0, 1));
-    r.rect(0, H - 150 * s, W, 150 * s, rgba(0, 0, 0, 1));
+    // La tavola disegnata dell'inquadratura, se c'e, copre la scena e si avvicina piano.
+    static const char* panels[] = {"01_luminara", "02_pendolo", "03_prova", "03_prova", "04_conferma", "05_2117", "06_risveglio"};
+    const int panel = g.introShot < 7 ? r.art(std::string("intro\\") + panels[g.introShot], false) : -1;
+    int pw = 0, ph = 0;
+    if (r.artSize(panel, pw, ph)) {
+        const float zoom = 1.0f + 0.06f * saturate(g.introTime / shot.duration);
+        // una tavola quasi quadrata o verticale si mostra intera, per non tagliare le teste
+        const float cover = (pw > ph * 1.45f ? maxf(W / pw, H / ph) : minf(W / pw, H / ph)) * zoom;
+        const float w = pw * cover, h = ph * cover;
+        r.rect(0, 0, W, H, rgba(0, 0, 0, 1));
+        r.picture(panel, (W - w) * 0.5f, (H - h) * 0.5f, w, h, 0, 0, 1, 1, 1.0f);
+        r.rect(0, H - 150 * s, W, 150 * s, rgba(0, 0, 0, 0.74f));   // solo un velo sotto le parole
+    } else {
+        // Bande nere da film.
+        r.rect(0, 0, W, 76 * s, rgba(0, 0, 0, 1));
+        r.rect(0, H - 150 * s, W, 150 * s, rgba(0, 0, 0, 1));
+    }
     const float a = saturate(g.introTime * 2.0f) * saturate((shot.duration - g.introTime) * 3.0f);
     const bool countdown = g.introShot == kIntroBlast;
     // Il lampo dell'esplosione.

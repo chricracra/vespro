@@ -920,6 +920,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         int slot;
         bool cutout;
         float rough;
+        Vec3 legs;
     };
     std::vector<Piece> pieces;
     auto exists = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
@@ -931,14 +932,15 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             logf("Personaggi scolpiti: capo mancante %ls", name.c_str());
             return;
         }
-        // La mappa normale della salopette sfaccetta la canottiera: meglio senza.
         const std::wstring normal = folder + name + L"_normal.png";
-        if (!cutout && name != L"male_worksuit01" && exists(normal)) piece.normal = normal;
+        if (!cutout && exists(normal)) piece.normal = normal;
         pieces.push_back(std::move(piece));
     };
     for (const Worn& worn : spec.wear) {
         const std::wstring n = worn.name;
+        const size_t before = pieces.size();
         add(L"clothes", n, n + L"\\" + n + L"_diffuse.png", worn.tint, TINT_CLOTH, false, n.rfind(L"shoes", 0) == 0 ? 0.55f : 0.86f);
+        if (pieces.size() > before) pieces.back().legs = worn.legs;
     }
     if (spec.hair) add(L"hair", spec.hair, std::wstring(spec.hair) + L"\\" + spec.hair + L"_diffuse.png", spec.hairTint, TINT_HAIR, true, 0.55f);
     if (spec.brows) add(L"eyebrows", spec.brows, std::wstring(spec.brows) + L"\\" + spec.brows + L".png", spec.hairTint, TINT_HAIR, true, 0.7f);
@@ -993,8 +995,19 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             }
             p[i] = B->poser.apply(B->convert(at), mixed, w[i]);
         }
+        const size_t firstVertex = out.v.size();
         addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
                     piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f);
+        if (piece.legs.x + piece.legs.y + piece.legs.z > 0 && !p.empty()) {
+            // I pantaloni: la parte bassa del capo, vicino all'asse (le maniche stanno piu in fuori).
+            Vec3 lo = p[0], hi = p[0];
+            for (const Vec3& q : p)
+                lo = Vec3(minf(lo.x, q.x), minf(lo.y, q.y), 0), hi = Vec3(maxf(hi.x, q.x), maxf(hi.y, q.y), 0);
+            const float waist = lo.y + 0.57f * (hi.y - lo.y), middle = 0.5f * (lo.x + hi.x), side = 0.39f * (hi.x - lo.x);
+            const uint32_t color = packColor(piece.legs);
+            for (size_t i = firstVertex; i < out.v.size(); i++)
+                if (out.v[i].p.y < waist && std::fabs(out.v[i].p.x - middle) < side) out.v[i].c = color;
+        }
     }
     return out;
 }

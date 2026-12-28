@@ -16,6 +16,7 @@ enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD
 struct Worn {
     const wchar_t* name;           // cartella in assets\chars\clothes
     Vec3 tint = Vec3(1, 1, 1);
+    Vec3 legs = Vec3(0, 0, 0);     // tinta a parte per i pantaloni (nero = la stessa del resto)
 };
 
 // Quanta pelle disegnare: sotto armature e tonache resta solo quella scoperta.

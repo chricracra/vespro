@@ -2014,7 +2014,12 @@ int runCity(const std::wstring& dir, float every) {
             char name[64];
             float e[3], t[3];
             while (fscanf(list, "%63s %f %f %f %f %f %f", name, &e[0], &e[1], &e[2], &t[0], &t[1], &t[2]) == 7)
+            {   // l'occhio sempre in strada, mai dentro un muro
+                const Vec3 open_ = g.world.openSpot({e[0], e[2]}, 0.6f, 30.0f);
+                if (e[1] < 4.0f) e[0] = open_.x, e[2] = open_.z;
+                logf("%s: occhio %.1f %.1f %.1f", name, e[0], e[1], e[2]);
                 shot(std::wstring(name, name + strlen(name)), {e[0], e[1], e[2]}, {t[0], t[1], t[2]});
+            }
             fclose(list);
         } else {
             for (const auto& v : close_) shot(v.name, v.eye, v.target);

@@ -599,6 +599,7 @@ std::vector<std::string> Game::menuItems() const {
              "Vignettatura: " + onOff(g.vignette),
              "Luci dinamiche: " + onOff(g.dynamicLights),
              std::string("Personaggi: ") + (g.sculpted ? "Scolpiti" : "Classici"),
+             "Usura delle superfici: " + onOff(g.wear),
              "Indietro"};
         break;
     }    case M_CONTROLS:
@@ -731,6 +732,7 @@ void Game::menuAdjust(int i, int dir) {
         case 10: g.vignette = !g.vignette; break;
         case 11: g.dynamicLights = !g.dynamicLights; break;
         case 12: g.sculpted = !g.sculpted; break;
+        case 13: g.wear = !g.wear; break;
         default: return;
         }
     } else {
@@ -1076,10 +1078,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1103,6 +1105,7 @@ void Game::loadSettings() {
         else if (k == "vignette") g.vignette = v != 0;
         else if (k == "lights") g.dynamicLights = v != 0;
         else if (k == "sculpted") g.sculpted = v != 0;
+        else if (k == "wear") g.wear = v != 0;
         else if (k == "scale") g.renderScale = range(50, 150);
         else if (k == "vsync") g.vsync = v != 0;
         else if (k == "fullscreen") g.fullscreen = v != 0;

@@ -120,6 +120,7 @@ struct GraphicsSettings {
     bool vsync = true;
     bool fullscreen = true;
     bool sculpted = true;   // personaggi con corpo e armatura modellati
+    bool wear = true;       // usura: chiazze e sporco a terra, coppi vecchi, intonaci spenti
 };
 
 struct PostFx {

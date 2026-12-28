@@ -12,6 +12,11 @@ static const char* kCommonHlsl = R"HLSL(
 #define MAT_GLOSS 26
 #define MAT_WOOL 27
 #define MAT_PLASTER 19
+#define MAT_ABBEY_FLOOR 5
+#define MAT_COURT_FLOOR 7
+#define MAT_ROOF 20
+#define MAT_STREET 22
+#define MAT_ASPHALT 23
 #define MAX_LIGHTS 32
 cbuffer Frame : register(b0) {
     float4x4 gViewProj;        // con jitter
@@ -30,7 +35,7 @@ cbuffer Frame : register(b0) {
     float4 gSkyRot;            // cos/sin cielo A, cos/sin cielo B
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
-    float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi
+    float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -462,6 +467,25 @@ GOut psGeo(VSOut i) {
             albedo = lerp(albedo, brickColor(w, u, near), peel);
             rough = lerp(rough, 0.92, peel);
         }
+    }
+
+    [branch] if (gAmbient.z > 0.5) {
+        // Il terreno non si ripete mai uguale: chiazze larghe, sporco, pietra grigia piu che mattone.
+        if ((m == MAT_ABBEY_FLOOR || m == MAT_STREET || m == MAT_COURT_FLOOR || m == MAT_ASPHALT) && Ng.y > 0.7) {
+            float big = noise3(float3(i.wp.x * 0.055, 3.0, i.wp.z * 0.055));
+            float mid = noise3(float3(i.wp.x * 0.33, 11.0, i.wp.z * 0.33));
+            albedo = lerp(albedo, lum(albedo) * float3(0.95, 0.99, 1.06), 0.45);
+            albedo *= 0.70 + 0.46 * big + 0.24 * (mid - 0.5);
+            float grime = smoothstep(0.54, 0.80, noise3(i.wp * 0.85) * 0.55 + noise3(i.wp * 0.19) * 0.45);
+            albedo *= lerp(float3(1, 1, 1), float3(0.62, 0.58, 0.50), grime);
+            if (rough > 0.3) rough = lerp(rough, 0.95, grime * 0.6);
+        }
+        if (m == MAT_ROOF) {   // coppi vecchi: bruciati, muschio spento, mai tutti dello stesso rosso
+            float old = noise3(i.wp * 0.21);
+            albedo = lerp(albedo, lum(albedo) * float3(1.08, 0.99, 0.86), 0.28 + 0.45 * old);
+            albedo *= 0.62 + 0.55 * noise3(i.wp * 1.7) + 0.10 * noise3(i.wp * 0.06);
+        }
+        if (m == MAT_PLASTER) albedo = lerp(albedo, lum(albedo).xxx, 0.14);
     }
 
     GOut o;

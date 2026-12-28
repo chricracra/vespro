@@ -1,10 +1,10 @@
-﻿Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).
+Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).
 
 textures/soil : https://polyhaven.com/a/brown_mud_rocks_01
 textures/path : https://polyhaven.com/a/stony_dirt_path
 textures/rock : https://polyhaven.com/a/rock_face_03
 textures/ruin : https://polyhaven.com/a/rustic_stone_wall
-textures/abbeyf : https://polyhaven.com/a/monastery_stone_floor
+textures/abbeyf : https://polyhaven.com/a/pavement_01
 textures/abbeyw : https://polyhaven.com/a/medieval_blocks_05
 textures/courtf : https://polyhaven.com/a/stone_floor
 textures/courtw : https://polyhaven.com/a/castle_wall_slates

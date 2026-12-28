@@ -39,7 +39,7 @@ static const MatDef kMats[MAT_COUNT] = {
     {1, 1 / 2.4f, 0, 1.0f, 1.2f, 0, 0.05f, 0.10f, 1},          // PATH
     {2, 1 / 3.0f, 0, 1.0f, 1.2f, 0, 0, 0, 0},                  // ROCK
     {3, 1 / 2.2f, 0, 1.0f, 1.0f, 0, 0, 0, 0},                  // RUIN
-    {4, 1 / 2.4f, 0, 0.85f, 1.0f, 0, 0.03f, 0, 1},             // ABBEY_FLOOR
+    {4, 1 / 3.4f, 0, 0.85f, 1.2f, 0, 0.03f, 0, 1},             // ABBEY_FLOOR (lastrico)
     {5, 1 / 2.5f, 0, 1.0f, 1.0f, 0, 0, 0, 0},                  // ABBEY_WALL
     {6, 1 / 2.5f, 0, 1.0f, 1.0f, 0, 0.035f, 0.10f, 1},         // COURT_FLOOR
     {7, 1 / 2.5f, 0, 1.0f, 1.0f, 0, 0, 0, 0},                  // COURT_WALL
@@ -1037,6 +1037,7 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.flags[3] = cfg.taa ? (float)(frameIndex % 64) : 0.0f;
     f.ambient[0] = env.ambient;
     f.ambient[1] = env.night;
+    f.ambient[2] = cfg.wear ? 1.0f : 0.0f;
 
     for (int i = 0; i < lightCount; i++) {
         set4(f.lightPos[i], lights[i].pos, lights[i].radius);

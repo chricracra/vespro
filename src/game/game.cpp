@@ -601,6 +601,7 @@ std::vector<std::string> Game::menuItems() const {
              std::string("Personaggi: ") + (g.sculpted ? "Scolpiti" : "Classici"),
              "Usura delle superfici: " + onOff(g.wear),
              "Interni alle finestre: " + onOff(g.rooms),
+             std::string("Foglie degli alberi: ") + (g.foliage ? "Ritagliate" : "Semplici"),
              "Indietro"};
         break;
     }    case M_CONTROLS:
@@ -646,7 +647,7 @@ bool Game::mapPoint(const Vec3& p, float& x, float& y) const {
 
 std::vector<MenuRect> Game::menuRects(int count) const {
     float s = screenH / 720.0f;
-    float h = (optionPage() || mode == M_JOURNAL ? 36.0f : (mode == M_CONTROLS || mode == M_DIALOG ? 40.0f : 46.0f)) * s;
+    float h = (mode == M_GRAPHICS ? 33.0f : optionPage() || mode == M_JOURNAL ? 36.0f : (mode == M_CONTROLS || mode == M_DIALOG ? 40.0f : 46.0f)) * s;
     float w = (mode == M_DIALOG ? 660.0f : 520.0f) * s;
     float y = (screenH - count * h) * 0.5f + 28.0f * s;
     if (mode == M_DIALOG) y = screenH - 236.0f * s - count * h;
@@ -735,6 +736,7 @@ void Game::menuAdjust(int i, int dir) {
         case 12: g.sculpted = !g.sculpted; break;
         case 13: g.wear = !g.wear; break;
         case 14: g.rooms = !g.rooms; break;
+        case 15: g.foliage = !g.foliage; break;
         default: return;
         }
     } else {
@@ -1080,10 +1082,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1109,6 +1111,7 @@ void Game::loadSettings() {
         else if (k == "sculpted") g.sculpted = v != 0;
         else if (k == "wear") g.wear = v != 0;
         else if (k == "rooms") g.rooms = v != 0;
+        else if (k == "foliage") g.foliage = v != 0;
         else if (k == "scale") g.renderScale = range(50, 150);
         else if (k == "vsync") g.vsync = v != 0;
         else if (k == "fullscreen") g.fullscreen = v != 0;

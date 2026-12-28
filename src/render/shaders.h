@@ -4,8 +4,9 @@
 // ====================================================================== comune
 static const char* kCommonHlsl = R"HLSL(
 #pragma pack_matrix(row_major)
-#define MAT_COUNT 30
+#define MAT_COUNT 31
 #define MAT_WINDOW 29
+#define MAT_LEAF 30
 #define MAT_BRICK 28
 #define MAT_SOIL 1
 #define MAT_WATER 24
@@ -37,6 +38,7 @@ cbuffer Frame : register(b0) {
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
     float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura, interni
+    float4 gOptions;           // foglie ritagliate
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -318,7 +320,8 @@ float3 brickColor(float3 w, float u, float near) {
     return lerp(float3(0.27, 0.13, 0.08), brick, near);
 }
 
-GOut psGeo(VSOut i) {
+// 'cutout' e costante: solo lo shader delle chiome contiene il ritaglio, cosi il resto non perde lo scarto anticipato.
+GOut shadeGeo(VSOut i, uniform bool cutout) {
     float3 Ng = normalize(i.n);
     float3 V = normalize(gCamPos.xyz - i.wp);
     if (dot(Ng, V) < -0.2) Ng = -Ng;
@@ -511,9 +514,39 @@ GOut psGeo(VSOut i) {
             metal = 0.0;
             N = normalize(Ng + (float3(h1, h2, h3) - 0.5) * 0.035);   // ogni lastra riflette un poco per conto suo
         }
+    } else if (cutout && m == MAT_LEAF) {
+        // Un quadrato di chioma: qui si ritagliano sei foglie a ventaglio. tp = posizione nel quadrato (-1..1) e seme.
+        float2 q = i.tp.xy;
+        float seed = i.tp.z;
+        albedo = i.col.rgb * i.col.rgb;
+        rough = A.w;
+        [branch] if (gOptions.x > 0.5) {
+            float tone = -1, rib = 0;
+            [loop] for (int k = 0; k < 6; k++) {
+                float a = seed * 40.0 + k * 2.39996;
+                float2 dir = float2(cos(a), sin(a));
+                float2 d = q - dir * (0.46 + 0.10 * frac(seed * 7.0 + k * 0.37));
+                float along = dot(d, dir), side = dot(d, float2(-dir.y, dir.x));
+                const float len = 0.50, wide = 0.25;
+                // Contorno a punta, appena seghettato.
+                float edge = wide * (1.0 - along * along / (len * len)) * (1.0 - 0.18 * frac((along + len) * 6.0));
+                if (abs(along) < len && abs(side) < edge) {
+                    tone = frac(seed * 11.0 + k * 0.618);
+                    rib = abs(side) < 0.018 ? 1.0 : 0.0;
+                }
+            }
+            clip(tone);
+            albedo *= (0.72 + 0.56 * tone) * lerp(float3(0.92, 1.0, 0.96), float3(1.14, 1.04, 0.80), frac(tone * 3.7));
+            albedo *= 1.0 + 0.30 * rib;
+            // Il sole basso passa attraverso la foglia.
+            glow = albedo * gSunColor.rgb * pow(saturate(dot(-V, gSunDir.xyz)), 3) * 0.35;
+        } else {
+            clip(1.0 - abs(q.x) - abs(q.y) * 1.8);
+        }
     } else {
         albedo = i.col.rgb * i.col.rgb;
-        // Variazione naturale di pelle e ossa.        if (B.x > 0) albedo *= 0.8 + 0.4 * noise3(i.tp * 28.0) + 0.15 * (noise3(i.tp * 90.0) - 0.5);
+        // Variazione naturale di pelle e ossa.
+        if (B.x > 0) albedo *= 0.8 + 0.4 * noise3(i.tp * 28.0) + 0.15 * (noise3(i.tp * 90.0) - 0.5);
     }
     if (i.prm.y >= 0) rough = i.prm.y;
     if (i.prm.z >= 0) metal = i.prm.z;
@@ -573,6 +606,9 @@ GOut psGeo(VSOut i) {
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }
+
+GOut psGeo(VSOut i) { return shadeGeo(i, false); }
+GOut psLeaf(VSOut i) { return shadeGeo(i, true); }
 
 // Pelle, stoffa, capelli e occhi dei personaggi. p1 = (rugosita, ritaglio, ha la mappa delle normali).
 GOut psSkinTex(VSOut i) {

@@ -19,7 +19,7 @@ enum MeshId {
 enum MatId {
     MAT_PLAIN, MAT_SOIL, MAT_PATH, MAT_ROCK, MAT_RUIN, MAT_ABBEY_FLOOR, MAT_ABBEY_WALL, MAT_COURT_FLOOR,
     MAT_COURT_WALL, MAT_BARK, MAT_WOOD, MAT_METAL, MAT_CLOTH, MAT_LEATHER, MAT_CARPET, MAT_GOLD, MAT_SKIN, MAT_BONE,
-    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_BRICK, MAT_WINDOW, MAT_COUNT
+    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_BRICK, MAT_WINDOW, MAT_LEAF, MAT_COUNT
 };
 
 struct Vertex {
@@ -122,6 +122,7 @@ struct GraphicsSettings {
     bool sculpted = true;   // personaggi con corpo e armatura modellati
     bool wear = true;       // usura: chiazze e sporco a terra, coppi vecchi, intonaci spenti
     bool rooms = true;      // interni finti dietro i vetri delle finestre
+    bool foliage = true;    // chiome a foglie ritagliate invece che a rombi
 };
 
 struct PostFx {
@@ -227,6 +228,7 @@ private:
         GpuMesh mesh;
         float range, minRange;
         bool shadow;
+        bool cutout = false;   // ha foglie ritagliate: si disegna con il suo shader
     };
     // Le copie dei moduli, raggruppate per cella: ogni fotogramma si prendono solo quelle vicine e in vista.
     struct Bucket {
@@ -289,7 +291,7 @@ private:
     // Shader
     ID3D11VertexShader *vsGeo = nullptr, *vsShadow = nullptr, *vsGrass = nullptr, *vsPart = nullptr, *vsPost = nullptr,
                        *vsUi = nullptr;
-    ID3D11PixelShader *psGeo = nullptr, *psGrass = nullptr, *psLight = nullptr, *psSsao = nullptr, *psSsaoBlur = nullptr,
+    ID3D11PixelShader *psLeaf = nullptr, *psGeo = nullptr, *psGrass = nullptr, *psLight = nullptr, *psSsao = nullptr, *psSsaoBlur = nullptr,
                       *psSsr = nullptr, *psShafts = nullptr, *psShaftsApply = nullptr, *psTaa = nullptr, *psDown = nullptr,
                       *psUp = nullptr, *psComposite = nullptr, *psFxaa = nullptr, *psCopy = nullptr, *psGlowSh = nullptr,
                       *psVeilSh = nullptr, *psPart = nullptr, *psUi = nullptr, *psPrefilter = nullptr;

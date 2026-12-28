@@ -40,8 +40,23 @@ struct Shape {
         for (const Vec3& p : {c - u, c + v, c + u, c - v}) m.v.push_back({p, normal, col, p, normal, mat});
         for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) m.i.push_back(base + i);
     }
-    // Chioma: foglie in un ellissoide, piu fitte verso il guscio.
-    void crown(const Vec3& c, const Vec3& r, int count, float size, const Vec3& green) {
+    // Un ciuffo: un quadrato girato a caso, dentro cui la shader ritaglia qualche foglia.
+    void tuft(const Vec3& c, float size, const Vec3& normal, const Vec3& tint) {
+        Vec3 u = normalize(Vec3(rng.range(-1, 1), rng.range(-0.7f, 0.7f), rng.range(-1, 1)));
+        if (length(u) < 0.5f) u = {1, 0, 0};
+        Vec3 v = normalize(cross(u, Vec3(rng.range(-1, 1), 1.0f, rng.range(-1, 1))));
+        u *= size;
+        v *= size;
+        const float seed = rng.f();
+        const uint32_t base = (uint32_t)m.v.size(), col = packColor(tint);
+        const uint32_t mat = MAT_LEAF | (MAT_LEAF << 8);
+        const Vec3 corner[4] = {c - u - v, c + u - v, c + u + v, c - u + v};
+        const float x[4] = {-1, 1, 1, -1}, y[4] = {-1, -1, 1, 1};
+        for (int k = 0; k < 4; k++) m.v.push_back({corner[k], normal, col, {x[k], y[k], seed}, normal, mat});
+        for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) m.i.push_back(base + i);
+    }
+    // Chioma: foglie in un ellissoide, piu fitte verso il guscio. 'tufts': ciuffi di foglie piccole (da vicino).
+    void crown(const Vec3& c, const Vec3& r, int count, float size, const Vec3& green, bool tufts = true) {
         for (int i = 0; i < count; i++) {
             Vec3 d;
             do d = {rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)};
@@ -52,7 +67,8 @@ struct Shape {
             const Vec3 n = normalize(d + Vec3(0, 0.45f, 0));
             // Piu scure dentro e sotto, come una chioma vera.
             const float shadeIn = 0.62f + 0.38f * shell + 0.12f * d.y;
-            leaf(p, size * rng.range(0.75f, 1.25f), n, green * (shadeIn * rng.range(0.85f, 1.15f)));
+            if (tufts) tuft(p, size * rng.range(1.0f, 1.45f), n, green * (shadeIn * rng.range(0.85f, 1.15f)));
+            else leaf(p, size * rng.range(0.75f, 1.25f), n, green * (shadeIn * rng.range(0.85f, 1.15f)));
         }
     }
 };
@@ -269,7 +285,7 @@ void planeTree(Shape& s) {
     s.rod({0, 0, 0}, {0.05f, 3.6f, 0}, 0.26f, kMdBark, MAT_BARK);
     const Vec3 tips[5] = {{1.9f, 6.0f, 0.4f}, {-1.6f, 6.3f, 0.9f}, {0.3f, 6.8f, -1.8f}, {-0.6f, 7.4f, 0.1f}, {0.9f, 5.7f, 1.6f}};
     for (const Vec3& t : tips) s.rod({0.04f, 3.3f, 0}, t, 0.09f, kMdBark, MAT_BARK);
-    for (const Vec3& t : tips) s.crown(t + Vec3(0, 0.4f, 0), {1.7f, 1.35f, 1.7f}, 150, 0.21f, {0.25f, 0.38f, 0.12f});
+    for (const Vec3& t : tips) s.crown(t + Vec3(0, 0.4f, 0), {1.7f, 1.35f, 1.7f}, 120, 0.21f, {0.27f, 0.36f, 0.14f});
 }
 
 void pine(Shape& s) {
@@ -485,7 +501,7 @@ void buildModules(CityBuilder& b) {
     {   // albero da lontano: poche foglie grandi
         Shape s(b, 30);
         s.rod({0, 0, 0}, {0, 4.0f, 0}, 0.25f, kMdBark, MAT_BARK);
-        s.crown({0, 6.2f, 0}, {3.0f, 2.3f, 3.0f}, 90, 0.95f, {0.20f, 0.32f, 0.11f});
+        s.crown({0, 6.2f, 0}, {3.0f, 2.3f, 3.0f}, 90, 0.95f, {0.22f, 0.31f, 0.13f}, false);
         add(MOD_TREE_FAR, s.m, 900.0f, kTreeNear, false);
     }
     {

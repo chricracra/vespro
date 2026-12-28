@@ -21,7 +21,7 @@ template <class T> static void release(T*& p) {
 struct FrameCB {
     Mat4 viewProj, viewProjClean, prevViewProj, invViewProj, view, proj;
     Mat4 shadowVP[3];
-    float cascade[4], camPos[4], sunDir[4], sunColor[4], fogColor[4], skyTint[4], skyRot[4], screen[4], flags[4], ambient[4];
+    float cascade[4], camPos[4], sunDir[4], sunColor[4], fogColor[4], skyTint[4], skyRot[4], screen[4], flags[4], ambient[4], options[4];
     float sh[9][4];
     float lightPos[32][4];
     float lightCol[32][4];
@@ -64,6 +64,7 @@ static const MatDef kMats[MAT_COUNT] = {
     {-1, 1.0f, 0, 0.92f, 0, 0, 0, 0, 0},                       // WOOL (tessuto procedurale, senza cuciture)
     {14, 1 / 2.6f, 0, 1.0f, 1.1f, 1, 0, 0, 0},                 // BRICK (mattoni disegnati sopra i rilievi dell'intonaco)
     {-1, 1.0f, 0, 0.06f, 0, 0, 0, 0, 0},                       // WINDOW (vetro con la stanza dietro)
+    {-1, 1.0f, 0, 0.80f, 0, 0, 0, 0, 0},                       // LEAF (foglie ritagliate)
 };
 
 struct GrassVert {
@@ -344,6 +345,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
         {part, "vsMain", "vs_5_0", nullptr},     {part, "psMain", "ps_5_0", nullptr},
         {geo, "vsSkin", "vs_5_0", nullptr},       {geo, "vsSkinShadow", "vs_5_0", nullptr},
         {geo, "psSkinTex", "ps_5_0", nullptr},    {geo, "psSkinCut", "ps_5_0", nullptr},
+        {geo, "psLeaf", "ps_5_0", nullptr},
     };
     std::atomic<int> next{0}, done{0};
     auto work = [&] {
@@ -373,7 +375,8 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
               ps(6, &psGrass) && ps(7, &psLight) && vs(8, &vsPost) && ps(9, &psSsao) && ps(10, &psSsaoBlur) && ps(11, &psSsr) &&
               ps(12, &psShafts) && ps(13, &psShaftsApply) && ps(14, &psTaa) && ps(15, &psPrefilter) && ps(16, &psDown) &&
               ps(17, &psUp) && ps(18, &psComposite) && ps(19, &psFxaa) && ps(20, &psCopy) && vs(21, &vsPart) && ps(22, &psPart) &&
-              vs(23, &vsSkin) && vs(24, &vsSkinShadow) && ps(25, &psSkinTex) && ps(26, &psSkinCut);
+              vs(23, &vsSkin) && vs(24, &vsSkinShadow) && ps(25, &psSkinTex) && ps(26, &psSkinCut) &&
+              ps(27, &psLeaf);
     if (!ok) return false;
     const D3D11_INPUT_ELEMENT_DESC skinL[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -587,6 +590,8 @@ void Renderer::clearStatic() {
 
 int Renderer::addModule(const MeshData& mesh, float range, bool castsShadow, float minRange) {
     Module m{upload(mesh), range, minRange, castsShadow};
+    for (const Vertex& v : mesh.v)
+        if ((v.mat & 255) == MAT_LEAF) { m.cutout = true; break; }
     modules.push_back(m);
     moduleDraws.resize(modules.size());
     return (int)modules.size() - 1;
@@ -1040,6 +1045,7 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.ambient[1] = env.night;
     f.ambient[2] = cfg.wear ? 1.0f : 0.0f;
     f.ambient[3] = cfg.rooms ? 1.0f : 0.0f;
+    f.options[0] = cfg.foliage ? 1.0f : 0.0f;
 
     for (int i = 0; i < lightCount; i++) {
         set4(f.lightPos[i], lights[i].pos, lights[i].radius);
@@ -1214,9 +1220,17 @@ void Renderer::render(const PostFx& fx) {
         statTriangles[3] += chunks[i].mesh.count / 3;
     }
     for (size_t i = 0; i < modules.size(); i++) {
+        if (modules[i].cutout) continue;
         drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
         statTriangles[4] += (long long)modules[i].mesh.count / 3 * modCount[i];
     }
+    ctx->PSSetShader(psLeaf, nullptr, 0);
+    for (size_t i = 0; i < modules.size(); i++) {
+        if (!modules[i].cutout) continue;
+        drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
+        statTriangles[4] += (long long)modules[i].mesh.count / 3 * modCount[i];
+    }
+    ctx->PSSetShader(psGeo, nullptr, 0);
     pass[1] = 1;   // personaggi, oggetti e stoffe
     upload_(ctx, cbPass, pass, sizeof(pass));
     for (int i = 0; i < MESH_COUNT; i++) drawMesh(prims[i], opCount[i], opFirst[i]);
@@ -1690,7 +1704,7 @@ void Renderer::shutdown() {
     for (auto& d : shadowDsv) release(d);
     release(shadowTex);
     release(vsGeo); release(vsShadow); release(vsGrass); release(vsPart); release(vsPost); release(vsUi);
-    release(psGeo); release(psGrass); release(psLight); release(psSsao); release(psSsaoBlur); release(psSsr);
+    release(psLeaf); release(psGeo); release(psGrass); release(psLight); release(psSsao); release(psSsaoBlur); release(psSsr);
     release(psShafts); release(psShaftsApply); release(psTaa); release(psDown); release(psUp); release(psComposite);
     release(psFxaa); release(psCopy); release(psGlowSh); release(psVeilSh); release(psPart); release(psUi); release(psPrefilter);
     release(vsSkin); release(vsSkinShadow); release(ilSkin); release(cbSkin); release(psSkinTex); release(psSkinCut);

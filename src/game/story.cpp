@@ -516,7 +516,7 @@ const std::vector<IntroShot>& introShots() {
     static const std::vector<IntroShot> shots = {
         // Le prime due sono vedute della citta; quelle del laboratorio sono relative alla macchina (+x lungo l'Arno, +z verso il fiume).
         {{34, 17.0f, -6}, {-6, 12.0f, -8}, {-140, 6, -24}, {-190, 5, -26}, 6.0f, "", "Pisa, 16 giugno 2031. La sera della Luminara.", INTRO_CITY},
-        {{-34, 4.0f, -84}, {-28, 7.0f, -62}, {0, 18, 0}, {0, 28, 0}, 5.5f, "", "Sotto la città, la squadra della professoressa Ghelardi accende per la prima volta il Pendolo Isocrono.", INTRO_TOWER},
+        {{-62, 5.0f, -30}, {-52, 8.0f, -26}, {0, 20, 0}, {0, 28, 0}, 5.5f, "", "Sotto la città, la squadra della professoressa Ghelardi accende per la prima volta il Pendolo Isocrono.", INTRO_TOWER},
         {{10, 4.5f, 9}, {6, 3.2f, 5}, {0, 2.2f, 0}, {0, 2.2f, 0}, 5.5f, "Ghelardi", "«Prova numero uno. Si torna indietro di sessanta secondi. Niente di più.»", INTRO_LAB},
         {{4, 2.4f, -5}, {3, 2.2f, -3.5f}, {0, 2.0f, 0}, {0, 2.3f, 0}, 4.5f, "Ghelardi", "«Elia, destinazione confermata?»", INTRO_LAB},
         {{3.1f, 2.05f, -1.5f}, {2.7f, 2.0f, -1.3f}, {0, 2.1f, 0}, {0, 2.2f, 0}, 3.0f, "Elia", "«...Confermata.»", INTRO_LAB},

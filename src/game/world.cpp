@@ -423,7 +423,6 @@ void placeStory(World& w) {
         {-388, 250, NT_TACCUINO}, {-420, 716, NT_LETTERA},
     };
     for (const auto& n : notes) w.notes.push_back({w.openSpot({n[0], n[1]}, 0.7f), (int)n[2]});
-    w.galileoSpot[0] = w.openSpot({-141, -25}, 0.8f);
     w.galileoSpot[1] = w.openSpot({-100, 338}, 0.8f);
     w.galileoSpot[2] = w.openSpot({-428, 718}, 0.8f);
     w.kinzicaSpot = w.openSpot({-38, -68}, 1.0f);
@@ -435,9 +434,11 @@ void placeStory(World& w) {
     const P2 ghosts[4] = {{-70, -30}, {46, 172}, {-388, 232}, {-430, 700}};
     for (int i = 0; i < 4; i++) w.ghostSpots[i] = w.openSpot(ghosts[i], 0.7f);
     w.start = w.lanterns[0].pos;
+    w.galileoSpot[0] = w.openSpot(P2(w.start) + P2(3.2f, 1.4f), 0.8f);   // accanto a chi si risveglia
     w.startYaw = PI * 0.5f;
     w.wreck = w.openSpot(P2(w.start) + P2(9.0f, -1.0f), 2.6f);
     w.addCircle(w.wreck.x, w.wreck.z, 2.3f, 1.6f, false);
+    w.placeLab();
     w.towerBase = {-408.0f, 0, 779.0f};
     w.bellPos = {-409.5f, 0, 766.0f};
 

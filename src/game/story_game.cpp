@@ -83,26 +83,32 @@ void Game::bark(const char* who, const char* text, float seconds) {
 
 // ---------------------------------------------------------------- Dialoghi
 
-// Una camera di lato rispetto a chi parla, che non finisca dentro una casa.
-static Vec3 sideView(const World& world, const Vec3& mid, float yaw, float first = 3.6f, const std::vector<Actor>* crowd = nullptr) {
-    // Nei ricordi la camera non si mette dietro la schiena di un passante.
-    auto hidden = [&](const Vec3& eye) {
-        if (!crowd) return false;
-        for (const Actor& a : *crowd) {
-            if (distXZ(a.pos, mid) < 1.2f) continue;   // e uno di quelli che parlano
-            if (segDist(P2(a.pos), P2(mid), P2(eye)) < 0.55f) return true;
-        }
-        return false;
-    };
-    for (float away : {first, 2.6f, 1.8f})
-        for (float turn : {1.45f, -1.45f, 2.3f, -2.3f, 0.8f, -0.8f}) {
-            const Vec3 eye = mid + yawDir(yaw + turn) * away + Vec3(0, 1.75f, 0);
-            if (!world.solidAt(eye, 0.3f, true) && world.clearLine(P2(mid), P2(eye)) && !hidden(eye)) return eye;
-        }
-    return mid + Vec3(0, 3.2f, 0) - yawDir(yaw) * 1.5f;
+// La camera di un dialogo: di tre quarti da dietro le spalle del giocatore, cosi chi parla si vede in faccia.
+// Si guarda un poco in basso, perche i due stiano sopra il riquadro delle battute.
+static void frameTalk(const World& world, const Vec3& me, const Vec3& other, float otherHeight, float dist, const std::vector<Actor>* crowd,
+                      Vec3& eye, Vec3& target) {
+    const Vec3 mid = (me + other) * 0.5f;
+    Vec3 line(other.x - me.x, 0, other.z - me.z);
+    line = length(line) > 0.3f ? normalize(line) : Vec3(0, 0, 1);
+    target = mid + Vec3(0, 0.95f, 0);
+    const std::vector<Vec3> who = {me + Vec3(0, 1.68f, 0), me + Vec3(0, 1.15f, 0), other + Vec3(0, otherHeight * 0.92f, 0),
+                                   other + Vec3(0, otherHeight * 0.65f, 0)};
+    std::vector<P2> people;   // nei ricordi la camera non si mette dietro la schiena di un passante
+    if (crowd)
+        for (const Actor& a : *crowd)
+            if (distXZ(a.pos, mid) >= 1.2f) people.push_back(P2(a.pos));
+    float first = 0, second = 0;
+    const Vec3 right = world.frameShot(target, who, yawOf(line) + 1.85f, dist, 0.75f, people, &first);
+    const Vec3 left = world.frameShot(target, who, yawOf(line) - 1.85f, dist, 0.75f, people, &second);
+    eye = first >= second ? right : left;
+}
+void Game::openDialog(int id, const Vec3* focus) {
+    placeDialog(id, focus);
+    // Con le scelte il riquadro e piu alto: si guarda piu in basso e i personaggi salgono.
+    if (mode == M_DIALOG && dialogCam && !dialog.options.empty()) dialogTarget.y -= 0.4f;
 }
 
-void Game::openDialog(int id, const Vec3* focus) {
+void Game::placeDialog(int id, const Vec3* focus) {
     dialog = makeDialog(id, story, region);
     if (dialog.lines.empty()) return;
     dialogLine = 0;
@@ -138,8 +144,7 @@ void Game::openDialog(int id, const Vec3* focus) {
         if (apart > 2.1f && world.freeAt(P2(nearer), 0.35f) && world.clearLine(P2(p.pos), P2(nearer))) p.pos = p.prevPos = {nearer.x, world.ground(nearer.x, nearer.z), nearer.z};
         const Vec3 mid = (p.pos + speaker->pos) * 0.5f;
         dialogCam = true;
-        dialogTarget = mid + Vec3(0, 1.15f, 0);
-        dialogEye = sideView(world, mid, yawOf(line), maxf(2.8f, distXZ(p.pos, speaker->pos) * 0.9f + 1.2f), &memoryFolk);
+        frameTalk(world, p.pos, speaker->pos, 1.65f, maxf(2.8f, distXZ(p.pos, speaker->pos) * 0.9f + 1.2f), &memoryFolk, dialogEye, dialogTarget);
         p.yaw = p.prevYaw = yawOf(line);
         // Nina, piccola, sta davanti a lui, dalla parte di chi guarda.
         Vec3 toward_(dialogEye.x - mid.x, 0, dialogEye.z - mid.z);
@@ -188,8 +193,10 @@ void Game::openDialog(int id, const Vec3* focus) {
         line.y = 0;
         if (length(line) < 0.3f) line = {0, 0, 1};
         line = normalize(line);
-        dialogTarget = mid + Vec3(0, 1.25f, 0);
-        dialogEye = sideView(world, mid, yawOf(line), memory ? 2.7f : 3.6f, memory ? &memoryFolk : nullptr);
+        float tall = memory ? 1.25f : 1.7f;   // nei ricordi e la bambina
+        for (const Npc& n : npcs())
+            if (!memory && distXZ(n.pos, *focus) < 0.6f) tall = n.type == NPC_TOMMASO ? 1.35f : n.type == NPC_COUNT ? 1.25f : 1.7f;
+        frameTalk(world, p.pos, *focus, tall, memory ? 2.6f : 3.0f, memory ? &memoryFolk : nullptr, dialogEye, dialogTarget);
         p.yaw = p.prevYaw = yawOf(line);
     }
 }
@@ -547,6 +554,7 @@ void Game::updateRadio(float dt) {
 void Game::startIntro() {
     introShot = 0;
     introTime = 0;
+    labShot = -1;
     openMode(M_INTRO);
     // Il Vegliante e a terra, accanto ai rottami.
     Actor& p = actors[0];
@@ -577,10 +585,9 @@ void Game::updateIntro(const GameInput& in, float dt) {
         mode = M_PLAY;
         openDialog(DLG_AWAKE);
         const Vec3 g = world.galileoSpot[0], me = actors[0].pos;
-        const Vec3 mid = (g + me) * 0.5f;
         dialogCam = true;
-        dialogTarget = mid + Vec3(0, 1.1f, 0);
-        dialogEye = sideView(world, mid, yawOf({g.x - me.x, 0, g.z - me.z}));
+        actors[0].yaw = actors[0].prevYaw = yawOf({g.x - me.x, 0, g.z - me.z});
+        frameTalk(world, me, g, 1.7f, 3.4f, nullptr, dialogEye, dialogTarget);
     }
 }
 

@@ -393,6 +393,8 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
 
     // Galileo, il Conte e la gente del laboratorio non impugnano armi.
     if (a.kind == K_GALILEO || isCivil(a.kind)) return;
+    // Mentre si parla il Vegliante rinfodera: la lama puntata contro chi parla copre la scena.
+    if (g.mode == M_DIALOG && (a.kind == K_PLAYER || a.kind == K_KINZICA)) return;
 
     // Arma (si estende lungo +Z nel sistema della mano)
     const Mat4& h = k.handR;
@@ -670,7 +672,7 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
             r.glow(MESH_RING, scaling({d, 1, d}) * rotX(a) * rotY(a * 0.6f + i * 2.0f) * translation(lab), {0.35f, 0.75f, 1.0f}, 2.4f);
         }
         r.glow(MESH_SPHERE, scaling({0.7f, 0.7f, 0.7f}) * translation(lab), {0.7f, 0.9f, 1.0f}, 6.0f);
-        r.light(lab, {2.0f, 4.0f, 7.0f}, 16.0f);
+        r.light(lab, {1.2f, 2.3f, 4.0f}, 14.0f);
     } else if (length(lab - cam.eye) < 60.0f && g.mode != M_TITLE) {
         // Dai rottami salgono ancora scintille.
         for (int i = 0; i < 14; i++) {
@@ -705,6 +707,14 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
             r.particle(end, 0.75f, bursts[b][1] * 2.2f, shimmer * strength, true);
             r.particle(lerp3(bursts[b][0], end, 0.82f), 0.32f, bursts[b][1] * 1.6f, 0.6f * strength, true);
         }
+    }
+
+    // Una luce calda dalla parte di chi guarda: nelle scene i volti si devono vedere anche di notte.
+    if ((g.mode == M_DIALOG && g.dialogCam) || (g.mode == M_INTRO && g.introShot >= 2 && g.introShot < kIntroBlast)) {
+        const Vec3 at = g.mode == M_DIALOG ? g.dialogTarget : (g.world.labElia + g.world.labGhelardi) * 0.5f + Vec3(0, 1.0f, 0);
+        const Vec3 side = normalize(Vec3(cam.eye.x - at.x, 0, cam.eye.z - at.z));
+        const float power = g.mode == M_DIALOG ? 1.0f : 0.3f;   // accanto alla macchina di luce ce n'e gia molta
+        r.light(at + side * 1.5f + yawRight(yawOf(side)) * 0.8f + Vec3(0, 1.4f, 0), Vec3(2.0f, 1.6f, 1.25f) * power, 6.5f);
     }
 
     // Il mondo corrotto: pietre e tegole sospese, e crepe nell'aria.
@@ -747,10 +757,16 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
             Vec3 pos;
             int slot;
         };
-        for (const Staff& who : {Staff{K_ELIA, g.world.wreck + Vec3(0.7f, 0, -1.0f), 0}, Staff{K_GHELARDI, g.world.wreck + Vec3(2.7f, 0, 1.8f), 1}}) {
+        for (const Staff& who : {Staff{K_ELIA, g.world.labElia, 0}, Staff{K_GHELARDI, g.world.labGhelardi, 1}}) {
             Vec3 p = who.pos;
             p.y = g.world.ground(p.x, p.z);
-            const Vec3 to = g.world.wreck - who.pos;
+            // Chi parla si volta verso chi guarda, chi ascolta verso chi parla; all'inizio e allo scoppio, la macchina.
+            const bool elia = who.kind == K_ELIA;
+            const Vec3 other = elia ? g.world.labGhelardi : g.world.labElia;
+            Vec3 to = g.world.wreck - who.pos;
+            if (g.introShot == 3) to = (other - who.pos) + g.world.labSide * 0.9f;
+            else if (!elia && g.introShot == 2) to = (other - who.pos) * 0.4f + g.world.labSide;
+            else if (g.introShot == 4) to = elia ? g.world.labSide : other - who.pos;
             Actor a = makeActor(who.kind, p, yawOf({to.x, 0, to.z}));
             a.prevPos = p;
             a.prevYaw = a.yaw;

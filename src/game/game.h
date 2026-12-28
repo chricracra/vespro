@@ -54,6 +54,9 @@ public:
     bool choiceShown = false;
     float choiceMouseX = 0, choiceMouseY = 0;
     bool dialogCam = false;
+    float titleYaw = 1000.0f;         // da dove si guarda il lumino nel titolo (scelto una volta)
+    int labShot = -1;                 // inquadratura del laboratorio gia calcolata
+    Vec3 labEyeDir, labTarget;
     bool photoCam = false;            // camera fissata dalle prove fotografiche (senza interfaccia)
     Vec3 photoEye, photoTarget;             // inquadratura sugli interlocutori
     Vec3 dialogEye, dialogTarget;
@@ -174,6 +177,7 @@ public:
     void talkTo(const Npc& n);
     void readNote(int index);
     void openDialog(int id, const Vec3* focus = nullptr);
+    void placeDialog(int id, const Vec3* focus);   // battute, posizioni e camera
     void chooseOption(int index);
     void closeDialog();
     void bark(const char* who, const char* text, float seconds = 3.5f);

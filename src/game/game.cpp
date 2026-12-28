@@ -910,21 +910,63 @@ Camera Game::makeCamera(float alpha, float dt) {
     }
     if (titleBackdrop()) {
         Vec3 center = world.lanterns[0].pos + Vec3(0, 1.3f, -0.8f);
-        float a = PI + 0.55f + std::sin(time * 0.11f) * 0.45f;
+        if (titleYaw > 100.0f) {   // il lato da cui, per tutta l'oscillazione, si vedono lumino e Vegliante
+            float best = -1e9f;
+            for (int i = -12; i <= 12; i++) {
+                const float base = PI + 0.55f + i * 0.26f;
+                float value = -std::fabs(i * 0.26f) * 3.0f;
+                for (float swing : {-0.45f, 0.0f, 0.45f}) {
+                    const Vec3 eye = center + yawDir(base + swing) * 5.6f + Vec3(0, 0.9f, 0);
+                    const bool clear_ = world.openEye(eye) && world.sees(eye, center + Vec3(0, 0.6f, 0)) &&
+                                        world.sees(eye, actors[0].pos + Vec3(0, 1.0f, 0));
+                    value += (clear_ ? 0.0f : -100.0f) + minf(world.openBehind(eye, center), 16.0f);
+                }
+                if (value > best) best = value, titleYaw = base;
+            }
+        }
+        float a = titleYaw + std::sin(time * 0.11f) * 0.45f;
         c.eye = center + Vec3(std::sin(a) * 5.6f, 0.9f, std::cos(a) * 5.6f);
         // La lanterna resta a destra del menu.
-        c.target = center + Vec3(0, 0.45f, 0) - yawRight(yawOf(center - c.eye)) * 2.0f;
+        c.target = center + Vec3(0, 0.45f, 0) - yawRight(yawOf(center - c.eye)) * 3.4f;
         return c;
     }
     if (mode == M_INTRO) {
         const IntroShot& s = introShots()[introShot];
         const float k = smooth01(introTime / s.duration);
-        const Vec3 base = s.anchor == INTRO_TOWER ? world.towerBase
-                          : s.anchor == INTRO_LAB ? world.wreck
-                          : s.anchor == INTRO_ELIA ? actors[0].pos
-                                                   : Vec3();
-        c.eye = base + lerp3(s.eyeA, s.eyeB, k);
-        c.target = base + lerp3(s.targetA, s.targetB, k);
+        if (s.anchor == INTRO_LAB) {
+            // Si riprendono i due (o la macchina) dal lato aperto; la camera si avvicina o si allontana lungo la stessa retta.
+            const Vec3 elia = world.labElia + Vec3(0, 1.55f, 0), ghelardi = world.labGhelardi + Vec3(0, 1.55f, 0);
+            const float open_ = yawOf(world.labSide);
+            Vec3 target = ghelardi - Vec3(0, 0.3f, 0);
+            std::vector<Vec3> who = {ghelardi, ghelardi - Vec3(0, 0.45f, 0)};
+            float yaw = open_ + 0.35f, dist = 2.6f, near_ = 1.12f, far_ = 0.9f, high = 0.3f, rise = 0.0f;
+            if (introShot == 3) {   // la domanda: tutti e due
+                target = (elia + ghelardi) * 0.5f - Vec3(0, 0.35f, 0);
+                who = {elia, ghelardi, elia - Vec3(0, 0.45f, 0), ghelardi - Vec3(0, 0.45f, 0)};
+                yaw = open_, dist = 3.7f;
+            } else if (introShot == 4) {   // il volto di Elia
+                target = elia - Vec3(0, 0.08f, 0);
+                who = {elia};
+                yaw = open_ - 0.2f, dist = 1.55f, high = 0.08f;
+            } else if (introShot >= kIntroBlast) {   // l'esplosione: ci si allontana
+                target = world.wreck + Vec3(0, 1.7f, 0);
+                who = {target, elia, ghelardi};
+                yaw = open_ + 0.45f, dist = 8.0f, near_ = 0.85f, far_ = 1.35f, high = 1.2f, rise = 2.4f;
+            }
+            if (labShot != introShot) {
+                labShot = introShot;
+                const Vec3 eye = world.frameShot(target, who, yaw, dist, high, {});
+                labEyeDir = eye - target - Vec3(0, high, 0);
+                labTarget = target;
+            }
+            c.target = labTarget;
+            c.eye = labTarget + labEyeDir * lerpf(near_, far_, k) + Vec3(0, high + rise * k, 0);
+            if (!world.openEye(c.eye)) c.eye = labTarget + labEyeDir + Vec3(0, high + rise * k, 0);
+        } else {
+            const Vec3 base = s.anchor == INTRO_TOWER ? world.towerBase : s.anchor == INTRO_ELIA ? actors[0].pos : Vec3();
+            c.eye = base + lerp3(s.eyeA, s.eyeB, k);
+            c.target = base + lerp3(s.targetA, s.targetB, k);
+        }
         if (shake > 0) {
             const float a = shake * shake * 0.6f;
             c.eye += Vec3(std::sin(time * 71.0f) * a, std::sin(time * 93.0f) * a, std::sin(time * 57.0f) * a);
@@ -952,7 +994,7 @@ Camera Game::makeCamera(float alpha, float dt) {
         float k = smooth01(endTime / 16.0f);
         const Vec3 base = world.towerBase;
         c.eye = base + Vec3(std::sin(endTime * 0.1f) * 6.0f - 30.0f, lerpf(3.0f, 26.0f, k), lerpf(-46.0f, -76.0f, k));
-        c.target = base + Vec3(0, lerpf(10.0f, 27.0f, k), 0);
+        c.target = base + Vec3(0, lerpf(20.0f, 27.0f, k), 0);
         return c;
     }
     const Actor& p = actors[0];

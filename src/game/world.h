@@ -120,6 +120,7 @@ struct World {
     Vec3 brunoLights[4];
     Vec3 ghostSpots[4];       // dove appare la bambina
     Vec3 wreck;               // i rottami del Pendolo alla partenza
+    Vec3 labElia, labGhelardi, labSide;   // nell'introduzione, e la direzione da cui li si guarda
     Vec3 start;               // dove si risveglia Elia
     float startYaw = 0;
     // La Torre si disegna a pezzi, per poterla inclinare o raddrizzare nel finale.
@@ -136,6 +137,15 @@ struct World {
     bool solidAt(const Vec3& p, float pad, bool forCamera) const;
     // Vero se fra i due punti (in pianta) non c'e nessun muro.
     bool clearLine(const P2& a, const P2& b) const;
+
+    // Inquadrature delle scene (framing.cpp). 'sees': da 'eye' si vede 'p', senza case, muri o la macchina in mezzo.
+    bool sees(const Vec3& eye, const Vec3& p) const;
+    bool openEye(const Vec3& eye) const;                        // un posto dove la camera puo stare
+    float openBehind(const Vec3& eye, const Vec3& target) const;   // quanto e aperto lo sfondo oltre il bersaglio
+    // Il punto attorno a 'target' da cui si vedono tutti i soggetti, vicino alla direzione 'yaw' e con uno sfondo aperto.
+    Vec3 frameShot(const Vec3& target, const std::vector<Vec3>& subjects, float yaw, float dist, float height,
+                   const std::vector<P2>& crowd, float* score = nullptr) const;
+    void placeLab();                                            // dove lavorano Elia e Ghelardi, dal lato aperto
     // Vero se un cerchio di raggio r sta tutto fuori da case, muri e acqua.
     bool freeAt(const P2& p, float r) const;
     // Il punto libero piu vicino a quello voluto (entro 'reach').

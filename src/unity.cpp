@@ -20,6 +20,7 @@
 #include "game/monuments.cpp"
 #include "game/world.cpp"
 #include "game/closure.cpp"
+#include "game/framing.cpp"
 #include "game/story.cpp"
 #include "game/story_game.cpp"
 #include "game/combat.cpp"

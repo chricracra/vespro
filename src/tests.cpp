@@ -1564,6 +1564,110 @@ int runMemories(const std::wstring& dir) {
     return 0;
 }
 
+// Le scene "registrate": titolo, introduzione, dialoghi e finali, per controllare le inquadrature.
+int runScenes(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\scene.log");
+    Window window;
+    if (!window.create(L"Vespro scene", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    uploadWorld(r, g.world);
+    r.applySettings(g.settings.gfx);
+    Bot bot{g, {}};
+    g.screenW = 1280;
+    g.screenH = 720;
+    auto shot = [&](const std::string& name) {
+        window.pump();
+        g.fade = g.bannerTime = g.toastTime = 0;
+        r.resetHistory();
+        for (int i = 0; i < 12; i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        drawFrame(g, r, 1.0f, kStep);
+        r.screenshot(dir + L"\\" + std::wstring(name.begin(), name.end()) + L".png");
+        r.present(false);
+    };
+
+    g.mode = M_TITLE;
+    const float phase[3] = {42.84f, 0.0f, 14.28f};   // i due estremi e il centro dell'oscillazione
+    for (int i = 0; i < 3; i++) {
+        g.time = phase[i];
+        shot("a_titolo_" + std::to_string(i));
+    }
+
+    g.newGame();
+    bot.playMemory();
+    const std::vector<IntroShot>& shots = introShots();
+    for (int i = 0; i < (int)shots.size() && g.mode == M_INTRO; i++) {
+        const float at[3] = {0.05f, 0.5f, 0.95f};
+        for (int k = 0; k < 3; k++) {
+            g.introShot = i;
+            g.introTime = shots[i].duration * at[k];
+            g.shake = 0;
+            shot("b_intro_" + std::to_string(i) + "_" + std::to_string(k));
+        }
+    }
+    bot.in = GameInput();
+    bot.in.back = true;   // si salta il resto: parte il dialogo del risveglio
+    bot.step();
+    bot.in = GameInput();
+    g.dialogTime = 3.0f;
+    shot("c_risveglio");
+
+    // I dialoghi con la gente di oggi, avvicinandosi da quattro lati.
+    struct Talk {
+        const char* name;
+        int id;
+        Vec3 pos;
+    };
+    g.story.ada = AD_ASKED;
+    g.story.bruno = BR_ASKED;
+    g.bossDead[3] = true;
+    const Arena& count = g.world.arenas[3];
+    const Talk talks[] = {
+        {"galileo0", DLG_GALILEO, g.world.galileoSpot[0]}, {"galileo1", DLG_GALILEO, g.world.galileoSpot[1]},
+        {"galileo2", DLG_GALILEO, g.world.galileoSpot[2]}, {"kinzica", DLG_KINZICA, g.world.kinzicaSpot},
+        {"conte", DLG_COUNT, {count.x, 0, count.z + 4}},   {"ada", DLG_ADA, g.world.adaSpot},
+        {"tommaso", DLG_TOMMASO, g.world.tommasoSpot},     {"bruno", DLG_BRUNO, g.world.brunoSpot},
+    };
+    for (const Talk& t : talks) {
+        for (int k = 0; k < 4; k++) {
+            g.spawnActors();
+            for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+            Actor& p = g.player();
+            const Vec3 near_ = g.world.openSpot(P2(t.pos + yawDir(k * PI * 0.5f) * 1.8f), 0.45f, 6.0f);
+            p.pos = p.prevPos = {near_.x, 0, near_.z};
+            p.yaw = p.prevYaw = yawOf(t.pos - near_);
+            g.mode = M_PLAY;
+            g.openDialog(t.id, &t.pos);
+            g.dialogTime = 3.0f;
+            logf("%s %d: occhio %.1f %.1f %.1f", t.name, k, g.dialogEye.x, g.dialogEye.y, g.dialogEye.z);
+            shot(std::string("d_") + t.name + "_" + std::to_string(k));
+        }
+    }
+
+    for (int choice = 0; choice < 2; choice++) {
+        g.finishStory(choice);
+        const float at[3] = {0.5f, 8.0f, 16.0f};
+        for (int k = 0; k < 3; k++) {
+            g.endTime = at[k];
+            shot("e_finale_" + std::to_string(choice) + "_" + std::to_string(k));
+        }
+    }
+    return 0;
+}
+
 int runShots(const std::wstring& dir, bool onlyTechniques) {
     CreateDirectoryW(dir.c_str(), nullptr);
     logOpen(dir + L"\\shots.log");

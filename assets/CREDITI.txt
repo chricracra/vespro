@@ -1,0 +1,34 @@
+﻿Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).
+
+textures/soil : https://polyhaven.com/a/brown_mud_rocks_01
+textures/path : https://polyhaven.com/a/stony_dirt_path
+textures/rock : https://polyhaven.com/a/rock_face_03
+textures/ruin : https://polyhaven.com/a/rustic_stone_wall
+textures/abbeyf : https://polyhaven.com/a/monastery_stone_floor
+textures/abbeyw : https://polyhaven.com/a/medieval_blocks_05
+textures/courtf : https://polyhaven.com/a/stone_floor
+textures/courtw : https://polyhaven.com/a/castle_wall_slates
+textures/bark : https://polyhaven.com/a/bark_brown_02
+textures/wood : https://polyhaven.com/a/weathered_planks
+textures/metal : https://polyhaven.com/a/metal_plate_02
+textures/cloth : https://polyhaven.com/a/denim_fabric
+textures/leather : https://polyhaven.com/a/brown_leather
+textures/carpet : https://polyhaven.com/a/dirty_carpet
+textures/plaster : https://polyhaven.com/a/painted_plaster_wall
+textures/roof : https://polyhaven.com/a/clay_roof_tiles_02
+textures/marble : https://polyhaven.com/a/marble_01
+textures/street : https://polyhaven.com/a/square_cobblestone
+textures/asphalt : https://polyhaven.com/a/asphalt_02
+sky/moor.hdr : https://polyhaven.com/a/belfast_sunset_puresky
+sky/abbey.hdr : https://polyhaven.com/a/qwantani_moonrise_puresky
+sky/citadel.hdr : https://polyhaven.com/a/qwantani_sunset_puresky
+sky/dawn.hdr : https://polyhaven.com/a/qwantani_sunrise_puresky
+
+Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).
+  https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)
+  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)
+
+Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne
+  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero.
+  The data used in this project was obtained from mocap.cs.cmu.edu.
+  The database was created with funding from NSF EIA-0196217.

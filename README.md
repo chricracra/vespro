@@ -168,3 +168,17 @@ Idee, segnalazioni e correzioni sono benvenute.
   [Verifiche automatiche](#verifiche-automatiche)) e apri una **pull request**.
 
 **Spoiler:** `docs\STORIA.md` e `src\game\story*.cpp` raccontano tutta la trama.
+
+Le modifiche che proponi vengono distribuite con la stessa licenza del progetto.
+
+## Licenza
+
+Copyright © 2026 chricracra.
+
+Il codice e i documenti del progetto sono software libero, distribuiti con la
+[GNU General Public License versione 3](LICENSE): puoi usarli, studiarli, modificarli e
+ridistribuirli; chi distribuisce una versione modificata deve rilasciarne il codice con la stessa
+licenza. Sono forniti senza alcuna garanzia.
+
+I materiali in `assets\` non sono coperti da questa licenza: sono di altri autori e hanno le loro
+condizioni, elencate in `assets\CREDITI.txt`.

@@ -171,6 +171,8 @@ static std::vector<KindDef> buildKinds() {
     civil(K_BRUNO, "Bruno", 0.95f, {0.24f, 0.22f, 0.18f}, {0.20f, 0.17f, 0.13f}, {0.66f, 0.65f, 0.62f});
     civil(K_ADA, "Ada", 0.96f, {0.44f, 0.20f, 0.16f}, {0.36f, 0.30f, 0.26f}, {0.24f, 0.16f, 0.10f});
     civil(K_TOMMASO, "Tommaso", 0.76f, {0.20f, 0.42f, 0.30f}, {0.16f, 0.18f, 0.24f}, {0.20f, 0.12f, 0.06f});
+    civil(K_ROSA, "Rosa", 0.94f, {0.28f, 0.36f, 0.50f}, {0.20f, 0.24f, 0.36f}, {0.70f, 0.69f, 0.68f});
+    civil(K_CITIZEN, "Pisano", 0.98f, {0.30f, 0.28f, 0.34f}, {0.22f, 0.22f, 0.26f}, {0.16f, 0.10f, 0.06f});
     return k;
 }
 

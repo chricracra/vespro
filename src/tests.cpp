@@ -32,6 +32,18 @@ struct Bot {
     Game& g;
     GameInput in;
     int ticks = 0;
+    int memoryTicks = 0;      // quanto durano i ricordi giocati
+    size_t read = 0;          // caratteri di dialogo passati sotto gli occhi
+    long readLine = -1;
+    Report* trace = nullptr;
+    void tally() {
+        if (g.mode != M_DIALOG || g.dialogLine >= (int)g.dialog.lines.size()) return;
+        const long key = g.dialog.id * 100 + g.dialogLine;
+        if (key != readLine) {
+            readLine = key;
+            read += strlen(g.dialog.lines[g.dialogLine].text);
+        }
+    }
     void step(int n = 1) {
         for (int i = 0; i < n; i++) {
             g.update(in, kStep);
@@ -48,6 +60,7 @@ struct Bot {
         for (int i = 0; i < 80; i++) {
             const bool plain = g.mode == M_INTRO || g.mode == M_NOTE || (g.mode == M_DIALOG && g.dialog.options.empty()) ||
                                (g.mode == M_DIALOG && g.dialogLine < (int)g.dialog.lines.size() - 1);
+            tally();
             if (!plain) return;
             idle(0.2f);
             if (g.mode == M_INTRO) in.back = true;
@@ -73,7 +86,55 @@ struct Bot {
     }
     void newGame() {
         g.newGame();
+        if (g.memory) g.endMemory();   // il prologo si prova a parte, nella partita intera
         skipTalk();
+    }
+    // Gioca un ricordo del 2019 fino in fondo: va da Nina, le da la mano, preme E quando serve.
+    bool playMemory(bool hold = true) {
+        const int start = ticks;
+        std::vector<P2> way;
+        for (int t = 0; t < (int)(300 / kStep) && g.memory; t++) {
+            if (g.mode == M_DIALOG) {
+                skipTalk();
+                if (g.mode == M_DIALOG && !g.dialog.options.empty()) choose(0);
+                continue;
+            }
+            if (g.mode != M_PLAY) break;
+            in = GameInput();
+            Vec3 spot;
+            bool hand = false, press = false;
+            if (!g.memorySpot(spot, hand, press)) {   // la caduta: non resta che stringere
+                in.block = hold;
+                step();
+                continue;
+            }
+            const Vec3 me = g.player().pos, her = g.nina.pos;
+            const float apart = distXZ(me, her);
+            Vec3 goal = spot;
+            if (apart > (hand ? 1.6f : 7.0f)) goal = her;
+            if (distXZ(me, goal) > (goal.x == her.x && goal.z == her.z ? 1.0f : 1.2f)) {
+                if (t % 30 == 0 || way.empty()) way = g.world.map.path(P2(me), P2(goal));
+                size_t k = 0;
+                while (k + 1 < way.size() && (distXZ(me, way[k].at(0)) < 0.9f || wide(me, way[k + 1].at(0)))) k++;
+                Vec3 to = (wide(me, goal) ? goal : way[k].at(0)) - me;
+                to.y = 0;
+                g.camYaw = yawOf(to);
+                in.moveY = 1;
+            }
+            in.block = hand;
+            in.interact = press && distXZ(me, spot) < 2.4f && t % 20 == 0;
+            step();
+        }
+        memoryTicks += ticks - start;
+        if (g.memory && trace) {
+            Vec3 spot;
+            bool hand = false, press = false;
+            g.memorySpot(spot, hand, press);
+            trace->line("       ricordo %d fermo alla tappa %d: Elia (%.1f, %.1f) Nina (%.1f, %.1f) meta (%.1f, %.1f) mode %d dialogo %d", g.memory, g.memoryBeat,
+                        g.player().pos.x, g.player().pos.z, g.nina.pos.x, g.nina.pos.z, spot.x, spot.z, (int)g.mode, g.mode == M_DIALOG ? g.dialog.id : -1);
+        }
+        in = GameInput();
+        return !g.memory;
     }
     // Fra i due punti passa un corpo, non solo lo sguardo.
     bool wide(const Vec3& a, const Vec3& b) const {
@@ -91,10 +152,16 @@ struct Bot {
         int stuck = 0;
         float side = 1;
         for (int t = 0; t < (int)(timeout / kStep); t++) {
+            if (g.memory) {   // lungo la strada puo tornare un ricordo
+                if (!playMemory()) return false;
+                way = g.world.map.path(P2(g.player().pos), P2(goal));
+                i = 0;
+                continue;
+            }
             if (g.mode == M_DIALOG || g.mode == M_NOTE) {
                 skipTalk();
                 if (g.mode == M_DIALOG && g.dialog.id == DLG_COUNT) choose(2);
-                else if (g.mode == M_DIALOG && g.dialog.id == DLG_CONFESS) choose(0);
+                else if (g.mode == M_DIALOG && (g.dialog.id == DLG_CONFESS || g.dialog.id == DLG_MARTA)) choose(0);
                 skipTalk();
                 in = GameInput();
             }
@@ -619,7 +686,8 @@ static void testInput(Report& rep) {
     };
 
     tap(VK_RETURN);
-    rep.check(g.mode == M_INTRO, "Invio avvia la nuova partita con l'introduzione");
+    rep.check(g.memory == MEM_PROLOGUE, "Invio avvia la nuova partita con il prologo");
+    g.endMemory();   // il prologo si prova nella partita intera
     frames(40);
     tap(VK_ESCAPE);
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_AWAKE, "Esc salta l'introduzione e arriva il primo dialogo");
@@ -720,11 +788,15 @@ static void testGame(Report& rep, const std::wstring& dir) {
     g.persist = true;
     g.saveDir = dir;
     Bot bot{g, {}};
+    bot.trace = &rep;
 
     rep.check(g.mode == M_TITLE, "avvio sul titolo");
     bot.in.confirm = true;
     bot.step();
-    rep.check(g.mode == M_INTRO && g.hasSave(), "Nuova partita crea il salvataggio e apre l'introduzione");
+    rep.check(g.memory == MEM_PROLOGUE && g.hasSave(), "Nuova partita crea il salvataggio e apre il prologo del 2019");
+    rep.check(bot.playMemory(), "il prologo si gioca fino in fondo");
+    rep.line("       prologo: %.0f s di passi e attese, promessa %d", bot.memoryTicks * kStep, g.story.promise);
+    rep.check(g.mode == M_INTRO && g.story.hasSeen(SEEN_PROLOGUE) && g.story.promise > 0, "dopo il prologo parte l'introduzione");
     bot.skipTalk();
     rep.check(g.mode == M_PLAY, "dopo introduzione e risveglio si gioca");
     bot.idle(1.5f);
@@ -754,10 +826,10 @@ static void testGame(Report& rep, const std::wstring& dir) {
     float walking = 0;
     g.god = true;
     auto go = [&](const Vec3& to, float tol, const char* what) {
-        const int start = bot.ticks;
+        const int start = bot.ticks, before = bot.memoryTicks;
         const Vec3 from = g.player().pos;
         const bool ok = bot.travel(to, tol, 420);
-        const float seconds = (bot.ticks - start) * kStep;
+        const float seconds = (bot.ticks - start - (bot.memoryTicks - before)) * kStep;
         walking += seconds;
         rep.line("       -> %s: %.0f s, %.0f m in linea d'aria", what, seconds, distXZ(from, to));
         if (!ok)
@@ -871,14 +943,49 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.idle(5.0f);
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_SABOTAGE, "il registro rivela chi ha cambiato destinazione");
     bot.skipTalk();
-    guardian(1, "raggiunge San Paolo a Ripa");
+    // I pesi in ordine libero: prima le Voci, poi il Ferro, per ultima la Promessa.
+    auto talk = [&](const Vec3& at, int dialog, const char* way, const char* what) {
+        go(at, 2.0f, way);
+        use();
+        rep.check(g.mode == M_DIALOG && g.dialog.id == dialog, what);
+    };
+    talk(g.world.adaSpot, DLG_ADA, "raggiunge Ada alle Vettovaglie", "Ada chiede di Tommaso");
+    bot.skipTalk();
+    talk(g.world.tommasoSpot, DLG_TOMMASO, "trova Tommaso al Giardino Scotto", "Tommaso non ricorda piu");
+    bot.skipTalk();
+    rep.check(g.story.ada == AD_FOUND && !g.story.voices(), "le Voci aspettano la scelta");
+    talk(g.world.adaSpot, DLG_ADA_CHOICE, "torna da Ada", "Ada vuole sapere");
+    rep.check(bot.choose(0) && g.story.ada == AD_TRUTH && g.maxFlasks == 7, "la verita vale una fiala in piu");
+    bot.skipTalk();
+    rep.check(g.memory == MEM_MARKET, "comincia il ricordo del mercato");
+    rep.check(bot.playMemory() && g.story.hasSeen(SEEN_MEM_MARKET), "il ricordo del mercato si gioca fino in fondo");
     guardian(2, "raggiunge la Cittadella");
     note(NT_VERBALE, "raggiunge il verbale in Cittadella");
+    guardian(1, "raggiunge San Paolo a Ripa");
+    bot.idle(5.0f);
+    rep.check(g.memory == MEM_SPIRES, "la Lavandaia restituisce il ricordo delle guglie");
+    rep.check(bot.playMemory() && g.story.hasSeen(SEEN_MEM_SPIRES), "il ricordo delle guglie si gioca fino in fondo");
+    bot.idle(5.0f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_WEIGHTS, "con i tre pesi Marta indica la via");
+    bot.skipTalk();
+
+    // Bruno e i quattro lumini di Rosa
+    talk(g.world.brunoSpot, DLG_BRUNO, "raggiunge Bruno", "Bruno chiede di riaccendere i lumini");
+    bot.skipTalk();
+    for (int i = 0; i < 4; i++) {
+        go(g.world.brunoLights[i], 1.6f, "raggiunge un lumino di Rosa");
+        use();
+    }
+    rep.check(g.story.litCount() == 4, "i quattro lumini si riaccendono");
+    const int tempra = g.endurance;
+    talk(g.world.brunoSpot, DLG_BRUNO_DONE, "torna da Bruno", "Bruno ricorda il colore degli occhi");
+    bot.skipTalk();
+    rep.check(g.story.bruno == BR_DONE && g.endurance == tempra + 2, "Bruno dona resistenza");
     guardian(3, "raggiunge Piazza dei Cavalieri");
     bot.idle(5.0f);
     rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte pone la sua scelta");
     bot.skipTalk();
-    rep.check(!g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
+    rep.check(!g.dialog.options.empty() && !g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
     rep.check(bot.choose(2) && g.mode == M_PLAY && g.story.count == CT_NONE, "si puo prendere tempo");
     bot.idle(0.5f);
     rep.check(g.bossActor[4] < 0, "finche non si risponde, il Pendente non c'e");
@@ -897,7 +1004,12 @@ static void testGame(Report& rep, const std::wstring& dir) {
     if (g.mode == M_DIALOG) bot.choose(0);
     bot.skipTalk();
     rep.check(g.story.galileo == GL_LISTEN, "Galileo ha confessato ed e stato ascoltato");
+    bot.idle(5.0f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_MARTA, "Marta dimentica chi e");
+    rep.check(bot.choose(0) && g.story.marta == MA_KEPT, "glielo si ricorda");
+    bot.skipTalk();
     guardian(4, "raggiunge la Torre Pendente");
+    rep.check(g.story.hasSeen(SEEN_MEM_FALL) && g.heldAtFall, "prima del Pendente si rivive la caduta, stringendo la mano");
     rep.check(g.countUsed, "il Conte ha trattenuto il Pendente");
 
     go(g.world.bellPos, 3.0f, "raggiunge il Pendolo");
@@ -911,6 +1023,15 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.step();
     rep.check(g.mode == M_TITLE, "dal finale si torna al titolo");
     rep.line("       tempo di solo cammino (di corsa, per la via piu breve): %.1f minuti", walking / 60.0f);
+    {   // Una stima, non una misura: il resto dipende da come si gioca.
+        float intro = 0;
+        for (const IntroShot& s : introShots()) intro += s.duration;
+        const float reading = bot.read / 15.0f;          // caratteri al secondo, lettura comoda
+        const float memories = bot.memoryTicks * kStep;  // passi dentro i ricordi
+        const float fights = 5 * 180.0f + 240.0f;        // ipotesi: 3 min a guardiano (tentativi compresi) e 4 di nemici
+        rep.line("       STIMA durata: cammino %.1f + ricordi %.1f + dialoghi %.1f + intro %.1f + combattimenti %.1f (ipotesi) = %.0f minuti",
+                 walking / 60, memories / 60, reading / 60, intro / 60, fights / 60, (walking + memories + reading + intro + fights) / 60);
+    }
 
     static Game g2;
     g2.init(false);
@@ -921,7 +1042,8 @@ static void testGame(Report& rep, const std::wstring& dir) {
     rep.check(bosses && g2.finished && g2.vigor == 11 && g2.echoes == g.echoes && g2.curLantern == g.curLantern &&
                   g2.lanternMask == g.lanternMask && g2.story.kinzica == g.story.kinzica && g2.story.count == g.story.count &&
                   g2.story.galileo == g.story.galileo && g2.story.ending == g.story.ending && g2.story.notes == g.story.notes &&
-                  g2.story.seen == g.story.seen,
+                  g2.story.seen == g.story.seen && g2.story.ada == g.story.ada && g2.story.marta == g.story.marta && g2.story.bruno == g.story.bruno &&
+                  g2.story.promise == g.story.promise && g2.story.lumini == g.story.lumini && g2.story.radio == g.story.radio,
               "il salvataggio si ricarica identico");
 
     // Opzioni
@@ -940,6 +1062,9 @@ static void testGame(Report& rep, const std::wstring& dir) {
     for (bool& d : g.bossDead) d = true;
     g.story.count = CT_NAMES;
     g.story.galileo = GL_SNUFF;
+    g.story.ada = AD_TRUTH;
+    g.story.marta = MA_KEPT;
+    for (int s : {SEEN_MEM_SPIRES, SEEN_MEM_MARKET, SEEN_MEM_FALL, SEEN_WEIGHTS}) g.story.markSeen(s);
     g.story.markSeen(SEEN_SABOTAGE);
     g.spawnActors();
     g.mode = M_PLAY;
@@ -1034,7 +1159,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
               "si ottengono 600 echi e compare la Kinzica Scordata");
     g.restAt(0);
     bot.idle(0.5f);
-    rep.check(find(K_KINZICA_LOST) > 0 && g.npcs().size() == 3, "riposando resta perduta e non torna a chiedere aiuto");
+    rep.check(find(K_KINZICA_LOST) > 0 && g.npcs().size() == 5, "riposando resta perduta e non torna a chiedere aiuto");   // Galileo (tre luoghi), Ada e Bruno
 
     // Morire durante la difesa: si puo riprovare
     bot.newGame();
@@ -1047,12 +1172,14 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g.damage(0, 100000, 0, g.player().pos + Vec3(0, 0, 1), DF_UNPARRYABLE, 1);
     bot.idle(6.0f);
     g.god = true;
-    rep.check(g.player().alive() && !g.defending && g.story.kinzica == KZ_NONE && g.npcs().size() == 4, "dopo la caduta Kinzica e di nuovo li");
+    rep.check(g.player().alive() && !g.defending && g.story.kinzica == KZ_NONE && g.npcs().size() == 6, "dopo la caduta Kinzica e di nuovo li");
 
     // Chiudere il gioco fra un guardiano e la scelta del Conte
     bot.newGame();
     g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = g.bossDead[3] = true;
     g.story.markSeen(SEEN_SABOTAGE);
+    g.story.ada = AD_TRUTH;
+    for (int s : {SEEN_MEM_SPIRES, SEEN_MEM_MARKET, SEEN_WEIGHTS}) g.story.markSeen(s);
     g.saveGame();
     static Game g2;
     g2.init(false);
@@ -1060,7 +1187,9 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g2.saveDir = dir;
     const bool loaded = g2.loadGame();
     g2.spawnActors();
-    rep.check(loaded && g2.story.count == CT_NONE && g2.bossActor[4] < 0 && g2.npcs().back().type == NPC_COUNT,
+    bool countThere = false;
+    for (const Npc& n : g2.npcs()) countThere |= n.type == NPC_COUNT;
+    rep.check(loaded && g2.story.count == CT_NONE && g2.bossActor[4] < 0 && countThere,
               "ricaricando, il Conte e ancora li e la via dei Miracoli e chiusa");
     g.curLantern = 5;
     g.spawnActors();
@@ -1088,7 +1217,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
     bot.skipTalk();
     rep.check(bot.choose(1) && g.story.galileo == GL_SNUFF, "si puo spegnere la lampada");
     bot.skipTalk();
-    rep.check(g.maxStamina > stamina && g.npcs().empty(), "tempra +3 e Galileo sparisce");
+    rep.check(g.maxStamina > stamina && g.npcs().size() == 3, "tempra +3 e Galileo sparisce");   // restano Ada, Tommaso, Bruno
     g.restAt(7);
     const int strong = find(K_KNIGHT);
     rep.check(strong > 0 && g.actors[strong].maxHp >= kindDef(K_KNIGHT).hp, "i cavalieri ci sono");

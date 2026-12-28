@@ -89,10 +89,56 @@ static void techniquesPage(Game& g, Renderer& r, float s) {
         y += 37 * s;
     }
 }
+// Nei ricordi niente barre: il luogo, che cosa fare, e la mano di Nina.
+static void memoryHud(Game& g, Renderer& r, float s) {
+    const float W = (float)g.screenW, H = (float)g.screenH;
+    r.text(32 * s, 28 * s, 24 * s, g.memoryTitle(), rgba(255, 224, 170, 0.92f));
+    if (g.mode != M_PLAY) return;
+    r.text(W - 32 * s, 30 * s, 21 * s, g.memoryGoal(), rgba(255, 236, 200, 0.95f), 2);
+    Vec3 spot;
+    bool hand = false, press = false;
+    if (g.memorySpot(spot, hand, press)) {
+        float sx, sy;
+        if (r.project(spot + Vec3(0, 2.3f + 0.12f * std::sin(g.time * 3.0f), 0), sx, sy)) r.text(sx, sy, 30 * s, "◆", rgba(255, 214, 90, 0.95f), 1);
+    }
+    const bool near_ = distXZ(g.player().pos, g.nina.pos) < 2.4f;
+    const char* hint = g.fallTime >= 0 ? nullptr
+                       : g.holding && near_ ? "Le tieni la mano"
+                       : hand ? "Tieni premuto F (o il tasto destro) vicino a Nina per darle la mano"
+                              : "F o tasto destro: dai la mano a Nina";
+    if (hint) {
+        const float tw = r.textWidth(21 * s, hint);
+        r.rect(W * 0.5f - tw * 0.5f - 16 * s, H - 96 * s, tw + 32 * s, 32 * s, rgba(10, 8, 8, 0.6f));
+        r.text(W * 0.5f, H - 92 * s, 21 * s, hint, g.holding && near_ ? rgba(255, 214, 90) : rgba(235, 228, 210), 1);
+    }
+    if (press && distXZ(g.player().pos, spot) < 2.8f) {
+        r.rect(W * 0.5f - 60 * s, H * 0.68f - 8 * s, 120 * s, 40 * s, rgba(12, 10, 10, 0.75f));
+        r.text(W * 0.5f, H * 0.68f - 1 * s, 25 * s, "E", rgba(255, 232, 180), 1);
+    }
+    if (g.bannerTime > 0) {
+        const float a = saturate(g.bannerTime) * saturate((5.0f - g.bannerTime) * 1.5f + 0.2f);
+        r.text(W * 0.5f, H * 0.19f, 40 * s, g.banner.c_str(), rgba(255, 232, 190, a), 1);
+    }
+}
+
+// I pesi che mancano ancora, in ordine libero.
+static const char* weightsGoal(const Game& g) {
+    static char text[160];
+    std::string s = "I pesi:";
+    if (!g.bossDead[1]) s += " la Promessa (San Paolo a Ripa)";
+    if (!g.bossDead[2]) s += std::string(s.size() > 7 ? "," : "") + " il Ferro (Cittadella)";
+    if (!g.story.voices()) s += std::string(s.size() > 7 ? "," : "") + (g.story.ada == AD_NONE ? " le Voci (Vettovaglie)" : g.story.ada == AD_ASKED ? " le Voci (cerca Tommaso al Giardino Scotto)" : " le Voci (torna da Ada)");
+    snprintf(text, sizeof(text), "%s", s.c_str());
+    return text;
+}
+
 static void playHud(Game& g, Renderer& r, float s) {
     const Actor& p = g.player();
     float W = (float)g.screenW, H = (float)g.screenH;
-
+    if (g.memory) {
+        memoryHud(g, r, s);
+        return;
+    }
     float hpW = 250 * s * std::sqrt(p.maxHp / 100.0f), stW = 220 * s * std::sqrt(g.maxStamina / 100.0f);
     bar(r, 32 * s, 30 * s, hpW, 15 * s, p.hp / p.maxHp, g.hpGhost / p.maxHp, rgba(170, 38, 34), s);
     bar(r, 32 * s, 54 * s, stW, 11 * s, g.stamina / g.maxStamina, 0, rgba(72, 152, 82), s);
@@ -143,9 +189,7 @@ static void playHud(Game& g, Renderer& r, float s) {
     if (p.alive() && g.activeBoss < 0 && g.mode == M_PLAY) {
         const char* goal = g.defending ? "Difendi Kinzica"
                            : !g.bossDead[0] ? "Raggiungi il Ponte di Mezzo"
-                           : !g.bossDead[1] && !g.bossDead[2] ? "I pesi: San Paolo a Ripa e la Cittadella, a ponente"
-                           : !g.bossDead[1] ? "Il peso della Promessa: San Paolo a Ripa, oltre la Spina"
-                           : !g.bossDead[2] ? "Il peso del Ferro: la Cittadella"
+                           : !g.bossDead[1] || !g.bossDead[2] || !g.story.voices() ? weightsGoal(g)
                            : !g.bossDead[3] ? "Raggiungi la Torre della Muda, in Piazza dei Cavalieri"
                            : g.story.count == CT_NONE ? "Rispondi al Conte"
                            : !g.bossDead[4] ? "Raggiungi la Torre Pendente"
@@ -174,12 +218,13 @@ static void playHud(Game& g, Renderer& r, float s) {
     Interact ia = g.interactTarget(&index);
     if (ia != IA_NONE && p.state == ST_IDLE) {
         std::string line = ia == IA_LANTERN ? "E  —  Fermati al lumino" : ia == IA_DROP ? "E  —  Recupera gli echi"
-                           : ia == IA_NOTE ? "E  —  Leggi" : "E  —  Il Pendolo";
+                           : ia == IA_NOTE ? "E  —  Leggi" : ia == IA_LUMINO ? "E  —  Riaccendi il lumino" : "E  —  Il Pendolo";
         if (ia == IA_NPC) {
             const std::vector<Npc> around = g.npcs();
             if (index >= 0 && index < (int)around.size())
                 line = std::string("E  —  Parla con ") +
-                       (around[index].type == NPC_GALILEO ? "Galileo" : around[index].type == NPC_KINZICA ? "Kinzica" : "il Conte");
+                       (around[index].type == NPC_GALILEO ? "Galileo" : around[index].type == NPC_KINZICA ? "Kinzica" : around[index].type == NPC_ADA ? "Ada"
+                        : around[index].type == NPC_TOMMASO ? "Tommaso" : around[index].type == NPC_BRUNO ? "Bruno" : "il Conte");
         }
         const char* txt = line.c_str();
         float tw = r.textWidth(25 * s, txt);
@@ -234,6 +279,12 @@ static uint32_t speakerColor(const std::string& who, float a = 1.0f) {
     if (who == "Il Conte") return rgba(235, 120, 110, a);
     if (who == "Il Pendente" || who == "Il Campione") return rgba(200, 160, 255, a);
     if (who == "Elia") return rgba(236, 210, 140, a);
+    if (who == "Nina") return rgba(255, 214, 90, a);
+    if (who == "Rosa" || who == "Rosa (un ricordo)") return rgba(255, 180, 200, a);
+    if (who == "Bruno") return rgba(220, 190, 150, a);
+    if (who == "Ada") return rgba(255, 190, 140, a);
+    if (who == "Tommaso") return rgba(150, 220, 160, a);
+    if (who == "Marta (radio)") return rgba(160, 230, 220, a);
     return rgba(170, 235, 200, a);
 }
 
@@ -417,10 +468,12 @@ void drawHud(Game& g, Renderer& r) {
     if (g.barkTime > 0 && g.mode == M_PLAY && g.player().alive()) {
         const float a = saturate(g.barkTime * 2.0f);
         const float y = g.activeBoss >= 0 ? H - 190 * s : H - 196 * s;
-        const std::string line = g.barkWho + ":  " + g.barkText;
-        const float tw = r.textWidth(22 * s, line.c_str());
-        r.rect(W * 0.5f - tw * 0.5f - 18 * s, y - 6 * s, tw + 36 * s, 34 * s, rgba(8, 7, 8, 0.65f * a));
-        r.text(W * 0.5f, y - 1 * s, 22 * s, line.c_str(), speakerColor(g.barkWho, a), 1);
+        const std::vector<std::string> lines = wrap(r, 22 * s, g.barkWho + ":  " + g.barkText, minf(W * 0.72f, 1050 * s));
+        float wide = 0;
+        for (const std::string& l : lines) wide = maxf(wide, r.textWidth(22 * s, l.c_str()));
+        const float top = y - (lines.size() - 1) * 28 * s - (g.memory ? 40 * s : 0.0f);
+        r.rect(W * 0.5f - wide * 0.5f - 18 * s, top - 6 * s, wide + 36 * s, 34 * s + (lines.size() - 1) * 28 * s, rgba(8, 7, 8, 0.65f * a));
+        for (size_t i = 0; i < lines.size(); i++) r.text(W * 0.5f, top - 1 * s + i * 28 * s, 22 * s, lines[i].c_str(), speakerColor(g.barkWho, a), 1);
     }
 
     if (g.toastTime > 0 && g.mode != M_TITLE && g.mode != M_ENDING && g.mode != M_INTRO && g.mode != M_DIALOG)

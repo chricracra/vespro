@@ -11,8 +11,10 @@ enum Buffered { B_NONE, B_LIGHT, B_HEAVY, B_DODGE, B_JUMP, B_HEAL, B_ART };
 constexpr float kChargeNeeded = 0.45f;   // tenuta minima per il colpo caricato
 constexpr float kArtCost = 50.0f;        // Fervore speso dall'arte della lama
 enum DamageFlags { DF_MELEE = 1, DF_MAGIC = 2, DF_JUMPABLE = 4, DF_UNPARRYABLE = 8, DF_HEAVY = 16 };
-enum Interact { IA_NONE, IA_LANTERN, IA_DROP, IA_TOWER, IA_NPC, IA_NOTE };
-enum NpcType { NPC_GALILEO, NPC_KINZICA, NPC_COUNT };
+enum Interact { IA_NONE, IA_LANTERN, IA_DROP, IA_TOWER, IA_NPC, IA_NOTE, IA_LUMINO };
+enum NpcType { NPC_GALILEO, NPC_KINZICA, NPC_COUNT, NPC_ADA, NPC_TOMMASO, NPC_BRUNO };
+// I ricordi giocabili del 2019 (memory.cpp).
+enum MemoryId { MEM_NONE, MEM_PROLOGUE, MEM_SPIRES, MEM_MARKET, MEM_FALL, MEM_COUNT };
 struct Npc {
     int type;
     Vec3 pos;
@@ -63,9 +65,20 @@ public:
     float barkTime = 0;
     bool defending = false;             // Kinzica sta raggiungendo la campana
     std::vector<int> defenders;
-    float allyTimer = 0, pendingTimer = 0;
+    float allyTimer = 0, pendingTimer = 0, afterTimer = 0;
     bool countUsed = false, countOffered = false;
     float ghostFade[4] = {0, 0, 0, 0};
+    float radioTimer = 0, radioWalk = 0;   // la radio di Marta parla camminando
+
+    // Ricordi del 2019
+    int memory = MEM_NONE, memoryBeat = 0;
+    float memoryTime = 0, fallTime = -1;
+    bool holding = false, heldAtFall = false, memoryBarked = false;
+    Vec3 memoryRiver = Vec3(0, 0, 1);   // da che parte sta l'Arno
+    float fireworkTimer = 0;
+    Actor nina;                         // non sta fra gli attori: nessuno puo toccarla
+    std::vector<Actor> memoryFolk;
+    std::vector<Vec3> memoryStalls;
 
     // Progressione (salvata)
     int echoes = 0, vigor = 10, endurance = 10, strength = 10;
@@ -159,6 +172,11 @@ public:
     void setArenaWalls();
     bool arenaOpen(int arena) const;   // il guardiano si mostra gia
     void spawnOpenBosses();
+    void startMemory(int id);
+    void endMemory();
+    const char* memoryTitle() const;
+    const char* memoryGoal() const;
+    bool memorySpot(Vec3& out, bool& needsHand, bool& needsPress) const;
 
     // Menu
     // Sfondo del titolo (anche mentre si sfogliano le opzioni aperte dal titolo).
@@ -199,6 +217,12 @@ private:
     void updateDialog(const GameInput& in, float dt);
     void updateIntro(const GameInput& in, float dt);
     void updateStory(float dt);
+    void updateMemory(const GameInput& in, float dt);
+    void updateFall(float dt);
+    void memoryFireworks(float dt);
+    void memoryChoice(int dialogId, int result);
+    void updateRadio(float dt);
+    struct { Vec3 pos; float yaw, camYaw, camPitch, hp, stamina; int flasks; } memoryReturn = {};
     void startDefense();
     void spawnKinzicaLost();
     void updateMenu(const GameInput& in);

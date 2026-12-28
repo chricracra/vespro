@@ -1,0 +1,374 @@
+// I ricordi del 2019, giocabili: Elia a quindici anni, Nina accanto e un tasto per darle la mano.
+// Non si combatte: si cammina insieme, si parla e, alla fine, la mano scivola.
+#include "game.h"
+
+namespace {
+
+enum BeatKind { B_GO, B_HOLDING, B_ACT, B_FALL };
+struct Beat {
+    P2 spot;
+    int kind;             // B_*: arrivarci, arrivarci tenendola per mano, premere E, la caduta
+    int dialog;           // si apre quando la tappa e compiuta
+    const char* goal;
+    const char* who;      // battuta detta per strada
+    const char* line;
+};
+struct Folk {
+    P2 pos;
+    float yaw;
+    Kind kind;
+};
+struct MemoryDef {
+    const char* title;
+    P2 start;
+    float yaw;
+    int opening;
+    std::vector<Beat> beats;
+    std::vector<Folk> folk;   // la gente di quella sera
+    std::vector<P2> stalls;    // banchetti
+};
+
+const MemoryDef& memoryDef(int id) {
+    static const MemoryDef defs[MEM_COUNT] = {
+        {},
+        {"16 giugno 2019 — Lungarno Gambacorti", {-128, -26}, PI * 0.5f, DLG_P_START,
+         {{{-86, -25}, B_GO, DLG_P_ROSA, "Accompagna Nina al banco dei lumini", "Nina", "«Quello è il palazzo blu. Stasera però è giallo.»"},
+          {{-58, -23}, B_HOLDING, 0, "Dalle la mano e attraversate la folla", "Nina", "«Se mi lasci mi perdo, e mi adotta una famiglia di turisti.»"},
+          {{-46, -19}, B_ACT, DLG_P_PROMISE, "Posate i lumini sulla spalletta  (E)", "Nina", "«Duecentonovantuno. Duecentonovantadue...»"},
+          {{-24, -22}, B_HOLDING, DLG_P_FIREWORKS, "Andate verso il Ponte di Mezzo, per mano", "Nina", "«Sbrigati, Eli! Cominciano!»"}},
+         {{{-83, -22}, PI, K_ROSA}, {{-86, -21.5f}, PI, K_BRUNO}, {{-70, -19}, 0, K_CITIZEN}, {{-68, -20}, 0.4f, K_CITIZEN},
+          {{-55, -18}, 0, K_CITIZEN}, {{-52, -18.5f}, -0.3f, K_CITIZEN}, {{-36, -18}, 0.2f, K_CITIZEN}, {{-31, -19}, -0.2f, K_GHELARDI},
+          {{-63, -28}, PI * 0.5f, K_CITIZEN}, {{-18, -20}, 0, K_CITIZEN}, {{-98, -20}, 0.3f, K_CITIZEN}, {{-104, -21}, -0.5f, K_ADA}},
+         {{-84.5f, -20.5f}}},
+        {"Un pomeriggio di maggio — Santa Maria della Spina", {-440, -72}, PI * 0.5f, DLG_M_SPIRES,
+         {{{-420, -74}, B_HOLDING, 0, "Girate intorno alla Spina, per mano", "Nina", "«Una, due, tre... quattro. Tieni il conto!»"},
+          {{-402, -73}, B_HOLDING, DLG_M_SPIRES_NAME, "Cercate la statua senza nome", "Nina", "«Sedici, diciassette. Quella storta vale mezza.»"},
+          {{-386, -76}, B_HOLDING, DLG_M_SPIRES_END, "Finite il giro", "Nina", "«Ventisette. Ventotto...»"}},
+         {{{-412, -67}, PI, K_CITIZEN}, {{-391, -68}, PI * 1.2f, K_CITIZEN}, {{-430, -80}, PI * 0.5f, K_CITIZEN}}, {}},
+        {"Un sabato mattina — Piazza delle Vettovaglie", {-14, 96}, PI * 0.5f, DLG_M_MARKET,
+         {{{-2, 98}, B_GO, 0, "Attraversate il mercato", "Nina", "«Il signore delle olive mi regala sempre la più grossa.»"},
+          {{6, 103}, B_ACT, DLG_M_MARKET_BREAD, "Chiedete il pane a forma di Torre  (E)", "Nina", "«Senti che profumo!»"},
+          {{-4, 110}, B_HOLDING, DLG_M_MARKET_END, "Tornate a casa, per mano", "Nina", "«Non mangiarlo adesso! Prima si porta a casa.»"}},
+         {{{8, 104}, -PI * 0.5f, K_ADA}, {{-8, 101}, 0.5f, K_CITIZEN}, {{0, 92}, 0, K_CITIZEN}, {{3, 111}, PI, K_CITIZEN},
+          {{-11, 106}, PI * 0.5f, K_BRUNO}, {{9, 96}, -PI * 0.6f, K_CITIZEN}},
+         {{7, 103.5f}, {-9.5f, 101.5f}, {1, 93.5f}}},
+        {"16 giugno 2019, 21:17", {-70, -24}, PI * 0.5f, DLG_M_FALL,
+         {{{-48, -19.5f}, B_HOLDING, 0, "Tienile la mano. Non lasciarla.", "Nina", "«Eli, sono tutti alti...»"},
+          {{-40, -19}, B_FALL, 0, "Guardate i fuochi. Non lasciarla.", "Nina", "«Quello viola! Guarda quello viola!»"}},
+         {{{-55, -18}, 0, K_CITIZEN}, {{-52, -18.5f}, -0.3f, K_CITIZEN}, {{-36, -18}, 0.2f, K_CITIZEN}, {{-31, -19}, -0.2f, K_CITIZEN},
+          {{-44, -23}, 0.1f, K_CITIZEN}, {{-38, -24}, -0.1f, K_CITIZEN}, {{-60, -20}, 0, K_CITIZEN}, {{-27, -23}, 0, K_GHELARDI}},
+         {}},
+    };
+    return defs[id >= 0 && id < MEM_COUNT ? id : 0];
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- Inizio e fine
+
+const char* Game::memoryTitle() const { return memory ? memoryDef(memory).title : ""; }
+
+const char* Game::memoryGoal() const {
+    if (!memory || memoryBeat >= (int)memoryDef(memory).beats.size() || fallTime >= 0) return "";
+    return memoryDef(memory).beats[memoryBeat].goal;
+}
+
+bool Game::memorySpot(Vec3& out, bool& needsHand, bool& needsPress) const {
+    if (!memory || memoryBeat >= (int)memoryDef(memory).beats.size() || fallTime >= 0) return false;
+    const Beat& b = memoryDef(memory).beats[memoryBeat];
+    out = b.spot.at(world.ground(b.spot.x, b.spot.z));
+    needsHand = b.kind == B_HOLDING || b.kind == B_FALL;
+    needsPress = b.kind == B_ACT;
+    return true;
+}
+
+void Game::startMemory(int id) {
+    const MemoryDef& d = memoryDef(id);
+    Actor& p = actors[0];
+    memoryReturn = {p.pos, p.yaw, camYaw, camPitch, p.hp, stamina, flasks};
+    memory = id;
+    memoryBeat = 0;
+    memoryTime = 0;
+    fallTime = -1;
+    holding = false;
+    memoryBarked = false;
+    lockTarget = -1;
+    buffered = B_NONE;
+    moveVel = Vec3();
+    projectiles.clear();
+    hazards.clear();
+    rings.clear();
+    particles.clear();
+
+    const Vec3 at = world.openSpot(d.start, 0.5f, 12.0f);
+    // Da che parte sta il fiume.
+    memoryRiver = {0, 0, 1};
+    for (float reach = 1.0f; reach < 60.0f; reach += 0.5f) {
+        bool found = false;
+        for (int k = 0; k < 24 && !found; k++) {
+            const Vec3 dir = yawDir(k * TAU / 24);
+            if (world.map.inWater(P2(at + dir * reach))) memoryRiver = dir, found = true;
+        }
+        if (found) break;
+    }
+    fireworkTimer = 0;
+    p.pos = p.prevPos = {at.x, world.ground(at.x, at.z), at.z};
+    p.yaw = p.prevYaw = d.yaw;
+    p.state = ST_IDLE;
+    p.t = 0;
+    p.air = p.vy = 0;
+    p.speed = 0;
+    p.hp = p.maxHp;
+    stamina = maxStamina;
+    camYaw = d.yaw;
+    camPitch = 0.2f;
+    camPivot = p.pos + Vec3(0, 1.5f, 0);
+
+    const Vec3 side = world.openSpot(P2(p.pos - yawRight(d.yaw) * 0.82f), 0.25f, 4.0f);
+    nina = makeActor(K_NINA, {side.x, world.ground(side.x, side.z), side.z}, d.yaw);
+    memoryFolk.clear();
+    for (const Folk& f : d.folk) {
+        const Vec3 q = world.openSpot(f.pos, 0.3f, 6.0f);
+        Actor a = makeActor(f.kind, {q.x, world.ground(q.x, q.z), q.z}, f.yaw);
+        a.home = a.pos + Vec3(memoryFolk.size() * 0.37f, 0, 0);   // sceglie la variante
+        memoryFolk.push_back(a);
+    }
+    memoryStalls.clear();
+    for (const P2& s : d.stalls) memoryStalls.push_back(s.at(world.ground(s.x, s.z)));
+
+    mode = M_PLAY;
+    fade = 1;
+    banner = d.title;
+    bannerTime = 5.0f;
+    barkTime = 0;
+    const Vec3 focus = nina.pos;
+    openDialog(d.opening, &focus);
+}
+
+void Game::endMemory() {
+    const int done = memory;
+    memory = 0;
+    fallTime = -1;
+    holding = false;
+    memoryFolk.clear();
+    memoryStalls.clear();
+    particles.clear();
+    barkTime = 0;
+
+    Actor& p = actors[0];
+    p.pos = p.prevPos = memoryReturn.pos;
+    p.yaw = p.prevYaw = memoryReturn.yaw;
+    p.state = ST_IDLE;
+    p.t = 0;
+    p.speed = 0;
+    p.hp = memoryReturn.hp;
+    hpGhost = p.hp;
+    stamina = memoryReturn.stamina;
+    flasks = memoryReturn.flasks;
+    camYaw = memoryReturn.camYaw;
+    camPitch = memoryReturn.camPitch;
+    camPivot = p.pos + Vec3(0, 1.6f, 0);
+    moveVel = Vec3();
+    mode = M_PLAY;
+    fade = 1;
+    captureRequested = true;
+    pendingTimer = 0;
+
+    switch (done) {
+    case MEM_PROLOGUE:
+        story.markSeen(SEEN_PROLOGUE);
+        saveGame();
+        startIntro();
+        return;
+    case MEM_SPIRES:
+        story.markSeen(SEEN_MEM_SPIRES);
+        showToast("Hai il Peso della Promessa");
+        break;
+    case MEM_MARKET:
+        story.markSeen(SEEN_MEM_MARKET);
+        showToast("Hai il Peso delle Voci");
+        break;
+    case MEM_FALL: story.markSeen(SEEN_MEM_FALL); break;
+    default: break;
+    }
+    saveGame();
+}
+
+// ---------------------------------------------------------------- Scelte fatte nei ricordi
+
+void Game::memoryChoice(int dialogId, int result) {
+    if (dialogId == DLG_M_SPIRES_NAME)
+        bark("Nina", result == 1 ? "«Troppo serio. Va bene: Ranieri Naso.»" : "«SÌ. Signor Naso, re delle guglie.»", 4.0f);
+    if (dialogId == DLG_M_MARKET_BREAD)
+        bark("Nina", result == 1 ? "«L'abbraccio lo pago io, che sono più brava.»" : "«Allora il resto glielo conto in lumini.»", 4.0f);
+}
+
+// I fuochi sull'Arno, quando il ricordo ci arriva.
+void Game::memoryFireworks(float dt) {
+    const bool sky = (memory == MEM_PROLOGUE && memoryBeat >= 3) || memory == MEM_FALL;
+    if (!sky) return;
+    fireworkTimer -= dt;
+    if (fireworkTimer > 0) return;
+    fireworkTimer = fxRng.range(0.45f, 1.0f) * (fallTime >= 0 ? 0.5f : 1.0f);
+    static const Vec3 colours[5] = {{1.0f, 0.55f, 0.2f}, {0.45f, 0.7f, 1.0f}, {1.0f, 0.35f, 0.45f}, {0.75f, 0.45f, 1.0f}, {0.5f, 1.0f, 0.55f}};
+    const Vec3 at = actors[0].pos + memoryRiver * fxRng.range(26.0f, 55.0f) + Vec3(fxRng.range(-30.0f, 30.0f), fxRng.range(20.0f, 38.0f), 0);
+    const Vec3 colour = colours[fxRng.irange(0, 4)];
+    burst(at, colour * 1.8f, 130, 11.0f, 0.55f, 2.4f, true, 2.2f);
+    sound(SFX_BOOM, actors[0].pos, 0.22f, fxRng.range(1.1f, 1.6f));
+}
+
+// ---------------------------------------------------------------- Ciclo
+
+void Game::updateMemory(const GameInput& in, float dt) {
+    Actor& p = actors[0];
+    const MemoryDef& d = memoryDef(memory);
+    memoryTime += dt;
+    barkTime = maxf(0.0f, barkTime - dt);
+    stamina = maxStamina;
+
+    // Si cammina, si corre, si guarda: niente lame.
+    GameInput walk = in;
+    walk.block = walk.blockPressed = walk.heavyHeld = walk.light = walk.heavy = walk.dodge = walk.jump = false;
+    walk.heal = walk.interact = walk.lock = walk.art = walk.crouch = false;
+    buffered = B_NONE;
+    holding = in.block || in.heavyHeld;
+    if (fallTime >= 0) walk.moveX = walk.moveY = 0, walk.sprint = false;
+    // Tenendola per mano non si scappa di corsa: va al suo passo.
+    if (holding && distXZ(p.pos, nina.pos) < 1.6f) {
+        walk.sprint = false;
+        walk.moveX *= 0.55f;
+        walk.moveY *= 0.55f;
+    }
+    updatePlayer(walk, dt);
+    memoryFireworks(dt);
+    world.collide(p.pos, kindDef(K_PLAYER).radius, world.ground(p.pos.x, p.pos.z));
+    for (const Actor& a : memoryFolk) {   // la gente non si attraversa
+        const Vec3 away(p.pos.x - a.pos.x, 0, p.pos.z - a.pos.z);
+        const float l = lengthXZ(away);
+        if (l > 1e-3f && l < 0.6f) p.pos += away * ((0.6f - l) / l);
+    }
+    p.pos.y = world.ground(p.pos.x, p.pos.z);
+    updateParticles(dt);
+
+    nina.prevPos = nina.pos;
+    nina.prevYaw = nina.yaw;
+
+    if (fallTime >= 0) {
+        updateFall(dt);
+        return;
+    }
+    if (memoryBeat >= (int)d.beats.size()) {
+        endMemory();
+        return;
+    }
+    const Beat& b = d.beats[memoryBeat];
+    const Vec3 spot = b.spot.at(world.ground(b.spot.x, b.spot.z));
+
+    // ---- Nina: per mano cammina al fianco; altrimenti va avanti e aspetta.
+    const float apart = distXZ(p.pos, nina.pos);
+    const bool linked = holding && apart < 2.4f;
+    Vec3 goal = nina.pos;
+    float speed = 0;
+    if (linked) {
+        goal = p.pos - yawRight(p.yaw) * 0.82f;
+        if (!world.freeAt(P2(goal), 0.22f)) goal = p.pos - yawDir(p.yaw) * 0.6f;
+        speed = minf(6.0f, distXZ(goal, nina.pos) * 8.0f);
+        nina.yaw = turnToward(nina.yaw, p.yaw, 10.0f * dt);
+    } else if (apart < 8.0f && distXZ(nina.pos, spot) > 1.3f) {
+        goal = toward(world, nina, spot, dt);
+        speed = apart < 3.0f ? 3.2f : 2.4f;
+    } else {
+        nina.yaw = turnToward(nina.yaw, yawOf({p.pos.x - nina.pos.x, 0, p.pos.z - nina.pos.z}), 6.0f * dt);
+    }
+    const Vec3 to(goal.x - nina.pos.x, 0, goal.z - nina.pos.z);
+    const float left = lengthXZ(to);
+    float moved = 0;
+    if (speed > 0 && left > 0.03f) {
+        moved = minf(left, speed * dt);
+        nina.pos += to * (moved / left);
+        if (!linked) nina.yaw = turnToward(nina.yaw, yawOf(to), 9.0f * dt);
+    }
+    world.collide(nina.pos, 0.22f, world.ground(nina.pos.x, nina.pos.z));
+    nina.pos.y = world.ground(nina.pos.x, nina.pos.z);
+    const float pace = moved / maxf(dt, 1e-4f);
+    nina.speed = lerpf(nina.speed, pace, dampf(10.0f, dt));
+    if (nina.speed < 0.05f) nina.speed = 0;
+    nina.walkPhase += nina.speed * dt * TAU / ((1.3f + 0.3f * nina.speed) * kindDef(K_NINA).scale);
+    nina.t += dt;
+
+    // La battuta per strada, a meta del cammino.
+    if (!memoryBarked && *b.line && memoryTime > 2.0f && distXZ(p.pos, spot) < 16.0f && barkTime <= 0) {
+        memoryBarked = true;
+        bark(b.who, b.line, 4.0f);
+    }
+
+    // ---- La tappa.
+    const bool there = distXZ(p.pos, spot) < 2.8f && distXZ(nina.pos, spot) < 4.0f;
+    bool done = false;
+    if (b.kind == B_GO) done = there;
+    else if (b.kind == B_HOLDING) done = there && linked;
+    else if (b.kind == B_ACT) done = in.interact && distXZ(p.pos, spot) < 2.8f && distXZ(nina.pos, spot) < 5.0f;
+    else if (b.kind == B_FALL && there && linked) {
+        fallTime = 0;
+        memoryBarked = false;
+        bark("Nina", "«Quello viola! Eli, quello viola!»", 4.0f);
+        return;
+    }
+    if (!done) return;
+    sound(SFX_ECHO, p.pos, 0.5f, 1.6f);
+    memoryBeat++;
+    memoryBarked = false;
+    nina.speed = 0;
+    if (b.dialog) {
+        const Vec3 focus = nina.pos;
+        openDialog(b.dialog, &focus);
+    } else if (memoryBeat >= (int)d.beats.size()) {
+        endMemory();
+    }
+}
+
+// La caduta: lo sguardo sale ai fuochi, la mano si apre comunque, e lei non c'e piu.
+void Game::updateFall(float dt) {
+    const float before = fallTime;
+    fallTime += dt;
+    const Vec3 river = memoryRiver;
+    if (fallTime < 3.0f) {   // gli occhi salgono
+        camPitch = lerpf(camPitch, -0.55f, dampf(1.6f, dt));
+        camYaw = lerpAngle(camYaw, yawOf(river), dampf(1.6f, dt));
+        if (before < 2.4f && fallTime >= 2.4f) {
+            heldAtFall = holding;
+            sound(SFX_HURT, nina.pos, 0.8f, 1.8f);
+            bark("Nina", "«Eli?»", 2.5f);
+        }
+    } else {
+        camPitch = lerpf(camPitch, 0.45f, dampf(2.4f, dt));
+    }
+    if (fallTime >= 2.4f) {
+        holding = false;
+        // Due passi verso la spalletta, poi giu.
+        const float u = fallTime - 2.4f;
+        if (u < 2.2f) {
+            nina.yaw = yawOf(river);
+            if (u < 1.0f) {
+                nina.pos += river * (2.6f * dt);
+                nina.speed = 2.6f;
+                nina.walkPhase += nina.speed * dt * TAU / 1.4f;
+            } else {
+                nina.speed = 0;
+                const bool quay = !world.map.inWater(P2(nina.pos));
+                nina.pos += river * ((quay ? 4.0f : 1.0f) * dt);
+                if (!quay) nina.pos.y = maxf(-3.6f, nina.pos.y - 9.0f * dt * (u - 0.9f));
+                else nina.pos.y = world.ground(nina.pos.x, nina.pos.z) + 1.0f;
+            }
+        }
+        if (before < 4.6f && fallTime >= 4.6f) {
+            const Vec3 splash(nina.pos.x, -3.1f, nina.pos.z);
+            burst(splash, {0.55f, 0.75f, 1.0f}, 90, 5.0f, 0.25f, 1.4f, true, 7.0f);
+            sound(SFX_BOOM, splash, 0.5f, 2.0f);
+        }
+    }
+    if (fallTime >= 6.6f && memoryBeat < (int)memoryDef(memory).beats.size()) {
+        memoryBeat = (int)memoryDef(memory).beats.size();
+        openDialog(heldAtFall ? DLG_M_FALL_HELD : DLG_M_FALL_LOOKED);
+    }
+}

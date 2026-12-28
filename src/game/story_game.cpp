@@ -19,6 +19,10 @@ std::vector<Npc> Game::npcs() const {
         const Arena& a = world.arenas[3];
         add(NPC_COUNT, {a.x, world.ground(a.x, a.z + 4), a.z + 4}, PI);
     }
+    // Saputa la verita, Ada va dal suo bambino.
+    add(NPC_ADA, story.ada == AD_TRUTH ? world.tommasoSpot + Vec3(1.1f, 0, 0.3f) : world.adaSpot, -PI * 0.5f);
+    if (story.ada != AD_NONE) add(NPC_TOMMASO, world.tommasoSpot, PI * 0.5f);
+    add(NPC_BRUNO, world.brunoSpot, 0);
     return v;
 }
 
@@ -28,6 +32,33 @@ void Game::talkTo(const Npc& n) {
         if (!defending) openDialog(DLG_KINZICA, &focus);
     } else if (n.type == NPC_COUNT) {
         openDialog(DLG_COUNT, &focus);
+    } else if (n.type == NPC_ADA) {
+        const int id = story.ada == AD_NONE ? DLG_ADA : story.ada == AD_ASKED ? DLG_ADA_WAIT : story.ada == AD_FOUND ? DLG_ADA_CHOICE : DLG_ADA_AFTER;
+        if (story.ada == AD_NONE) story.ada = AD_ASKED;
+        openDialog(id, &focus);
+    } else if (n.type == NPC_TOMMASO) {
+        if (story.ada == AD_ASKED) {
+            story.ada = AD_FOUND;
+            openDialog(DLG_TOMMASO, &focus);
+            saveGame();
+        } else {
+            bark("Tommaso", "«Sto aspettando i fuochi.»", 3.0f);
+        }
+    } else if (n.type == NPC_BRUNO) {
+        int id = DLG_BRUNO_AFTER;
+        if (story.bruno == BR_NONE) {
+            id = DLG_BRUNO;
+            story.bruno = BR_ASKED;
+        } else if (story.bruno == BR_ASKED) {
+            id = story.litCount() >= 4 ? DLG_BRUNO_DONE : DLG_BRUNO_WAIT;
+            if (story.litCount() >= 4) {
+                story.bruno = BR_DONE;
+                endurance += 2;
+                refreshStats(false);
+            }
+        }
+        openDialog(id, &focus);
+        saveGame();
     } else {
         const bool confession = story.galileo == GL_NONE && story.count != CT_NONE && regionAt(n.pos) == 2;
         openDialog(confession ? DLG_CONFESS : DLG_GALILEO, &focus);
@@ -79,6 +110,12 @@ void Game::openDialog(int id, const Vec3* focus) {
     }
     // Con un interlocutore la camera si mette di lato e li inquadra entrambi.
     dialogCam = focus != nullptr;
+    if (id == DLG_P_FIREWORKS) {   // gli occhi al cielo, verso il fiume
+        focus = nullptr;
+        dialogCam = false;
+        camYaw = yawOf(memoryRiver);
+        camPitch = -0.30f;
+    }
     if (focus) {
         const Vec3 mid = (p.pos + *focus) * 0.5f;
         Vec3 line = *focus - p.pos;
@@ -163,6 +200,37 @@ void Game::chooseOption(int index) {
     case DLG_KINZICA:
         follow(result == 1 ? DLG_KINZICA_HELP : DLG_KINZICA_GO);
         break;
+    case DLG_P_PROMISE:
+        story.promise = result;
+        follow(result == 1 ? DLG_P_PROMISE_YES : DLG_P_PROMISE_SULK);
+        break;
+    case DLG_M_SPIRES_NAME:
+    case DLG_M_MARKET_BREAD:
+        memoryChoice(id, result);
+        closeDialog();
+        break;
+    case DLG_ADA_CHOICE:
+        if (result == 1) {
+            story.ada = AD_TRUTH;
+            refreshStats(false);
+            flasks = minf((float)maxFlasks, (float)flasks + 1);
+        } else {
+            story.ada = AD_LIE;
+            echoes += 600;
+        }
+        setArenaWalls();
+        saveGame();
+        follow(result == 1 ? DLG_ADA_TRUTH : DLG_ADA_LIE);
+        break;
+    case DLG_MARTA:
+        story.marta = result == 1 ? MA_KEPT : MA_LET_GO;
+        if (result == 2) {
+            vigor += 1;
+            refreshStats(false);
+        }
+        saveGame();
+        follow(result == 1 ? DLG_MARTA_KEEP : DLG_MARTA_GO);
+        break;
     case DLG_COUNT:
         if (result == 0) {
             mode = M_PLAY;
@@ -199,7 +267,20 @@ void Game::closeDialog() {
     mode = M_PLAY;
     captureRequested = true;
     Actor& p = actors[0];
+    if (memory) {   // nei ricordi un dialogo chiuso puo essere l'ultimo
+        if (id == DLG_M_FALL_HELD || id == DLG_M_FALL_LOOKED) endMemory();
+        else if (id == DLG_P_FIREWORKS || id == DLG_M_SPIRES_END || id == DLG_M_MARKET_END) endMemory();
+        return;
+    }
     switch (id) {
+    case DLG_ADA_TRUTH:
+    case DLG_ADA_LIE:
+        if (!story.hasSeen(SEEN_MEM_MARKET)) startMemory(MEM_MARKET);
+        break;
+    case DLG_WEIGHTS:
+        story.markSeen(SEEN_WEIGHTS);
+        saveGame();
+        break;
     case DLG_AWAKE:
         story.markSeen(SEEN_AWAKE);
         p.state = ST_IDLE;
@@ -267,6 +348,7 @@ void Game::spawnKinzicaLost() {
 
 void Game::updateStory(float dt) {
     Actor& p = actors[0];
+    if (memory) return;
     barkTime = maxf(0.0f, barkTime - dt);
     if (!p.alive()) return;
 
@@ -289,6 +371,25 @@ void Game::updateStory(float dt) {
 
     // Momenti che seguono un guardiano abbattuto (riproposti anche dopo aver chiuso il gioco).
     const bool sabotage = bossDead[0] && !story.hasSeen(SEEN_SABOTAGE);
+
+    // Cose che seguono, con un attimo di respiro: il ricordo delle guglie, i tre pesi, Marta che si perde.
+    const bool spires = bossDead[1] && !story.hasSeen(SEEN_MEM_SPIRES);
+    const bool weights = bossDead[1] && bossDead[2] && story.voices() && story.hasSeen(SEEN_MEM_MARKET) && !story.hasSeen(SEEN_WEIGHTS);
+    const bool forgetting = story.galileo != GL_NONE && story.marta == MA_NONE && !bossDead[4];
+    if ((story.voices() && !story.hasSeen(SEEN_MEM_MARKET)) || spires || weights || forgetting) {
+        afterTimer += dt;
+        if (afterTimer > 3.5f && activeBoss < 0 && !defending) {
+            afterTimer = 0;
+            if (spires) startMemory(MEM_SPIRES);
+            else if (story.voices() && !story.hasSeen(SEEN_MEM_MARKET)) startMemory(MEM_MARKET);
+            else if (weights) openDialog(DLG_WEIGHTS);
+            else openDialog(DLG_MARTA);
+            return;
+        }
+    } else {
+        afterTimer = 0;
+    }
+    updateRadio(dt);
     const bool countWaits = bossDead[3] && story.count == CT_NONE && !countOffered;
     if (sabotage || (countWaits && distXZ(p.pos, {world.arenas[3].x, 0, world.arenas[3].z}) < 40.0f)) {
         pendingTimer += dt;
@@ -356,6 +457,23 @@ void Game::updateStory(float dt) {
         burst(boss.pos + Vec3(0, 0.3f, 0), {0.6f, 0.4f, 1.0f}, 120, 7.0f, 0.2f, 1.4f, true, -2.0f);
         bark("Il Conte", "«Gaddo... Anselmuccio... tenetelo con me!»", 4.5f);
     }
+}
+
+// La radio di Marta: un pensiero ogni tanto, camminando, mai nel mezzo di uno scontro.
+void Game::updateRadio(float dt) {
+    Actor& p = actors[0];
+    radioTimer += dt;
+    radioWalk += distXZ(p.pos, p.prevPos);
+    if (story.marta == MA_LET_GO || barkTime > 0 || activeBoss >= 0 || defending || radioTimer < 28.0f || radioWalk < 70.0f) return;
+    const bool weights = bossDead[1] && bossDead[2] && story.voices();
+    const int chapter = !bossDead[0] ? 0 : !weights ? 1 : !bossDead[3] ? 2 : 3;
+    const int id = nextRadio(story, chapter);
+    if (id < 0) return;
+    story.radio |= 1ull << id;
+    radioTimer = radioWalk = 0;
+    const std::string line = radioText(id);
+    sound(SFX_UI_MOVE, p.pos, 0.8f, 0.6f);
+    bark("Marta (radio)", radioText(id), maxf(5.0f, line.size() / 15.0f));
 }
 
 // ---------------------------------------------------------------- Introduzione

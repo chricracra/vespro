@@ -22,6 +22,7 @@
 #include "game/combat.cpp"
 #include "game/player.cpp"
 #include "game/enemy.cpp"
+#include "game/memory.cpp"
 #include "game/game.cpp"
 #include "game/scene.cpp"
 #include "game/hud.cpp"

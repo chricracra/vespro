@@ -24,7 +24,7 @@ void Game::refreshStats(bool heal) {
     p.maxHp = 100.0f + (vigor - 10) * 14.0f;
     // La lampada di Galileo, spenta, lascia il suo tempo; Kinzica salvata dona una fiala.
     maxStamina = 100.0f + (endurance - 10 + (story.galileo == GL_SNUFF ? 3 : 0)) * 6.0f;
-    maxFlasks = story.kinzica == KZ_HELPED ? 6 : 5;
+    maxFlasks = (story.kinzica == KZ_HELPED ? 6 : 5) + (story.ada == AD_TRUTH ? 1 : 0);
     if (heal) {
         p.hp = p.maxHp;
         hpGhost = p.hp;
@@ -50,7 +50,7 @@ bool Game::arenaOpen(int k) const {
     case 0: return true;
     case 1:
     case 2: return bossDead[0];
-    case 3: return bossDead[1] && bossDead[2];
+    case 3: return bossDead[1] && bossDead[2] && story.voices();
     default: return bossDead[3] && story.count != CT_NONE;   // la via dei Miracoli si apre rispondendo al Conte
     }
 }
@@ -112,7 +112,11 @@ void Game::spawnActors() {
     defenders.clear();
     countUsed = false;
     countOffered = false;
-    allyTimer = pendingTimer = barkTime = 0;
+    allyTimer = pendingTimer = barkTime = radioTimer = radioWalk = 0;
+    memory = MEM_NONE;
+    fallTime = -1;
+    memoryFolk.clear();
+    memoryStalls.clear();
 
     activeBoss = -1;
     lockTarget = -1;
@@ -154,7 +158,7 @@ void Game::newGame() {
     victoryTime = bannerTime = 0;
     captureRequested = true;
     saveGame();
-    startIntro();
+    startMemory(MEM_PROLOGUE);
 }
 
 void Game::continueGame() {
@@ -171,7 +175,8 @@ void Game::continueGame() {
     banner = regionName(region);
     bannerTime = 4.0f;
     captureRequested = true;
-    if (!story.hasSeen(SEEN_AWAKE)) openDialog(DLG_AWAKE);
+    if (!story.hasSeen(SEEN_PROLOGUE)) startMemory(MEM_PROLOGUE);
+    else if (!story.hasSeen(SEEN_AWAKE)) openDialog(DLG_AWAKE);
 }
 
 void Game::respawn() {
@@ -242,6 +247,11 @@ Interact Game::interactTarget(int* index) const {
             if (index) *index = i;
             return IA_NOTE;
         }
+    for (int i = 0; i < 4; i++)
+        if (story.bruno == BR_ASKED && !((story.lumini >> i) & 1u) && distXZ(p.pos, world.brunoLights[i]) < 2.0f && activeBoss < 0) {
+            if (index) *index = i;
+            return IA_LUMINO;
+        }
     if (bossDead[4] && distXZ(p.pos, world.bellPos) < 5.5f) return IA_TOWER;
     return IA_NONE;
 }
@@ -267,6 +277,7 @@ void Game::update(const GameInput& in, float dt) {
         if (mode == M_INTRO) updateIntro(in, dt);
         else if (mode == M_DIALOG) {
             actors[0].t += dt;
+            if (memory) memoryFireworks(dt);
             updateDialog(in, dt);
         } else if (in.confirm || in.back || in.pause || in.click) {
             mode = noteReturn;
@@ -317,6 +328,11 @@ void Game::sim(const GameInput& in, float dt) {
         a.prevYaw = a.yaw;
         a.flash = maxf(0.0f, a.flash - dt);
         a.barTimer = maxf(0.0f, a.barTimer - dt);
+    }
+    // Nei ricordi si cammina soltanto: nessun nemico, nessun innesco.
+    if (memory) {
+        updateMemory(in, dt);
+        return;
     }
     // Gli input vengono memorizzati anche durante il "fermo immagine" dei colpi.
     Buffered want = in.heal ? B_HEAL : in.jump ? B_JUMP : in.art ? B_ART : in.heavy ? B_HEAVY : in.light ? B_LIGHT : in.dodge ? B_DODGE : B_NONE;
@@ -376,6 +392,17 @@ void Game::sim(const GameInput& in, float dt) {
     } else if (interaction == IA_NOTE) {
         readNote(interactIndex);
         return;
+    } else if (interaction == IA_LUMINO) {
+        static const char* rosa[4] = {"«Bruno, non metterlo sull'orlo, che il vento lo porta via.»",
+                                      "«Ti ricordi quella bimba che contava tutto? Stasera ha detto trecentododici.»",
+                                      "«Se me ne vado prima io, tu lo accendi lo stesso. Promesso?»",
+                                      "«Verdi, Bruno. Ce li ho verdi, gli occhi. Quante volte te lo devo dire.»"};
+        bark("Rosa (un ricordo)", rosa[story.litCount() & 3], 5.0f);
+        story.lumini |= 1u << interactIndex;
+        burst(world.brunoLights[interactIndex] + Vec3(0, 0.6f, 0), {1.0f, 0.7f, 0.3f}, 30, 1.6f, 0.12f, 1.2f, true, -1.5f);
+        sound(SFX_REST, actors[0].pos, 0.6f, 1.5f);
+        showToast("Lumino di Rosa riacceso (" + std::to_string(story.litCount()) + " di 4)");
+        saveGame();
     } else if (interaction == IA_TOWER) {
         const Vec3 focus = world.bellPos;
         openDialog(DLG_FINAL, &focus);
@@ -393,6 +420,11 @@ void Game::updateTriggers(float dt) {
             if (bossDead[k] || bossActor[k] < 0) continue;
             const Arena& a = world.arenas[k];
             if (a.contains(p.pos, 1.8f)) {
+                // Prima dell'ultimo guardiano, l'ultimo ricordo.
+                if (k == 4 && !story.hasSeen(SEEN_MEM_FALL)) {
+                    startMemory(MEM_FALL);
+                    return;
+                }
                 activeBoss = k;
                 setArenaWalls();
                 Actor& boss = actors[bossActor[k]];
@@ -453,6 +485,7 @@ void Game::updateMusic() {
     else if (mode == M_ENDING) m = story.ending == END_CYCLE ? MUS_TITLE : MUS_DAWN;
     else if (mode == M_INTRO) m = introShot < kIntroBlast ? MUS_TITLE : MUS_NONE;
     else if (!actors[0].alive()) m = MUS_NONE;
+    else if (memory) m = MUS_DAWN;
     else if (activeBoss >= 0) m = activeBoss == 4 ? MUS_FINAL : MUS_BOSS;
     else m = (Music)(MUS_MOOR + (region > 2 ? 0 : region));
     audio::music(m);
@@ -918,12 +951,13 @@ void Game::saveGame() {
     if (!persist) return;
     char buf[1024];
     snprintf(buf, sizeof(buf),
-             "version=3\nechoes=%d\nvigor=%d\nendurance=%d\nstrength=%d\nboss0=%d\nboss1=%d\nboss2=%d\nboss3=%d\nboss4=%d\nlanterns=%u\n"
+             "version=4\nechoes=%d\nvigor=%d\nendurance=%d\nstrength=%d\nboss0=%d\nboss1=%d\nboss2=%d\nboss3=%d\nboss4=%d\nlanterns=%u\n"
              "lantern=%d\ndrop=%d\ndropx=%.3f\ndropy=%.3f\ndropz=%.3f\ndropamount=%d\ndeaths=%d\ntime=%.1f\nfinished=%d\n"
-             "kinzica=%d\ncount=%d\ngalileo=%d\nending=%d\nnotes=%u\nseen=%u\n",
+             "kinzica=%d\ncount=%d\ngalileo=%d\nending=%d\nnotes=%u\nseen=%u\nada=%d\nmarta=%d\nbruno=%d\npromise=%d\nlumini=%u\nradio=%llu\n",
              echoes, vigor, endurance, strength, bossDead[0], bossDead[1], bossDead[2], bossDead[3], bossDead[4], lanternMask, curLantern, dropActive,
              dropPos.x, dropPos.y, dropPos.z, dropAmount, deaths, playTime, finished, story.kinzica, story.count,
-             story.galileo, story.ending, story.notes, story.seen);
+             story.galileo, story.ending, story.notes, story.seen, story.ada, story.marta, story.bruno, story.promise, story.lumini,
+             (unsigned long long)story.radio);
     if (!writeAtomic(saveDir + kSaveName, buf)) logf("Salvataggio fallito");
 }
 
@@ -960,6 +994,12 @@ bool Game::loadGame() {
         else if (k == "ending") story.ending = std::max(0, std::min(v, (int)END_GIFT));
         else if (k == "notes") story.notes = (uint32_t)strtoul(e.second.c_str(), nullptr, 10);
         else if (k == "seen") story.seen = (uint32_t)strtoul(e.second.c_str(), nullptr, 10);
+        else if (k == "ada") story.ada = std::max(0, std::min(v, (int)AD_LIE));
+        else if (k == "marta") story.marta = std::max(0, std::min(v, (int)MA_LET_GO));
+        else if (k == "bruno") story.bruno = std::max(0, std::min(v, (int)BR_DONE));
+        else if (k == "promise") story.promise = std::max(0, std::min(v, 2));
+        else if (k == "lumini") story.lumini = (uint32_t)strtoul(e.second.c_str(), nullptr, 10) & 15u;
+        else if (k == "radio") story.radio = strtoull(e.second.c_str(), nullptr, 10);
     }
     return true;
 }

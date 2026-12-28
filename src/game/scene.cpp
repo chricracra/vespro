@@ -46,7 +46,7 @@ static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
 }
 
 // La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
-static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky) {
+static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky, bool memory) {
     // Un solo tramonto per tutta la citta (le ombre non devono girare camminando): cambiano tinta e foschia.
     const Vec3 sun(-0.55f, 0.40f, 0.50f);
     const EnvKey lungarni{sun, {2.0f, 1.55f, 1.90f}, {0.058f, 0.055f, 0.092f}, 0.0022f, SKY_ABBEY,
@@ -71,6 +71,13 @@ static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bo
         b = &miracoli;
         t = toMiracoli;
     }    EnvKey k = mixKeys(*a, *b, t);
+    if (memory) {   // le sere del 2019: calde, limpide, vive
+        const EnvKey warm{{-0.80f, 0.34f, 0.30f}, {4.4f, 2.7f, 1.55f}, {0.16f, 0.12f, 0.12f}, 0.0012f, SKY_DAWN,
+                          {0.85f, 0.88f, 1.05f}, 1.45f, 0.05f, 0.55f, {1.05f, 1.0f, 0.95f}, 1.14f, 1.12f};
+        k = warm;
+        a = b = &warm;
+        t = 0;
+    }
     Environment e;
     e.skyA = a->sky;
     e.skyB = b->sky;
@@ -97,6 +104,9 @@ static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bo
 }
 static const Vec3 kSteel(0.84f, 0.85f, 0.88f), kWoodTint(0.72f, 0.60f, 0.50f), kDarkLeather(0.24f, 0.20f, 0.17f),
     kSlit(0.03f, 0.03f, 0.03f), kBronze(0.66f, 0.48f, 0.24f), kBlackIron(0.34f, 0.31f, 0.29f);
+// Le mani strette: 1 Elia tende il braccio sinistro in basso, 2 Nina alza il destro.
+static int gHandPose = 0;
+
 static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cloth, Ragdoll& doll, float alpha, int steps) {
     if (!a.active) return;
     const KindDef& d = kindDef(a.kind);
@@ -109,6 +119,18 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     if (recorded) {
         applyGait(pose, a.walkPhase, a.speed, !isCivil(a.kind), d.look.shield, a.blocking, a.crouching, saturate(std::fabs(a.speed) / 1.3f),
                   a.kind == K_MONK || a.kind == K_CONTE || a.kind == K_GALILEO || a.kind == K_KINZICA || a.kind == K_UGOLINO ? 42.0f : 180.0f);
+    }
+    if (gHandPose == 1) {
+        pose.a[SLP] = -4;
+        pose.a[SLR] = -17;
+        pose.a[SLY] = 0;
+        pose.a[ELL] = -6;
+        pose.a[TORSOR] -= 3;
+    } else if (gHandPose == 2) {
+        pose.a[SRP] = -8;
+        pose.a[SRR] = 52;
+        pose.a[SRY] = 0;
+        pose.a[ELR] = -18;
     }
     Skeleton k = buildSkeleton(pos, yaw, d.scale, pose);
     const Look& L = d.look;
@@ -464,9 +486,58 @@ static float hashF(int n) {
     return v - std::floor(v);
 }
 
+// I banchetti, i lumini sull'acqua, i lumini di Rosa.
+static void drawMemoryThings(Game& g, Renderer& r, const Camera& cam) {
+    const World& w = g.world;
+    auto candle = [&](const Vec3& at, bool lit, float halo) {
+        r.draw(MESH_CYL, scaling({0.13f, 0.15f, 0.13f}) * translation(at + Vec3(0, 0.075f, 0)), {0.78f, 0.55f, 0.30f}, Material(MAT_BONE));
+        if (!lit) return;
+        r.glow(MESH_SPHERE, scaling({0.055f, 0.085f, 0.055f}) * translation(at + Vec3(0, 0.19f, 0)), {1.0f, 0.62f, 0.20f}, 6.0f);
+        if (halo > 0) r.particle(at + Vec3(0, 0.2f, 0), halo, {1.0f, 0.65f, 0.25f}, 0.35f, true);
+    };
+    if (!g.memory) {
+        if (g.mode == M_TITLE || g.mode == M_INTRO) return;
+        for (int i = 0; i < 4; i++) {
+            const Vec3 p = w.brunoLights[i];
+            if (length(p - cam.eye) > 60.0f) continue;
+            const bool lit = (g.story.lumini >> i) & 1u;
+            r.draw(MESH_BOX, scaling({0.55f, 0.55f, 0.55f}) * translation(p + Vec3(0, 0.275f, 0)), {0.72f, 0.70f, 0.66f}, Material(MAT_MARBLE));
+            candle(p + Vec3(0, 0.55f, 0), lit, 0.9f);
+            if (lit) r.light(p + Vec3(0, 1.0f, 0), {1.8f, 1.1f, 0.45f}, 7.0f);
+            else if (g.story.bruno == BR_ASKED) r.particle(p + Vec3(0, 0.9f + 0.1f * std::sin(g.time * 2.0f), 0), 0.5f, {0.6f, 0.8f, 1.0f}, 0.4f, true);
+        }
+        return;
+    }
+    for (const Vec3& at : g.memoryStalls) {
+        r.draw(MESH_BOX, scaling({1.9f, 0.06f, 0.8f}) * translation(at + Vec3(0, 0.86f, 0)), {0.45f, 0.30f, 0.18f}, Material(MAT_WOOD));
+        r.draw(MESH_BOX, scaling({1.94f, 0.5f, 0.84f}) * translation(at + Vec3(0, 0.60f, 0)), {0.62f, 0.12f, 0.10f}, Material(MAT_CLOTH));
+        for (float x : {-0.9f, 0.9f})
+            r.draw(MESH_CYL, scaling({0.07f, 2.3f, 0.07f}) * translation(at + Vec3(x, 1.15f, -0.35f)), {0.25f, 0.17f, 0.10f}, Material(MAT_WOOD));
+        r.draw(MESH_BOX, scaling({2.1f, 0.05f, 1.0f}) * rotX(0.22f) * translation(at + Vec3(0, 2.3f, -0.1f)), {0.80f, 0.72f, 0.55f}, Material(MAT_CLOTH));
+        for (int i = 0; i < 7; i++) {
+            const Vec3 q = at + Vec3(-0.75f + i * 0.25f, 0.89f, (i % 2) * 0.22f - 0.1f);
+            if (g.memory == MEM_MARKET)   // pagnotte
+                r.draw(MESH_SPHERE, scaling({0.24f, 0.13f, 0.17f}) * rotY(i * 1.3f) * translation(q + Vec3(0, 0.06f, 0)), {0.72f, 0.46f, 0.22f}, Material(MAT_BONE));
+            else candle(q, true, 0.3f);
+        }
+        r.light(at + Vec3(0, 1.7f, 0.3f), {1.9f, 1.25f, 0.6f}, 6.0f);
+    }
+    if (g.memory != MEM_PROLOGUE && g.memory != MEM_FALL) return;
+    // I lumini sull'Arno, che vanno verso il mare.
+    for (int i = 0; i < 260; i++) {
+        const float u = std::fmod(hashF(i) * 260.0f + g.time * (0.35f + hashF(i + 3) * 0.3f), 260.0f) - 180.0f;
+        const Vec3 p(g.player().pos.x + u - 60.0f * 0.0f, -3.12f, g.player().pos.z + 6.0f + hashF(i + 7) * 34.0f);
+        if (!w.map.inWater(P2(p))) continue;
+        r.glow(MESH_SPHERE, scaling({0.16f, 0.09f, 0.16f}) * translation(p), {1.0f, 0.6f, 0.22f}, 4.0f);
+        r.particle(p + Vec3(0, 0.1f, 0), 0.6f, {1.0f, 0.6f, 0.25f}, 0.22f, true);
+    }
+}
+
 static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
     const World& w = g.world;
     const Material gold(MAT_GOLD);
+    drawMemoryThings(g, r, cam);
+    if (g.memory) return;   // nel 2019 non c'e nessun Pendolo e niente e ancora rotto
     const bool preBlast = g.mode == M_INTRO && g.introShot < kIntroBlast;
 
     // Il Pendolo ai piedi della Torre.
@@ -619,10 +690,20 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
             drawActor(g, r, a, -1, g.cosmetics.npcCapes[who.slot], g.cosmetics.npcDoll, alpha, steps);
         }
     }
+    if (g.memory) {
+        Cloth& cloth = g.cosmetics.npcCapes[0];
+        for (const Actor& a : g.memoryFolk)
+            if (distXZ(a.pos, cam.eye) < 70.0f) drawActor(g, r, a, -1, cloth, g.cosmetics.npcDoll, 1.0f, steps);
+        gHandPose = g.holding && distXZ(g.nina.pos, g.player().pos) < 1.3f ? 2 : 0;
+        drawActor(g, r, g.nina, -1, cloth, g.cosmetics.npcDoll, alpha, steps);
+        gHandPose = 0;
+        return;
+    }
     if (g.mode == M_TITLE || (g.mode == M_INTRO && g.introShot <= kIntroBlast)) return;
     for (const Npc& n : g.npcs()) {
         if (distXZ(n.pos, cam.eye) > 90.0f) continue;
-        const Kind kind = n.type == NPC_GALILEO ? K_GALILEO : n.type == NPC_KINZICA ? K_KINZICA : K_UGOLINO;
+        const Kind kind = n.type == NPC_GALILEO ? K_GALILEO : n.type == NPC_KINZICA ? K_KINZICA : n.type == NPC_ADA ? K_ADA
+                          : n.type == NPC_TOMMASO ? K_TOMMASO : n.type == NPC_BRUNO ? K_BRUNO : K_UGOLINO;
         int slot = n.type == NPC_KINZICA ? 3 : n.type == NPC_COUNT ? 4 : 0;
         for (int i = 1; i < 3 && n.type == NPC_GALILEO; i++)
             if (distXZ(n.pos, g.world.galileoSpot[i]) < 1.0f) slot = i;
@@ -661,8 +742,8 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         }
     }
 
-    // Lanterne
-    for (size_t i = 0; i < w.lanterns.size(); i++) {
+    // Lanterne (nel 2019 non ce ne sono)
+    for (size_t i = 0; !g.memory && i < w.lanterns.size(); i++) {
         Vec3 p = w.lanterns[i].pos;
         if (length(p - cam.eye) > 90.0f) continue;
         bool lit = (g.lanternMask & (1u << i)) != 0;
@@ -685,7 +766,7 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
 
     // Barili, giare e le loro schegge
     const Vec3 clay(0.62f, 0.36f, 0.24f);
-    for (size_t i = 0; i < w.props.size() && i < g.broken.size(); i++) {
+    for (size_t i = 0; !g.memory && i < w.props.size() && i < g.broken.size(); i++) {
         const Prop& prop = w.props[i];
         if (g.broken[i] || length(prop.pos - cam.eye) > 70.0f) continue;
         const Vec3 p = prop.pos;
@@ -718,7 +799,7 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         // Gli altri ponti, finche sono chiusi; le arene durante lo scontro. I capi del Ponte di Mezzo si vedono anche prima.
         const bool on = f.group >= 0 && w.groupOn[f.group];
         const bool waiting = arena == 0 && !g.bossDead[0];
-        if (!on && !waiting) continue;
+        if (g.memory || (!on && !waiting)) continue;
         const P2 mid = (f.a + f.b) * 0.5f, along = f.b - f.a;
         if (len2(mid - P2(cam.eye)) > 110.0f) continue;
         const P2 n = norm2({along.z, -along.x});
@@ -748,7 +829,7 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
     }
 
     // Echi perduti
-    if (g.dropActive && g.mode != M_TITLE) {
+    if (g.dropActive && g.mode != M_TITLE && !g.memory) {
         Vec3 p = g.dropPos + Vec3(0, 0.55f + 0.1f * std::sin(g.time * 3.0f), 0);
         r.glow(MESH_SPHERE, scaling({0.32f, 0.32f, 0.32f}) * translation(p), {0.45f, 0.9f, 1.0f}, 5.0f);
         r.particle(p, 1.7f, {0.35f, 0.8f, 1.0f}, 0.5f, true);
@@ -827,7 +908,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     // La barra avanza a ogni personaggio pronto.
     auto upload = [&](const SkinnedMesh& mesh) {
         const int id = r.addSkinned(mesh);
-        if (progress) progress(minf(1.0f, ++dressed / 21.0f));
+        if (progress) progress(minf(1.0f, ++dressed / 25.0f));
         return id;
     };
     const ULONGLONG start = GetTickCount64();
@@ -1073,7 +1154,44 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         tommaso.eyes = L"brown_eye";
         gSculpted.add(K_TOMMASO, upload(lib.person(tommaso)));
         eyes(K_TOMMASO, BUILD_CHILD);
-    }
+
+        PersonSpec rosa;   // la moglie di Bruno, com'era nel 2019
+        rosa.build = BUILD_WOMAN;
+        rosa.skin = female;
+        rosa.skinTint = {0.90f, 0.78f, 0.70f};
+        rosa.wear = {{L"female_elegantsuit01", {0.60f, 0.80f, 1.15f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
+        rosa.hair = L"short04";
+        rosa.hairTint = {2.6f, 2.6f, 2.6f};
+        rosa.hairPale = 1.0f;
+        rosa.brows = L"eyebrow006";
+        rosa.eyes = L"green_eye";
+        gSculpted.add(K_ROSA, upload(lib.person(rosa)));
+        eyes(K_ROSA, BUILD_WOMAN);
+
+        // La gente della Luminara, tre varianti.
+        PersonSpec one;
+        one.build = BUILD_MAN;
+        one.skin = middle;
+        one.wear = {{L"male_casualsuit03", {0.90f, 0.95f, 1.10f}}, {L"shoes01"}};
+        one.hair = L"short02";
+        one.brows = L"eyebrow001";
+        one.eyes = L"brown_eye";
+        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
+        one.build = BUILD_WOMAN;
+        one.skin = female;
+        one.wear = {{L"female_elegantsuit01", {1.15f, 0.90f, 0.60f}}, {L"shoes04"}};
+        one.hair = L"long01";
+        one.hairTint = {0.50f, 0.32f, 0.20f};
+        one.brows = L"eyebrow006";
+        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
+        one.build = BUILD_MAN;
+        one.skin = young;
+        one.wear = {{L"male_casualsuit05", {1.10f, 0.60f, 0.55f}}, {L"shoes04"}};
+        one.hair = L"short04";
+        one.hairTint = {0.35f, 0.24f, 0.16f};
+        one.brows = L"eyebrow001";
+        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
+        eyes(K_CITIZEN, BUILD_MAN);    }
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }
 
@@ -1108,7 +1226,7 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);
     if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(14, 0, 22);
     if (g.mode == M_INTRO) focus = cam.target;
-    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike);
+    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike, g.memory != MEM_NONE);
 
     env.pusher = focus;
     r.begin(cam, env);
@@ -1128,6 +1246,15 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
         // Prima dell'esplosione non c'e ancora nessun mostro.
         if (i > 0 && g.mode == M_INTRO && g.introShot <= kIntroBlast) continue;
         if (distXZ(a.pos, cam.eye) > 90.0f) continue;
+        if (g.memory) {   // nel ricordo ci sei solo tu, a quindici anni
+            if (i > 0) continue;
+            Actor boy = a;
+            boy.kind = K_ELIA_BOY;
+            gHandPose = g.holding && distXZ(g.nina.pos, a.pos) < 1.3f ? 1 : 0;
+            drawActor(g, r, boy, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
+            gHandPose = 0;
+            continue;
+        }
         drawActor(g, r, a, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
     }
     drawNpcs(g, r, cam, alpha, steps);

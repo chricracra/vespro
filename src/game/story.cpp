@@ -45,6 +45,44 @@ static const char* const KIN = "Kinzica";
 static const char* const CONTE = "Il Conte";
 static const char* const PEND = "Il Pendente";
 static const char* const LOG = "Terminale del laboratorio";
+static const char* const NINA = "Nina";
+static const char* const ROSA = "Rosa";
+static const char* const BRUNO = "Bruno";
+static const char* const ADA = "Ada";
+static const char* const TOM = "Tommaso";
+static const char* const MARTA = "Marta (radio)";
+
+namespace {
+struct Radio {
+    int chapter;   // 0 prima del Campione, 1 i pesi, 2 verso il Conte, 3 verso la Torre
+    const char* text;
+};
+const Radio kRadio[] = {
+    {0, "«Il Pendolo ha spostato la città di qualche metro. Se una porta non c'è più, stavolta non è colpa tua.»"},
+    {0, "«La prima cosa che hai rotto in laboratorio è stata la mia tazza. Aggiusta il tempo e siamo pari.»"},
+    {0, "«Quelli che barcollano erano in strada per vedere i fuochi. Se puoi, vai piano con loro. Se non puoi, picchia forte.»"},
+    {0, "«Se trovi qualcosa da mangiare, mangia. Le fiale non contano come cena.»"},
+    {1, "«La Spina la smontarono pietra per pietra e la rimontarono più in alto, contro le piene. Anche le chiese scappano dall'acqua.»"},
+    {1, "«Il tuo badge segna trecentododici accessi al laboratorio. Ti ho assunto sei mesi fa. Qualcosa non torna.»"},
+    {1, "«Mia figlia... no, aspetta. Io non ho figlie. Scusa. Mi è venuta in mente una bambina che conta.»"},
+    {1, "«Quando torna tutto normale ti offro una cecìna. Con tanto pepe. È un ordine.»"},
+    {1, "«Elia, come si chiama il ponte, quello di mezzo? ...Appunto. Di Mezzo. Scusa.»"},
+    {1, "«Ti ho mai detto che mi ricordi me da giovane? Testardo, disordinato, e convinto che tutto si possa rifare.»"},
+    {2, "«Ho riletto il registro tre volte. La terza c'era scritto il mio nome, e non l'ho riconosciuto.»"},
+    {2, "«Tienila a mente, la faccia di tua sorella. Io sto perdendo le facce, una alla volta.»"},
+    {2, "«Ho scritto sul braccio: ELIA, PENDOLO, NON SPEGNERE. Se ti sembra poco professionale, hai ragione.»"},
+    {3, "«Sei vicino. La Torre la sento vibrare fin qui, dentro le orecchie.»"},
+    {3, "«Se non rispondo subito, non preoccuparti. Cerco le parole. Sono tutte lì, in fondo.»"},
+};
+}  // namespace
+
+int nextRadio(const StoryState& s, int chapter) {
+    for (int i = 0; i < (int)(sizeof(kRadio) / sizeof(kRadio[0])); i++)
+        if (kRadio[i].chapter == chapter && !((s.radio >> i) & 1u)) return i;
+    return -1;
+}
+
+const char* radioText(int id) { return kRadio[id].text; }
 
 Dialog makeDialog(int id, const StoryState& s, int region) {
     Dialog d;
@@ -61,6 +99,7 @@ Dialog makeDialog(int id, const StoryState& s, int region) {
             {ELIA, "Galileo Galilei."},
             {GAL, "Quello giovane, non quello dei libri. Vedi quella gente che barcolla? Non sono mostri: sono pisani a cui è stato tolto il tempo. Scordati. Ce l'hanno con chi ancora ricorda."},
             {GAL, "Va' verso l'Arno. E quando vedi un lumino che non si consuma, fermati: lì il pendolo ti tiene. Se muori, ti riporta indietro. Non chiedermi quante volte."},
+            {MARTA, "«...Elia? Sono Marta. Se mi senti, premi due volte il pulsante. Non c'è un pulsante, scherzavo. Ti sento camminare. Cammina.»"},
         };
         break;
     case DLG_GALILEO:
@@ -114,6 +153,9 @@ Dialog makeDialog(int id, const StoryState& s, int region) {
             {GAL, "Chi cambia destinazione a una macchina del tempo di solito ha un buon motivo. Il tuo, credo, aveva otto anni."},
             {ELIA, "Nina. Mia sorella. La Luminara di dodici anni fa."},
             {ELIA, "Le ho lasciato la mano per guardare i fuochi."},
+            {MARTA, "«Elia, ti sento male. Ascoltami: il Pendolo si regge su tre contrappesi, e l'esplosione li ha sparsi per la città.»"},
+            {MARTA, "«La Promessa è oltre la Spina, a San Paolo a Ripa. Il Ferro è alla Cittadella. Le Voci... c'è un forno, alle Vettovaglie, che suona come una campana.»"},
+            {MARTA, "«Nell'ordine che vuoi. E Elia: qualunque cosa tu abbia fatto, adesso mi servi intero.»"},
         };
         break;
     case DLG_COUNT:
@@ -190,6 +232,224 @@ Dialog makeDialog(int id, const StoryState& s, int region) {
             {"«Non ancora.»", 0, true},
         };
         break;
+    // ---------------- I ricordi del 2019
+    case DLG_P_START:
+        d.lines = {
+            {"", "16 giugno 2019, la sera di San Ranieri. Hai quindici anni e avresti preferito restare a casa."},
+            {NINA, "Eli! Eli, guarda! Le finestre sono fatte di luce!"},
+            {ELIA, "Sono lumini, Nina. Li mettono tutti gli anni."},
+            {NINA, "Sì, ma quest'anno li ho contati. Dalla fermata dell'autobus a qui sono duecentoquattro."},
+            {ELIA, "Li hai contati tutti?"},
+            {NINA, "Quasi. Poi uno si è spento e ho ricominciato."},
+            {NINA, "Andiamo da Rosa! Ha detto che mi tiene il lumino più bello."},
+        };
+        break;
+    case DLG_P_ROSA:
+        d.lines = {
+            {ROSA, "Eccola, la mia contatrice! A quanti siamo, stasera?"},
+            {NINA, "Trecentododici. Quando arrivi a trecentododici puoi ricominciare."},
+            {BRUNO, "Dé, e chi l'ha deciso?"},
+            {NINA, "Io."},
+            {ROSA, "Allora tieni. Questo è per te. E questo è per chi stasera ti tiene per mano."},
+            {BRUNO, "Tienila stretta, bimbo. Fra poco alle spallette non si passa."},
+            {ELIA, "Sì, sì."},
+            {"", "Rosa ti mette in mano il secondo lumino. È ancora tiepido."},
+        };
+        break;
+    case DLG_P_PROMISE:
+        d.lines = {
+            {"", "Posate i due lumini sul marmo. Sotto, l'Arno è pieno di fiammelle che vanno verso il mare."},
+            {NINA, "Se metti il lumino e chiudi gli occhi puoi chiedere una cosa."},
+            {ELIA, "Non è un compleanno."},
+            {NINA, "Ho chiesto che la Torre non cada mai, che la mamma smetta di fare le notti in ospedale, e una cosa che riguarda te."},
+            {ELIA, "E cioè?"},
+            {NINA, "Che non mi lasci la mano. Stasera, ai fuochi. Promettilo."},
+        };
+        d.options = {{"«Promesso. Non ti lascio.»", 1, true}, {"«Uffa. Va bene, promesso. Contenta?»", 2, true}};
+        break;
+    case DLG_P_PROMISE_YES:
+        d.lines = {{NINA, "Promesso è promesso. Se no ti cade il naso."}, {ELIA, "Allora mi conviene."}};
+        break;
+    case DLG_P_PROMISE_SULK:
+        d.lines = {{NINA, "Lo dici male ma vale lo stesso."}, {"", "Ti stringe due dita come fossero una maniglia."}};
+        break;
+    case DLG_P_FIREWORKS:
+        d.lines = {
+            {"", "Ore 21:15. Il primo fuoco si apre sopra il Ponte di Mezzo, così grande che la gente fa «ooh» tutta insieme."},
+            {NINA, "Eli, non vedo! Sono tutti alti!"},
+            {ELIA, "Aspetta. Ora ti prendo in spalla."},
+            {NINA, "Dopo. Prima guardiamo quello viola."},
+            {"", "Il cielo diventa bianco. Alzi gli occhi."},
+        };
+        break;
+    case DLG_M_SPIRES:
+        d.lines = {
+            {"", "L'acqua della Lavandaia ti si chiude sopra, e per un momento non è acqua: è un pomeriggio di maggio, davanti alla Spina."},
+            {NINA, "Eli, sai quante punte ha questa chiesa?"},
+            {ELIA, "Si chiamano guglie."},
+            {NINA, "Guglie. Le conto. Tu tieni il conto se mi distraggo. E dammi la mano, che cammino guardando in su."},
+        };
+        break;
+    case DLG_M_SPIRES_NAME:
+        d.lines = {{NINA, "Quella statua lì non ha un nome. Glielo diamo noi?"}};
+        d.options = {{"«Si chiama Ranieri, come il santo.»", 1, true}, {"«Signor Naso. Guarda che naso.»", 2, true}};
+        break;
+    case DLG_M_SPIRES_END:
+        d.lines = {
+            {NINA, "Ventinove. Ventinove e mezza, che quella è rotta."},
+            {ELIA, "E adesso?"},
+            {NINA, "Adesso la chiesa la tieni in tasca tutta intera. Così se un giorno sparisce la rimettiamo."},
+            {"", "Torni nella notte ferma delle 21:17. In mano hai qualcosa di freddo e pesante: il Peso della Promessa."},
+        };
+        break;
+    case DLG_M_MARKET:
+        d.lines = {
+            {"", "Il profumo del pane. Ma non è stanotte: è un sabato mattina, e le Vettovaglie sono piene di voci."},
+            {NINA, "La mamma ha detto di prendere il pane. Ha detto anche: quello normale."},
+            {ELIA, "E tu vuoi quello non normale."},
+            {NINA, "Voglio il pane a forma di Torre."},
+        };
+        break;
+    case DLG_M_MARKET_BREAD:
+        d.lines = {{ADA, "Una torre di pane? Eccola qui. Pende, come quella vera. Due euro, e il resto in abbracci."}};
+        d.options = {{"«Due euro e un abbraccio.»", 1, true}, {"«Nina, ne abbiamo solo uno e mezzo.»", 2, true}};
+        break;
+    case DLG_M_MARKET_END:
+        d.lines = {
+            {NINA, "La mangio un piano per volta. Il primo è tuo."},
+            {ELIA, "Il primo è il più grosso."},
+            {NINA, "Appunto."},
+            {"", "Il pane ha ancora il calore del forno. Nella notte ferma, quel calore non ce l'ha più nessuno."},
+        };
+        break;
+    case DLG_M_FALL:
+        d.lines = {
+            {"", "Ai piedi della Torre il Pendolo ti tira dentro. Stavolta non puoi guardare da un'altra parte."},
+            {NINA, "Eli, tienimi. Sono tutti alti."},
+            {ELIA, "Ti tengo. Stavolta ti tengo."},
+            {"", "Tieni premuto. Non lasciarla."},
+        };
+        break;
+    case DLG_M_FALL_HELD:
+        d.lines = {
+            {"", "Stringevi. Hai stretto con tutta la forza che avevi."},
+            {"", "Poi il cielo si è aperto, tutta la gente ha alzato la testa, e l'hai alzata anche tu. La tua mano era sudata. La sua era piccola."},
+            {ELIA, "Avevo quindici anni."},
+            {ELIA, "Avevo quindici anni, e ho guardato i fuochi."},
+        };
+        break;
+    case DLG_M_FALL_LOOKED:
+        d.lines = {
+            {"", "Hai aperto la mano per indicare il fuoco viola. Era quello che voleva vedere lei."},
+            {ELIA, "L'ho lasciata per farglielo vedere."},
+            {ELIA, "Volevo solo farle vedere il cielo."},
+        };
+        break;
+    // ---------------- Ada e Tommaso
+    case DLG_ADA:
+        d.lines = {
+            {ADA, "Scusi, signore col ferro addosso. Ha visto un bimbo? Dieci anni, maglia verde, le ginocchia sbucciate."},
+            {ADA, "Tommaso. È andato a vedere i fuochi dal Giardino Scotto, là in fondo al Lungarno. «Torno per il pane», ha detto."},
+            {ADA, "Il pane è nel forno da non so quanto. Non cuoce e non brucia. Come se aspettasse anche lui."},
+            {ELIA, "Vado a cercarlo."},
+            {ADA, "Se me lo riporta, il forno è suo. E pure il batacchio della campana del mercato, che tengo sotto il banco."},
+        };
+        break;
+    case DLG_ADA_WAIT:
+        d.lines = {{ADA, "Al Giardino Scotto, di là dall'Arno, verso levante. Maglia verde. La prego."}};
+        break;
+    case DLG_TOMMASO:
+        d.lines = {
+            {TOM, "Sto aspettando i fuochi. Sono fermi. Sono fermi da un sacco."},
+            {ELIA, "La tua mamma ti cerca. Ada, il forno alle Vettovaglie."},
+            {TOM, "Ada. È un bel nome. È di qualcuno che conosco?"},
+            {"", "Negli occhi ha già il grigio degli Scordati."},
+            {TOM, "Se la vede, le dia questa. Non so perché. Mi sa che è sua."},
+            {"", "Ti mette in mano una barchetta di carta. Sopra, in stampatello: MAMMA."},
+        };
+        break;
+    case DLG_ADA_CHOICE:
+        d.lines = {{ADA, "È tornato da solo? Dov'è Tommaso? Perché ha quella faccia?"}};
+        d.options = {{"Dirle la verità: non si ricorda di lei  (+1 fiala)", 1, true}, {"Mentire: guarda i fuochi, torna presto  (+600 echi)", 2, true}};
+        break;
+    case DLG_ADA_TRUTH:
+        d.lines = {
+            {ELIA, "È al Giardino Scotto. Sta bene. Ma non si ricorda di lei. Mi ha dato questa."},
+            {ADA, "La barchetta. La facevamo la domenica."},
+            {ADA, "Allora ci vado io. Se lui non si ricorda, glielo ricordo io. Tutte le volte che serve."},
+            {ADA, "Tenga il batacchio. E questo filone, che per la prima volta stanotte è cotto."},
+            {"", "Ottieni il Peso delle Voci e una fiala in più."},
+        };
+        break;
+    case DLG_ADA_LIE:
+        d.lines = {
+            {ELIA, "Sta guardando i fuochi. Ha detto che torna presto."},
+            {ADA, "Ah. Meno male. Meno male, Signore."},
+            {ADA, "Allora lo aspetto qui e tengo il pane in caldo. Prenda pure il batacchio: a me adesso non serve."},
+            {"", "Ottieni il Peso delle Voci e 600 echi. Dietro di te, Ada si siede accanto al forno freddo."},
+        };
+        break;
+    case DLG_ADA_AFTER:
+        if (s.ada == AD_TRUTH)
+            d.lines = {{ADA, "Ha detto «mamma» una volta. Una sola. Mi basta per tutta la notte."}};
+        else
+            d.lines = {{ADA, "Torna presto, vero? L'ha detto lui."}};
+        break;
+    // ---------------- Bruno e i lumini di Rosa
+    case DLG_BRUNO:
+        d.lines = {
+            {BRUNO, "Dé, bimbo, quell'armatura pesa più di te. Hai mica un cerino?"},
+            {BRUNO, "Ogni San Ranieri accendo i lumini per la mi' moglie, Rosa. Stasera li ho accesi tutti e si sono spenti tutti."},
+            {BRUNO, "Quattro erano, in giro per la città. Se non si riaccendono, lei mi va via. Già non mi ricordo di che colore aveva gli occhi."},
+            {"", "Rosa. La donna del banco, nel 2019. Quella che ti mise in mano il secondo lumino."},
+            {ELIA, "Li riaccendo io."},
+        };
+        break;
+    case DLG_BRUNO_WAIT:
+        d.lines = {{BRUNO, "Ne mancano ancora. Piglia fiato, ma non troppo: io di tempo ne ho quanto ne vuoi, è la memoria che corre."}};
+        break;
+    case DLG_BRUNO_DONE:
+        d.lines = {
+            {BRUNO, "Verdi. Aveva gli occhi verdi."},
+            {BRUNO, "Grazie, bimbo. E se quella bimba la ritrovi, tienila stretta."},
+            {"", "Il vecchio ti stringe la mano a lungo. La stanchezza ti scivola via (resistenza +2)."},
+        };
+        break;
+    case DLG_BRUNO_AFTER:
+        d.lines = {{BRUNO, "Guarda quanti lumini, sull'Arno. Il suo è quello storto."}};
+        break;
+    // ---------------- Marta
+    case DLG_MARTA:
+        d.lines = {
+            {MARTA, "«Elia? Elia, mi senti? Scusa... stavo per dirti una cosa.»"},
+            {MARTA, "«Ho perso il filo. Ho perso il nome. Il mio. Buffo, no? Una vita a firmare verbali.»"},
+            {MARTA, "«Chi sono io, Elia? Se te lo ricordi ancora.»"},
+        };
+        d.options = {{"«Sei Marta Ghelardi. Hai inventato il Pendolo. Mi hai preso quando nessuno mi voleva.»", 1, true},
+                     {"«Riposa, Marta. Il resto lo faccio io.»  (+1 Vigore)", 2, true}};
+        break;
+    case DLG_MARTA_KEEP:
+        d.lines = {
+            {MARTA, "«Marta. Sì. E tu sei quel tecnico impossibile che non compila mai il registro.»"},
+            {MARTA, "«Allora resto. Parlami quando vuoi, anche se ti rispondo con la parola sbagliata.»"},
+        };
+        break;
+    case DLG_MARTA_GO:
+        d.lines = {
+            {MARTA, "«Sì. Forse è meglio. Sono così stanca.»"},
+            {MARTA, "«Bandini... no: Elia. Non è stata colpa tua. Questo me lo ricordo.»"},
+            {"", "La radio fruscia, poi tace."},
+        };
+        break;
+    case DLG_WEIGHTS:
+        d.lines = {
+            {"", "I tre pesi battono insieme, come un orologio che riparte."},
+            {MARTA, "«Li hai tutti e tre? Promessa, ferro, voci. Adesso il Pendolo si può fermare abbastanza a lungo da parlargli.»"},
+            {MARTA, "«Un problema solo: la via dei Miracoli passa dalla Torre della Muda, in Piazza dei Cavalieri. E lì c'è un guardiano molto affamato.»"},
+            {ELIA, "Il conte Ugolino."},
+            {MARTA, "«Lo conosci? Io l'ho dovuto cercare su un libro. Due volte.»"},
+        };
+        break;
     default:
         break;
     }
@@ -241,6 +501,13 @@ std::vector<std::string> endingLines(Ending e, const StoryState& s) {
         break;
     default:
         break;
+    }
+    if (e != END_CYCLE && e != END_NONE) {
+        if (s.ada == AD_TRUTH) v.push_back("Alle Vettovaglie una fornaia e suo figlio impastano insieme. Lui la chiama per nome. Ogni tanto, «mamma».");
+        else if (s.ada == AD_LIE) v.push_back("Alle Vettovaglie c'è un forno acceso e una sedia. Ada aspetta ancora.");
+        if (s.bruno == BR_DONE) v.push_back("Bruno accende due lumini: uno per Rosa, uno per chi l'ha aiutato a ricordarla.");
+        if (s.marta == MA_KEPT) v.push_back("Marta Ghelardi scrive tutto su un quaderno. Nella prima pagina c'è il tuo nome.");
+        else if (s.marta == MA_LET_GO) v.push_back("La professoressa Ghelardi non ricorda quella notte. Tiene però una radio spenta sulla scrivania.");
     }
     return v;
 }

@@ -2321,6 +2321,44 @@ int runCity(const std::wstring& dir, float every) {
             r.screenshot(dir + L"\\" + shotName + L".png");
             r.present(false);
         }
+        // Una folla davanti alla camera: il costo dei personaggi quando sono tanti.
+        {
+            const Vec3 at = g.world.openSpot({-96, 350}, 0.5f, 20.0f);
+            Actor& p = g.player();
+            p.pos = p.prevPos = at;
+            p.yaw = p.prevYaw = g.camYaw = -0.7f;
+            g.camPitch = 0.14f;
+            g.camPivot = at + Vec3(0, 1.6f, 0);
+            const Vec3 ahead = yawDir(-0.7f), side = yawRight(-0.7f);
+            int placed = 0;
+            for (size_t i = 1; i < g.actors.size() && placed < 30; i++, placed++) {
+                Actor& a = g.actors[i];
+                a = makeActor((Kind)(1 + placed % (K_COUNT - 1)), {}, -0.7f + PI);
+                a.pos = a.prevPos = at + ahead * (3.0f + (placed / 6) * 1.8f) + side * ((placed % 6 - 2.5f) * 1.5f);
+                a.active = true;
+            }
+            r.resetHistory();
+            for (int i = 0; i < 90; i++) {
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+            }
+            r.finish();
+            LARGE_INTEGER t0, t1;
+            QueryPerformanceCounter(&t0);
+            for (int i = 0; i < 240; i++) {
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+            }
+            r.finish();
+            QueryPerformanceCounter(&t1);
+            logf("Folla di %d personaggi (%dx%d): %.2f ms per fotogramma", placed, r.width(), r.height(), 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 240.0);
+            for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+            drawFrame(g, r, 1.0f, kStep);
+            r.screenshot(dir + L"\\tempi_folla.png");
+            r.present(false);
+            for (Actor& actor : g.actors) actor.active = false;
+            p.active = true;
+        }
         // La sera dei fuochi, il ricordo piu carico (particelle, lampi, acqua): qui si simula oltre a disegnare.
         g.spawnActors();
         g.mode = M_PLAY;
@@ -2514,6 +2552,178 @@ int runMotion(const std::wstring& dir) {
     grab(L"o_caduta_3");
     play(1.0f);
     grab(L"p_caduta_4");
+    r.shutdown();
+    window.destroy();
+    return 0;
+}
+
+// Galleria dei personaggi: stesse inquadrature e stesse pose a ogni versione, nei due stili, per il confronto
+// prima/dopo. Le pose si impostano direttamente sullo stato del personaggio: la simulazione resta ferma.
+int runGallery(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\galleria.log");
+    Window window;
+    if (!window.create(L"Vespro galleria", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    uploadWorld(r, g.world);
+    g.world.releaseGeometry();
+    g.screenW = 1280;
+    g.screenH = 720;
+    Bot bot{g, {}};
+    bot.newGame();
+    g.photoCam = true;
+
+    auto frame = [&](float dt) {
+        window.pump();
+        drawFrame(g, r, 1.0f, dt);
+    };
+    auto shot = [&](const std::wstring& name) {
+        for (int style = 0; style < 2; style++) {
+            g.settings.gfx.cartoon = style == 0;
+            r.applySettings(g.settings.gfx);
+            r.resetHistory();
+            g.fade = g.barkTime = g.bannerTime = g.toastTime = 0;
+            for (int i = 0; i < 8; i++) {
+                frame(0);
+                r.present(false);
+            }
+            frame(0);
+            r.screenshot(dir + L"\\" + name + (style ? L"_r" : L"_c") + L".png");
+            r.present(false);
+        }
+    };
+    const Vec3 open_ = g.world.openSpot({-96.0f, 350.0f}, 7.0f, 40.0f);
+    const P2 spot(open_.x, open_.z);
+    logf("Galleria in %.1f %.1f", spot.x, spot.z);
+    // Il soggetto: Elia e l'attore 0, gli altri prendono il posto del primo nemico.
+    auto subject = [&](Kind kind) -> Actor& {
+        g.spawnActors();
+        g.mode = M_PLAY;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        Actor& p = g.player();
+        p.pos = p.prevPos = {spot.x, g.world.ground(spot.x, spot.z + 12), spot.z + 12};
+        p.active = kind == K_PLAYER;
+        Actor& a = kind == K_PLAYER ? p : g.actors[1];
+        if (kind != K_PLAYER) a = makeActor(kind, {}, 0);
+        a.active = true;
+        a.home = Vec3();
+        a.pos = a.prevPos = {spot.x, g.world.ground(spot.x, spot.z), spot.z};
+        a.yaw = a.prevYaw = 0;
+        return a;
+    };
+    auto aim = [&](const Actor& a, float angle, float dist, float height, float look) {
+        const float s = kindDef(a.kind).scale;
+        g.photoEye = a.pos + yawDir(a.yaw + angle) * (dist * s) + Vec3(0, height * s, 0);
+        g.photoTarget = a.pos + Vec3(0, look * s, 0);
+    };
+    auto settle = [&](int frames) {
+        for (int i = 0; i < frames; i++) {
+            frame(kStep);
+            r.present(false);
+        }
+    };
+
+    static const char* kindNames[K_COUNT] = {"elia_armato", "scordato", "campanaro", "colosso", "cavaliere", "campione", "conte",
+                                             "pendente", "lavandaia", "capitano", "kinzica_perduta", "galileo", "kinzica",
+                                             "ugolino", "elia", "ghelardi", "nina", "elia_ragazzo", "bruno", "ada", "tommaso",
+                                             "rosa", "passante"};
+    auto wide = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };
+    // Tutti: figura intera e volto.
+    for (int k = 0; k < K_COUNT; k++) {
+        Actor& a = subject((Kind)k);
+        const float lift = k == K_CONTE ? 0.28f : 0.0f;
+        aim(a, 0.55f, 3.1f, 1.35f + lift, 0.95f + lift);
+        settle(40);
+        shot(L"p_" + wide(kindNames[k]));
+        aim(a, 0.30f, 0.80f, 1.70f + lift, 1.66f + lift);
+        settle(4);
+        shot(L"v_" + wide(kindNames[k]));
+    }
+    // Le pose in azione.
+    struct Act {
+        const char* name;
+        Kind kind;
+        State state;
+        int attack;
+        float windup, active;   // frazioni del caricamento e del colpo (attacchi); altrimenti secondi e durata
+        float speed;
+        bool blocking;
+    };
+    const Act acts[] = {
+        {"01_fermo", K_PLAYER, ST_IDLE, -1, 0, 0, 0, false},
+        {"02_passo", K_PLAYER, ST_IDLE, -1, 0, 0, 2.2f, false},
+        {"03_corsa", K_PLAYER, ST_IDLE, -1, 0, 0, 6.0f, false},
+        {"04_fendente_carica", K_PLAYER, ST_ATTACK, PA_LIGHT1, 0.95f, 0, 0, false},
+        {"05_fendente_colpo", K_PLAYER, ST_ATTACK, PA_LIGHT1, 1.0f, 0.6f, 0, false},
+        {"06_rovescio_colpo", K_PLAYER, ST_ATTACK, PA_LIGHT2, 1.0f, 0.6f, 0, false},
+        {"07_pesante_carica", K_PLAYER, ST_ATTACK, PA_HEAVY, 0.95f, 0, 0, false},
+        {"08_pesante_colpo", K_PLAYER, ST_ATTACK, PA_HEAVY, 1.0f, 0.7f, 0, false},
+        {"09_parata", K_PLAYER, ST_IDLE, -1, 0, 0, 0, true},
+        {"10_schivata", K_PLAYER, ST_ROLL, -1, 0.30f, 0.65f, 0, false},
+        {"11_passo_indietro", K_PLAYER, ST_BACKSTEP, -1, 0.20f, 0.45f, 0, false},
+        {"12_cura", K_PLAYER, ST_HEAL, -1, 0.60f, 1.30f, 0, false},
+        {"13_colpito", K_PLAYER, ST_HURT, -1, 0.18f, 0.40f, 0, false},
+        {"14_barcolla", K_PLAYER, ST_STAGGER, -1, 0.60f, 1.60f, 0, false},
+        {"15_seduto", K_PLAYER, ST_REST, -1, 2.0f, 0, 0, false},
+        {"16_caduta_a", K_PLAYER, ST_DEAD, -1, 0.45f, 0, 0, false},
+        {"17_caduta_b", K_PLAYER, ST_DEAD, -1, 2.2f, 0, 0, false},
+        {"20_cavaliere_carica", K_KNIGHT, ST_ATTACK, 0, 0.95f, 0, 0, false},
+        {"21_cavaliere_colpo", K_KNIGHT, ST_ATTACK, 0, 1.0f, 0.6f, 0, false},
+        {"22_scordato_passo", K_HOLLOW, ST_IDLE, -1, 0, 0, 1.6f, false},
+        {"23_scordato_colpo", K_HOLLOW, ST_ATTACK, 0, 1.0f, 0.5f, 0, false},
+        {"24_conte_magia", K_CONTE, ST_ATTACK, 0, 0.95f, 0, 0, false},
+        {"25_colosso_carica", K_BRUTE, ST_ATTACK, 0, 0.95f, 0, 0, false},
+        {"26_capitano_colpo", K_CAPITANO, ST_ATTACK, 0, 1.0f, 0.6f, 0, false},
+        {"27_campanaro_carica", K_MONK, ST_ATTACK, 0, 0.95f, 0, 0, false},
+        {"28_lavandaia_passo", K_LAVANDAIA, ST_IDLE, -1, 0, 0, 2.0f, false},
+        {"29_passante_passo", K_CITIZEN, ST_IDLE, -1, 0, 0, 1.3f, false},
+        {"30_kinzica_corsa", K_KINZICA, ST_IDLE, -1, 0, 0, 4.5f, false},
+    };
+    for (const Act& act : acts) {
+        Actor& a = subject(act.kind);
+        const float lift = act.kind == K_CONTE ? 0.28f : 0.0f;
+        aim(a, 0.85f, 2.75f, 1.35f + lift, 0.92f + lift);
+        settle(30);
+        a.state = act.state;
+        a.attack = act.attack;
+        a.blocking = act.blocking;
+        a.speed = act.speed;
+        a.walkPhase = 1.1f;
+        if (act.state == ST_ATTACK) {
+            const Attack& k = kindDef(act.kind).attacks[act.attack];
+            a.t = k.windup * act.windup + k.active * act.active;
+            a.dur = k.windup + k.active + k.recover;
+        } else {
+            a.t = act.windup;
+            a.dur = act.active;
+        }
+        // Qualche fotogramma perche mantelli, sciarpe e cadute si assestino.
+        const float until = a.t;
+        if (act.state == ST_DEAD) {
+            for (a.t = 0; a.t < until;) {
+                settle(1);
+                a.t += kStep;
+            }
+        } else {
+            a.t = 0;
+            for (int i = 0; i < 24; i++) {
+                a.t = until * (i + 1) / 24.0f;
+                settle(1);
+            }
+            a.t = until;
+        }
+        shot(L"a_" + wide(act.name));
+    }
     r.shutdown();
     window.destroy();
     return 0;

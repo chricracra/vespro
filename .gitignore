@@ -12,3 +12,6 @@
 
 # Impostazioni personali dell'editor
 /.claude/settings.local.json
+
+# Foto di confronto prima/dopo (si rigenerano con --galleria)
+/foto/

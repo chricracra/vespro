@@ -629,27 +629,34 @@ void mask(SkinnedMesh& out, const Measures& m, const Vec3& porcelain) {
     emit(out, tube(crack, taper(crack.size(), 0.0016f, 0.0030f, 0.0008f), 5, head), MAT_PLAIN, {0.04f, 0.03f, 0.025f});
 }
 
-// La coppola.
+float headRadius(const Measures& m, float angle, float y);
+
+// La coppola: il bordo segue il cranio, la calotta e' schiacciata in avanti sulla visiera.
 void flatCap(SkinnedMesh& out, const Measures& m, const Vec3& colour) {
     const Weights head = only(B_HEAD);
-    const float rx = m.hh.x + 0.024f, rz = m.hh.z + 0.034f, base = m.eye + 0.074f, height = m.hc.y + m.hh.y + 0.036f - base;
-    Surf s = lathe({0, 0, m.hc.z}, {{1.0f, 0.0f}, {1.07f, 0.30f}, {0.96f, 0.68f}, {0.62f, 0.93f}, {0.001f, 1.0f}}, 36, head,
+    const float base = m.eye + 0.058f, height = m.hc.y + m.hh.y + 0.022f - base;
+    auto fit = [&](float a) { return headRadius(m, a, base + 0.008f) + 0.011f; };
+    Surf s = lathe({0, 0, m.hc.z}, {{1.0f, 0.0f}, {1.09f, 0.32f}, {1.04f, 0.66f}, {0.72f, 0.93f}, {0.001f, 1.0f}}, 36, head,
                    [&](const Vec3& p, float a, int i) {
-                       const float h = p.y, front = maxf(0.0f, std::cos(a)) * 0.020f * (i < 4 ? 1.0f : 0.0f);
-                       return Vec3(p.x * rx, base + h * height - 0.020f * std::cos(a) * h, m.hc.z + (p.z - m.hc.z) * rz + front);
+                       const float h = p.y, front = maxf(0.0f, std::cos(a)) * (i >= 1 && i < 4 ? 0.022f : 0.0f);
+                       const float r = fit(a) * length(Vec3(p.x, 0, p.z - m.hc.z));
+                       return Vec3(std::sin(a) * r, base + h * height - 0.024f * std::cos(a) * h, m.hc.z + std::cos(a) * r + front);
                    });
     emit(out, s, MAT_WOOL, colour);
-    std::vector<Vec3> in, edge;
+    std::vector<Vec3> in, edge, band;
     for (int i = 0; i <= 10; i++) {
-        const float a = lerpf(-0.95f, 0.95f, i / 10.0f);
-        const Vec3 p(std::sin(a) * rx, base + 0.008f, m.hc.z + std::cos(a) * rz);
+        const float a = lerpf(-0.90f, 0.90f, i / 10.0f), r = fit(a);
+        const Vec3 p(std::sin(a) * r, base + 0.006f, m.hc.z + std::cos(a) * r);
         in.push_back(p);
-        edge.push_back(p + Vec3(0, -0.012f, 0.062f * std::cos(a * 1.3f)));
+        edge.push_back(p + Vec3(0, -0.010f, 0.050f * std::cos(a * 1.3f)));
     }
-    emit(out, blade(in, edge, {0, 1, 0}, 0.011f, head), MAT_WOOL, colour * 0.85f);
-    emit(out, torus({0, base + 0.012f, m.hc.z}, {1, 0, 0}, {0, 0, 1}, rx * 1.015f, rz * 1.015f, 0.009f, head), MAT_LEATHER, colour * 0.7f);
+    emit(out, blade(in, edge, {0, 1, 0}, 0.010f, head), MAT_WOOL, colour * 0.85f);
+    for (int i = 0; i <= 36; i++) {
+        const float a = TAU * i / 36, r = fit(a) + 0.002f;
+        band.push_back({std::sin(a) * r, base + 0.008f, m.hc.z + std::cos(a) * r});
+    }
+    emit(out, tube(band, std::vector<float>(band.size(), 0.0070f), 6, head), MAT_LEATHER, colour * 0.7f);
 }
-
 // Un piccolo pennacchio sopra la cresta dell'elmo di Elia.
 void plume(SkinnedMesh& out, const Measures& m, const Vec3& colour, const Vec3& accent) {
     const Weights head = only(B_HEAD);
@@ -729,18 +736,31 @@ void braid(SkinnedMesh& out, const Measures& m, const Vec3& hair) {
     emit(out, ball(ring[0] + Vec3(0, 0, 0.004f), 0.012f, head), MAT_STEEL, {0.85f, 0.05f, 0.08f});
 }
 
-// Il fazzoletto annodato dietro la nuca.
+// Il fazzoletto annodato dietro la nuca: una tela tesa sulla testa, con l'orlo netto e qualche piega.
 void kerchief(SkinnedMesh& out, const Measures& m, const Vec3& cloth) {
     const Weights head = only(B_HEAD);
-    Surf s = clip(m.skin, [&](const Vec3& p, const Weights& w) {
-        const float low = lerpf(m.eye - 0.055f, m.eye + 0.072f, smooth01((p.z - m.hc.z + 0.020f) / 0.075f));
-        return minf(w[B_HEAD] - 0.45f, p.y - low);
-    });
-    if (s.tri.empty()) return;
-    shell(s, 0.030f, 22);
-    for (Weights& w : s.w) w = head;
+    const float crown = m.hc.y + m.hh.y;
+    // Orlo: alto sulla fronte (si vede l'attaccatura), sopra le orecchie ai lati, giu' fino alla nuca dietro.
+    auto edge = [&](float a) {
+        const float c = std::cos(a);
+        return m.eye + (c > 0 ? lerpf(0.050f, 0.100f, smooth01(c)) : lerpf(0.050f, -0.040f, smooth01(-c)));
+    };
+    // Il punto della tela nella direzione 'a': i primi anelli seguono il cranio, gli ultimi chiudono la calotta.
+    auto drape = [&](float a, int ring, float out) {
+        const float low = edge(a), high = maxf(low + 0.012f, crown - 0.045f);
+        const float y = ring <= 4 ? lerpf(low, high, ring / 4.0f) : ring == 5 ? crown - 0.016f : ring == 6 ? crown + 0.006f : crown + 0.012f;
+        const float wide = headRadius(m, a, ring <= 4 ? y : high) + 0.010f + out;
+        const float r = wide * (ring <= 4 ? 1.0f : ring == 5 ? 0.80f : ring == 6 ? 0.46f : 0.001f);
+        const float back = maxf(0.0f, -std::cos(a));
+        const float fold = 0.0035f * std::sin(a * 9.0f + ring * 1.3f) * back + 0.0016f * std::sin(a * 23.0f);
+        return Vec3(std::sin(a) * (r + (ring < 6 ? fold : 0.0f)), y, m.hc.z + std::cos(a) * (r + (ring < 6 ? fold : 0.0f)));
+    };
+    Surf s = lathe({0, 0, m.hc.z}, {{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}, {1, 6}, {0.001f, 7}}, 48, head,
+                   [&](const Vec3&, float a, int i) { return drape(a, i, 0.0f); });
     emit(out, s, MAT_CLOTH, cloth);
-    rim(out, s, 0.016f, 0.014f, MAT_CLOTH, cloth * 0.82f);
+    std::vector<Vec3> hem;
+    for (int i = 0; i <= 48; i++) hem.push_back(drape(TAU * i / 48, 0, 0.001f));
+    emit(out, tube(hem, std::vector<float>(hem.size(), 0.0055f), 6, head), MAT_CLOTH, cloth * 0.72f);
     const Vec3 knot(0, m.eye - 0.035f, m.hc.z - m.hh.z - 0.040f);
     emit(out, ball(knot, 0.034f, head), MAT_CLOTH, cloth * 0.9f);
     for (float side : {-1.0f, 1.0f}) {

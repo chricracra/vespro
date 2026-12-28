@@ -1627,12 +1627,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
         ada.hair = L"ponytail01";
         ada.hairTint = {0.70f, 0.48f, 0.34f};
-        ada.brows = L"eyebrow001";
+        ada.brows = L"eyebrow006";
         ada.eyes = L"brown_eye";
         ada.lashes = L"eyelashes01";
         SkinnedMesh am = lib.person(ada);
         CharacterLib::append(am, lib.apron(buildOf(K_ADA), {0.82f, 0.80f, 0.74f}));
-        prop(am, K_ADA, PROP_KERCHIEF, {0.93f, 0.90f, 0.82f});
+        prop(am, K_ADA, PROP_KERCHIEF, {0.14f, 0.24f, 0.40f});
         gSculpted.add(K_ADA, upload(am));
         eyes(K_ADA);
 

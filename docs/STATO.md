@@ -1,23 +1,34 @@
 # Stato del lavoro — punto di ripresa (28 dicembre 2026)
 
-Fase C (storia di circa 40 minuti, città continua ed esplorabile, grafica più ruvida e meno
-poligonale): **tappe di `PIANO.md` completate**. Trama in `STORIA.md` (spoiler).
+Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalati. Trama in
+`STORIA.md` (spoiler). Commit solo locali: **pubblicare su GitHub solo quando viene chiesto**.
 
-Commit solo locali: **pubblicare su GitHub solo quando viene chiesto**.
+## Fatto in questa tornata
+
+1. **Vie chiuse**: muri di chiusura fra le case, attaccati a entrambi i capi; mura cittadine chiuse
+   alle testate. `--chiusura` misura quanto resta: Arno 0 m², luoghi irraggiungibili 0.
+2. **Ponti**: parapetti continui, niente salto nel fiume; chi vi si ritrovasse torna a riva.
+3. **Difficoltà**: Facile, Normale, Difficile, Incubo.
+4. **Grafica**: stile a cartone (predefinito, si può tornare al realistico), vita di strada
+   (`src/game/props.cpp`), illustrazioni facoltative in `assets\arte\` (`PROMPT_IMMAGINI.md`).
+5. **Inquadrature**: dialoghi, titolo, introduzione e finali ricomposti; `--scene` le fotografa.
 
 ## Cosa resta
 
-- Prova a mano da parte di una persona: sensazione del combattimento, audio a orecchio, controller,
-  camera col mouse, ritmo del prologo, ricordi e dialoghi. La durata (40–60 minuti) è una stima.
-- Possibili migliorie, se richieste: animazioni registrate per attacchi e schivate, espressioni dei
-  volti, più foto di controllo nelle vie secondarie (finora una ogni 45 m).
-- La geometria della città occupa circa 1 GB di memoria video.
-- `--shots`: le inquadrature dei luoghi e dei boss sono ancora quelle del percorso a corridoio.
-- Tempi: `--tempi` ripetuto dopo le ultime modifiche ai portici e alle ombre è valido ovunque tranne
-  Piazza dei Miracoli (misura sporcata da un altro gioco avviato nel frattempo): da rifare.
+- Prova a mano: difficoltà diverse da Normale, stile a cartone in movimento, passaggi accanto agli
+  oggetti, audio, controller, ritmo della storia.
+- Le immagini di Gemini non ci sono ancora: il gioco funziona anche senza.
+- Possibili migliorie: animazioni registrate per attacchi e schivate, espressioni dei volti.
+- La geometria della città occupa circa 1,6 GB di memoria (vertici e indici).
+- `--shots`: alcune inquadrature dei luoghi sono ancora quelle del percorso a corridoio.
 
-## Da sapere sulla città
+## Da sapere
 
+- Gli oggetti di strada: o stanno sopra i 2,2 m, o sono piatti sul muro, o hanno la loro collisione e
+  stanno appoggiati alla parete. Si piazzano per ultimi, lontano da lumini, persone, arene e ricordi.
+- I test costruiscono molte città: liberare la geometria dopo il caricamento
+  (`World::releaseGeometry`), altrimenti la memoria finisce.
+- Per le cose piccole e ripetute usare `Shape::ball` (70 triangoli), non `MESH_SPHERE` (768).
 - I portici di Borgo Stretto si decidono guardando se la via con quel nome passa davanti al muro,
   non dalla via più vicina: la più vicina è spesso il sentiero senza nome disegnato sotto il portico.
 - Un sentiero che corre sotto un portico non deve generare un voltone (`porticoWalk` in `town.cpp`),
@@ -28,6 +39,8 @@ Commit solo locali: **pubblicare su GitHub solo quando viene chiesto**.
 ```
 cmd /c "D:\Soulslike\build.bat nopause"
 build\Vespro.exe --test <cartella>        (report: test_report.txt, uscita 0 = tutto superato)
+build\Vespro.exe --chiusura <cartella>    (dove si arriva a piedi)
+build\Vespro.exe --scene <cartella>       (titolo, introduzione, dialoghi, finali)
 build\Vespro.exe --ricordi <cartella>     (i quattro ricordi giocati e fotografati)
 build\Vespro.exe --citta <cartella> 45    (le posizioni delle foto sono in citta.log)
 build\Vespro.exe --personaggi <cartella>

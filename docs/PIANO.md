@@ -2,6 +2,15 @@
 
 Trama e traccia: `docs/STORIA.md`. Salvataggi: `%LOCALAPPDATA%\Vespro\`.
 
+## Fase D — difetti dalla prova a mano (richiesta del 28/12/2026)
+
+- [x] 1. Vie chiuse, muri attaccati da entrambi i capi
+- [x] 2. Parapetti dei ponti continui, niente Arno a piedi
+- [x] 3. Quattro livelli di difficoltà
+- [x] 4. Grafica più marcata: stile a cartone, vita di strada, illustrazioni facoltative (le immagini
+      sono da generare: `PROMPT_IMMAGINI.md`)
+- [x] 5. Inquadrature delle scene
+
 ## Fase C — Pisa vera, storia lunga, grafica più ruvida (richiesta del 28/12/2026)
 
 Richiesta: storia più lunga (circa 40 minuti, ora sono 13 secondo `time=773` del salvataggio) e

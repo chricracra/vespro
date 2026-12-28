@@ -80,6 +80,10 @@ occasione di recuperarli.
 **Durata:** indicativamente dai 40 minuti a un'ora. È una stima (cammino e dialoghi contati dal bot,
 combattimenti ipotizzati): non è ancora stata cronometrata da una persona.
 
+**Difficoltà:** dal menu iniziale o da **Opzioni**, anche a partita in corso: Facile, **Normale**,
+Difficile, Incubo. Cambiano quanto fanno male i nemici, quanto ne fai tu e quanto aspettano fra un
+attacco e l'altro.
+
 **Scelte:** durante la partita alcune persone chiedono qualcosa. Le risposte cambiano cosa si
 ottiene, chi si incontra dopo, l'aiuto ricevuto nei combattimenti, il cielo e il finale (quattro in
 tutto). Esc non sceglie mai al posto tuo.
@@ -91,6 +95,9 @@ Salvataggi, opzioni e log: `%LOCALAPPDATA%\Vespro\` (la città salva in `save_ci
 
 ## Grafica
 
+Lo stile predefinito è **a cartone**: colori pieni, luce a fasce, contorni a inchiostro e cielo
+disegnato. In **Opzioni → Stile grafico** si torna a **Realistico**.
+
 In **Opzioni** si sceglie la qualità (Bassa / Media / Alta / Ultra), la risoluzione 3D (50–150 %),
 V-Sync e schermo intero. In **Opzioni → Effetti grafici** ogni effetto si accende e spegne da solo:
 ombre (tre cascate), texture fotografiche, rilievo dei pavimenti, occlusione ambientale, riflessi,
@@ -98,7 +105,7 @@ luce volumetrica, nebbia, erba, anti-aliasing (temporale / FXAA / no), bloom, vi
 dinamiche, **Personaggi** (Scolpiti / Classici), usura delle superfici, interni dietro le finestre e
 foglie degli alberi (Ritagliate / Semplici).
 
-Il motore usa illuminazione PBR con luce ambientale ricavata dai cieli HDR, ombre con penombra che si
+In stile realistico il motore usa illuminazione PBR con luce ambientale ricavata dai cieli HDR, ombre con penombra che si
 allarga allontanandosi da chi le fa, e riflessi in spazio schermo (riflettono solo ciò che è visibile
 nell'inquadratura).
 
@@ -108,10 +115,15 @@ registrati da persone vere. Il movimento registrato riguarda solo il disegno: co
 identici con i personaggi classici.
 
 **Città:** facciate con cornici, persiane, balconi, botteghe, finestre con la stanza dietro e tetti a
-coppi; Duomo, Battistero, Camposanto, Torre, Spina e le altre chiese. I dettagli minuti si disegnano
-entro circa 85 m.
+coppi; Duomo, Battistero, Camposanto, Torre, Spina e le altre chiese. Nelle strade ci sono fioriere,
+edera, manifesti, insegne, panni stesi, festoni, lumini appesi, biciclette, panchine e tavolini. I
+dettagli minuti si disegnano entro circa 85 m.
 
-**Prestazioni:** su una RTX 3070 a 2560×1440, con tutto acceso, un fotogramma richiede circa 6–7 ms
+**Illustrazioni (facoltative):** se in `assets\arte\` ci sono ritratti e tavole, il gioco li usa nei
+dialoghi e nelle scene iniziali. I testi per generarli sono in
+[`docs\PROMPT_IMMAGINI.md`](docs/PROMPT_IMMAGINI.md).
+
+**Prestazioni:** su una RTX 3070 a 2560×1440, in stile cartone, un fotogramma richiede circa 6,3–6,5 ms
 (misurato con `--tempi`, con il V-Sync a 160 Hz). La geometria della città occupa circa 1 GB di memoria
 video.
 
@@ -141,6 +153,8 @@ Con `-SoloPersonaggi` scarica solo corpi e movimenti.
 ```powershell
 .\build\Vespro.exe --test     C:\percorso\cartella   # un bot gioca la partita; scrive test_report.txt
 .\build\Vespro.exe --shots    C:\percorso\cartella   # schermate di menu e interfaccia (vedi Limiti noti)
+.\build\Vespro.exe --scene    C:\percorso\cartella   # le inquadrature di titolo, introduzione, dialoghi e finali (spoiler)
+.\build\Vespro.exe --chiusura C:\percorso\cartella   # dove si può arrivare a piedi: fiume, case, fessure
 .\build\Vespro.exe --tecniche C:\percorso\cartella   # solo le schermate delle tecniche (più leggero)
 .\build\Vespro.exe --motion   C:\percorso\cartella   # fotogrammi presi durante il movimento
 .\build\Vespro.exe --personaggi C:\percorso\cartella # personaggi, passi, monumenti (classico e scolpito)
@@ -180,9 +194,10 @@ Per ritoccare la difficoltà basta modificare `src/game/data.cpp` (salute, danni
   muri ciechi.
 - Il combattimento, l'audio, il controller e il ritmo della storia non sono ancora stati provati a
   lungo da una persona.
-- In `--shots` le inquadrature dei luoghi e dei boss usano ancora le coordinate del vecchio percorso
-  a corridoio e non mostrano più quello che dicono: per la città usare `--citta`, `--monumenti` e
+- In `--shots` alcune inquadrature dei luoghi usano ancora le coordinate del vecchio percorso a
+  corridoio e non mostrano più quello che dicono: per la città usare `--citta`, `--monumenti` e
   `--ricordi`.
+- Le difficoltà diverse da Normale sono verificate nei numeri dal test, ma non ancora provate giocando.
 
 ## Contribuire
 

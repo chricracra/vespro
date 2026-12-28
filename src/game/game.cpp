@@ -870,6 +870,16 @@ Camera Game::makeCamera(float alpha, float dt) {
         }
         return c;
     }
+    if (memory == MEM_FALL && fallTime >= kFallCut) {   // dal fiume: lei sul bordo, lui con il naso in aria
+        const Vec3 side = yawRight(yawOf(memoryRiver)) * fallSide;
+        c.eye = fallLedge + memoryRiver * 3.4f + side * 2.3f;
+        c.eye.y = fallLedge.y + 0.9f;
+        const float u = smooth01((fallTime - kFallSlip - 0.15f) / 0.9f);
+        Vec3 low = fallLedge + memoryRiver * 1.5f;
+        low.y = -2.7f;
+        c.target = lerp3(fallLedge + Vec3(0, 0.45f, 0) - memoryRiver * 0.3f, low, u);
+        return c;
+    }
     if ((mode == M_DIALOG || (mode == M_NOTE && noteReturn == M_PLAY)) && dialogCam && mode == M_DIALOG) {
         c.eye = dialogEye;
         c.eye.y = maxf(c.eye.y, world.ground(c.eye.x, c.eye.z) + 0.4f);

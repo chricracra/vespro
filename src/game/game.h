@@ -75,6 +75,15 @@ public:
     float memoryTime = 0, fallTime = -1;
     bool holding = false, heldAtFall = false, memoryBarked = false;
     Vec3 memoryRiver = Vec3(0, 0, 1);   // da che parte sta l'Arno
+    float memoryEvening = 0;            // 0 tramonto, 1 sera fatta: per i fuochi
+    float flashTime = 0;                // il bagliore dell'ultimo fuoco
+    float splashTime = 0;               // quando e dove l'acqua si e chiusa
+    Vec3 splashAt;
+    Vec3 flashColour, memoryLumini = Vec3(0, -100, 0);
+    Vec3 fallFrom, fallLedge;           // la caduta: da dove sale, dove arriva
+    float fallSide = 1;
+    static constexpr float kFallCut = 2.4f, kFallSlip = 4.2f;
+    Vec3 ledgeToward(const Vec3& from) const;
     float fireworkTimer = 0;
     Actor nina;                         // non sta fra gli attori: nessuno puo toccarla
     std::vector<Actor> memoryFolk;

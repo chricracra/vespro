@@ -172,7 +172,7 @@ public:
     void dynamicMesh(const MeshData& mesh);            // geometria ricostruita ogni fotogramma (mantelli)
     int addSkinned(const SkinnedMesh& mesh);           // -1 se non si puo caricare
     // bones: kBones matrici dalla posa di riposo al mondo; tints: TINT_COUNT moltiplicatori, o nullo.
-    void skinned(int id, const Mat4* bones, const Vec3* tints, float emissive);
+    void skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost = 0.0f);
     void glow(MeshId id, const Mat4& world, const Vec3& color, float intensity);
     void veil(const Mat4& world, const Vec3& color, float alpha);
     void light(const Vec3& pos, const Vec3& color, float radius);

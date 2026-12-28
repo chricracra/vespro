@@ -46,7 +46,7 @@ static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
 }
 
 // La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
-static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky, bool memory) {
+static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky, bool memory, float evening) {
     // Un solo tramonto per tutta la citta (le ombre non devono girare camminando): cambiano tinta e foschia.
     const Vec3 sun(-0.55f, 0.40f, 0.50f);
     const EnvKey lungarni{sun, {2.0f, 1.55f, 1.90f}, {0.058f, 0.055f, 0.092f}, 0.0022f, SKY_ABBEY,
@@ -74,9 +74,16 @@ static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bo
     if (memory) {   // le sere del 2019: calde, limpide, vive
         const EnvKey warm{{-0.80f, 0.34f, 0.30f}, {4.4f, 2.7f, 1.55f}, {0.16f, 0.12f, 0.12f}, 0.0012f, SKY_DAWN,
                           {0.85f, 0.88f, 1.05f}, 1.45f, 0.05f, 0.55f, {1.05f, 1.0f, 0.95f}, 1.14f, 1.12f};
-        k = warm;
-        a = b = &warm;
-        t = 0;
+        // Le 21:15: il sole e appena sceso, e i fuochi hanno il cielo che gli serve.
+        const EnvKey dusk{{-0.80f, 0.20f, 0.30f}, {1.35f, 0.90f, 1.05f}, {0.050f, 0.042f, 0.085f}, 0.0015f, SKY_ABBEY,
+                          {0.62f, 0.60f, 0.92f}, 1.30f, 0.18f, 0.20f, {1.03f, 0.98f, 1.03f}, 1.14f, 1.14f};
+        k = mixKeys(warm, dusk, evening);
+        static EnvKey from, to;
+        from = warm;
+        to = dusk;
+        a = &from;
+        b = &to;
+        t = evening;
     }
     Environment e;
     e.skyA = a->sky;
@@ -106,6 +113,11 @@ static const Vec3 kSteel(0.84f, 0.85f, 0.88f), kWoodTint(0.72f, 0.60f, 0.50f), k
     kSlit(0.03f, 0.03f, 0.03f), kBronze(0.66f, 0.48f, 0.24f), kBlackIron(0.34f, 0.31f, 0.29f);
 // Le mani strette: 1 Elia tende il braccio sinistro in basso, 2 Nina alza il destro.
 static int gHandPose = 0;
+// Ritocchi alla posa per le scene dei ricordi: capo (gradi), braccia (1 in bilico, 2 che cadono), tutto il corpo.
+static float gHeadPitch = 0, gHeadTurn = 0, gTilt = 0;
+static int gArms = 0;
+// Le apparizioni: stesso corpo, ma di luce.
+static float gGhost = 0;
 
 static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cloth, Ragdoll& doll, float alpha, int steps) {
     if (!a.active) return;
@@ -131,6 +143,24 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         pose.a[SRR] = 52;
         pose.a[SRY] = 0;
         pose.a[ELR] = -18;
+    }
+    pose.a[HEADP] += gHeadPitch;
+    pose.a[HEADY] += gHeadTurn;
+    pose.a[ROOTP] += gTilt;
+    if (gArms == 1) {
+        pose.a[SRR] = 40;
+        pose.a[SLR] = -46;
+        pose.a[SRP] = pose.a[SLP] = -12;
+        pose.a[ELR] = pose.a[ELL] = -8;
+    } else if (gArms == 2) {
+        pose.a[SRP] = -140;
+        pose.a[SLP] = -155;
+        pose.a[SRR] = 40;
+        pose.a[SLR] = -34;
+        pose.a[HRP] = -35;
+        pose.a[HLP] = 18;
+        pose.a[KNR] = 45;
+        pose.a[KNL] = 30;
     }
     Skeleton k = buildSkeleton(pos, yaw, d.scale, pose);
     const Look& L = d.look;
@@ -172,7 +202,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         Mat4 bones[kBones];
         skeletonBones(k, bones);
         for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
-        r.skinned(skin, bones, nullptr, flash);
+        r.skinned(skin, bones, nullptr, flash, gGhost);
         if (gSculpted.eyeGlow[a.kind] > 0 && a.alive()) {
             const float glow = gSculpted.eyeGlow[a.kind] * (a.kind == K_CONTE && a.phase ? 1.6f : 1.0f);
             for (const Vec3* eye : {&gSculpted.eyeR[a.kind], &gSculpted.eyeL[a.kind]})
@@ -490,9 +520,9 @@ static float hashF(int n) {
 static void drawMemoryThings(Game& g, Renderer& r, const Camera& cam) {
     const World& w = g.world;
     auto candle = [&](const Vec3& at, bool lit, float halo) {
-        r.draw(MESH_CYL, scaling({0.13f, 0.15f, 0.13f}) * translation(at + Vec3(0, 0.075f, 0)), {0.78f, 0.55f, 0.30f}, Material(MAT_BONE));
+        r.draw(MESH_CYL, scaling({0.095f, 0.11f, 0.095f}) * translation(at + Vec3(0, 0.055f, 0)), {0.78f, 0.55f, 0.30f}, Material(MAT_BONE));
         if (!lit) return;
-        r.glow(MESH_SPHERE, scaling({0.055f, 0.085f, 0.055f}) * translation(at + Vec3(0, 0.19f, 0)), {1.0f, 0.62f, 0.20f}, 6.0f);
+        r.glow(MESH_SPHERE, scaling({0.038f, 0.062f, 0.038f}) * translation(at + Vec3(0, 0.14f, 0)), {1.0f, 0.55f, 0.16f}, 6.0f);
         if (halo > 0) r.particle(at + Vec3(0, 0.2f, 0), halo, {1.0f, 0.65f, 0.25f}, 0.35f, true);
     };
     if (!g.memory) {
@@ -523,6 +553,22 @@ static void drawMemoryThings(Game& g, Renderer& r, const Camera& cam) {
         r.light(at + Vec3(0, 1.7f, 0.3f), {1.9f, 1.25f, 0.6f}, 6.0f);
     }
     if (g.memory != MEM_PROLOGUE && g.memory != MEM_FALL) return;
+    if (g.memoryLumini.y > -10 && ((g.memory == MEM_PROLOGUE && g.memoryBeat >= 3) || g.memory == MEM_FALL)) {
+        const Vec3 side = yawRight(yawOf(g.memoryRiver));
+        for (float s : {0.55f, 0.85f}) candle(g.memoryLumini + side * s + Vec3(0, 0.0f, 0), true, 0.35f);
+        r.light(g.memoryLumini + side * 0.7f + Vec3(0, 0.5f, 0), {1.6f, 0.95f, 0.4f}, 3.5f);
+    }
+    if (g.memory == MEM_FALL && g.splashTime > 0) {   // i cerchi sull'acqua, finche non resta niente
+        const float since = g.time - g.splashTime;
+        for (int k = 0; k < 4 && since < 8.0f; k++) {
+            const float age = std::fmod(since + k * 0.7f, 2.8f);
+            if (since + k * 0.7f < age + 0.01f && since < k * 0.25f) continue;
+            const float dia = 0.5f + age * 1.7f, fade = (1.0f - age / 2.8f) * (1.0f - since / 8.0f);
+            r.glow(MESH_RING, scaling({dia, 1, dia}) * translation(g.splashAt), {0.55f, 0.70f, 1.0f}, 1.6f * fade);
+        }
+    }
+    if (g.flashTime > 0)   // ogni fuoco accende per un attimo le facce
+        r.light(g.player().pos + g.memoryRiver * 5.0f + Vec3(0, 7.0f, 0), g.flashColour * (7.0f * g.flashTime), 26.0f);
     // I lumini sull'Arno, che vanno verso il mare.
     for (int i = 0; i < 700; i++) {   // un tratto fisso di fiume davanti al lungarno
         const float x = -210.0f + std::fmod(hashF(i) * 320.0f + g.time * (0.35f + hashF(i + 3) * 0.3f), 320.0f);
@@ -577,17 +623,30 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
         const float a = g.story.hasSeen(SEEN_GHOST0 + i) ? g.ghostFade[i] / 1.6f : 1.0f;
         const Vec3 p = w.ghostSpots[i];
         if (a <= 0 || g.mode == M_TITLE || g.mode == M_INTRO || length(p - cam.eye) > 55.0f) continue;
-        const Vec3 c = p + Vec3(0, 0.03f * std::sin(g.time * 1.8f), 0);
-        const Vec3 tint(0.75f, 0.85f, 1.0f);
-        r.glow(MESH_CONE, scaling({0.52f, 0.70f, 0.40f}) * translation(c + Vec3(0, 0.55f, 0)), tint, 0.55f * a);
-        r.glow(MESH_CYL, scaling({0.24f, 0.34f, 0.17f}) * translation(c + Vec3(0, 0.87f, 0)), tint, 0.55f * a);
-        r.glow(MESH_SPHERE, scaling({0.25f, 0.27f, 0.25f}) * translation(c + Vec3(0, 1.19f, 0)), tint, 0.75f * a);
-        r.glow(MESH_SPHERE, scaling({0.28f, 0.34f, 0.18f}) * translation(c + Vec3(0, 1.20f, 0.07f)), tint, 0.25f * a);
-        for (float s : {-0.09f, 0.09f}) r.glow(MESH_CYL, scaling({0.09f, 0.42f, 0.09f}) * translation(c + Vec3(s, 0.21f, 0)), tint, 0.45f * a);
-        for (float s : {-0.19f, 0.19f})
-            r.glow(MESH_CYL, scaling({0.07f, 0.38f, 0.07f}) * rotZ(s * 1.6f) * translation(c + Vec3(s, 0.84f, 0)), tint, 0.45f * a);
-        r.particle(c + Vec3(0, 0.8f, 0), 1.8f, {0.5f, 0.65f, 1.0f}, 0.16f * a, true);
-        r.light(c + Vec3(0, 0.9f, 0), Vec3(0.7f, 0.9f, 1.4f) * a, 4.0f);
+        // Ti guarda; poi se ne va, e camminando si disfa.
+        Vec3 away(p.x - g.player().pos.x, 0, p.z - g.player().pos.z);
+        away = length(away) > 0.1f ? normalize(away) : Vec3(0, 0, 1);
+        const float gone = 1.0f - a;
+        Vec3 pos = p + away * (gone * 1.8f);
+        pos.y = w.ground(pos.x, pos.z);
+        const float yaw = yawOf(away * -1.0f) + PI * smooth01(gone * 3.0f);
+        if (a > 0.25f) {
+            Actor nina = makeActor(K_NINA, pos, yaw);
+            nina.prevPos = pos;
+            nina.prevYaw = yaw;
+            nina.speed = gone > 0.05f ? 1.1f : 0.0f;
+            nina.walkPhase = gone * 7.0f;
+            gGhost = 0.25f + 0.75f * a;
+            drawActor(g, r, nina, -1, g.cosmetics.npcCapes[0], g.cosmetics.npcDoll, 1.0f, 0);
+            gGhost = 0;
+        }
+        r.particle(pos + Vec3(0, 0.7f, 0), 1.7f, {0.45f, 0.62f, 1.0f}, 0.13f * a, true);
+        for (int k = 0; k < 18; k++) {   // briciole di luce che salgono
+            const float u = std::fmod(g.time * 0.35f + hashF(i * 31 + k), 1.0f);
+            r.particle(pos + Vec3((hashF(k + 5) - 0.5f) * 0.8f, u * 1.6f + gone * hashF(k + 9) * 1.2f, (hashF(k + 17) - 0.5f) * 0.8f), 0.05f,
+                       {0.6f, 0.8f, 1.0f}, 0.8f * a * (1.0f - u), true);
+        }
+        r.light(pos + Vec3(0, 0.9f, 0), Vec3(0.7f, 0.9f, 1.5f) * a, 4.0f);
     }
 
     // I pezzi che l'esplosione ha staccato.
@@ -692,11 +751,28 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
     }
     if (g.memory) {
         Cloth& cloth = g.cosmetics.npcCapes[0];
+        gHeadPitch = -27.0f * g.memoryEvening;   // ai fuochi alzano tutti la testa
         for (const Actor& a : g.memoryFolk)
             if (distXZ(a.pos, cam.eye) < 70.0f) drawActor(g, r, a, -1, cloth, g.cosmetics.npcDoll, 1.0f, steps);
+        gHeadPitch = 0;
         gHandPose = g.holding && distXZ(g.nina.pos, g.player().pos) < 1.3f ? 2 : 0;
+        if (g.fallTime >= Game::kFallCut) {   // in bilico sul marmo, si volta a cercarlo, poi scivola
+            const float u = g.fallTime - Game::kFallSlip;
+            if (u < 0) {
+                const Vec3 back = g.player().pos - g.nina.pos;
+                float turn = yawOf({back.x, 0, back.z}) - g.nina.yaw;
+                while (turn > PI) turn -= TAU;
+                while (turn < -PI) turn += TAU;
+                gHeadTurn = clampf(turn / DEG, -75.0f, 75.0f) * smooth01((g.fallTime - 2.8f) / 0.5f);
+                gArms = 1;
+            } else {
+                gArms = 2;
+                gTilt = minf(150.0f, 20.0f + u * 150.0f);
+            }
+        }
         drawActor(g, r, g.nina, -1, cloth, g.cosmetics.npcDoll, alpha, steps);
-        gHandPose = 0;
+        gHandPose = gArms = 0;
+        gHeadTurn = gTilt = 0;
         return;
     }
     if (g.mode == M_TITLE || (g.mode == M_INTRO && g.introShot <= kIntroBlast)) return;
@@ -717,6 +793,13 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
             a.t = 5.0f;
         }
         drawActor(g, r, a, -1, g.cosmetics.npcCapes[slot], g.cosmetics.npcDoll, alpha, steps);
+        // Accanto a chi aspetta c'e sempre un lumino: nella notte ferma si devono vedere in faccia.
+        if (n.type == NPC_ADA || n.type == NPC_TOMMASO || n.type == NPC_BRUNO) {
+            const Vec3 at = p + yawDir(n.yaw) * 0.55f + yawRight(n.yaw) * 0.5f;
+            r.draw(MESH_CYL, scaling({0.13f, 0.15f, 0.13f}) * translation(at + Vec3(0, 0.075f, 0)), {0.78f, 0.55f, 0.30f}, Material(MAT_BONE));
+            r.glow(MESH_SPHERE, scaling({0.055f, 0.085f, 0.055f}) * translation(at + Vec3(0, 0.19f, 0)), {1.0f, 0.62f, 0.20f}, 6.0f);
+            r.light(p + yawDir(n.yaw) * 0.9f + Vec3(0, 1.7f, 0), {2.2f, 1.4f, 0.7f}, 6.5f);
+        }
     }
 }
 
@@ -1226,7 +1309,7 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);
     if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(14, 0, 22);
     if (g.mode == M_INTRO) focus = cam.target;
-    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike, g.memory != MEM_NONE);
+    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike, g.memory != MEM_NONE, g.memoryEvening);
 
     env.pusher = focus;
     r.begin(cam, env);
@@ -1251,8 +1334,11 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
             Actor boy = a;
             boy.kind = K_ELIA_BOY;
             gHandPose = g.holding && distXZ(g.nina.pos, a.pos) < 1.3f ? 1 : 0;
+            // Con il naso all'aria; poi, troppo tardi, giu.
+            if (g.fallTime > 0.3f) gHeadPitch = g.fallTime < 5.2f ? -34.0f * smooth01((g.fallTime - 0.3f) / 0.9f) : lerpf(-34.0f, 24.0f, smooth01((g.fallTime - 5.2f) / 0.6f));
             drawActor(g, r, boy, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
             gHandPose = 0;
+            gHeadPitch = 0;
             continue;
         }
         drawActor(g, r, a, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);

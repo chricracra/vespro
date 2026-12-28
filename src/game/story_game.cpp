@@ -83,8 +83,8 @@ void Game::bark(const char* who, const char* text, float seconds) {
 // ---------------------------------------------------------------- Dialoghi
 
 // Una camera di lato rispetto a chi parla, che non finisca dentro una casa.
-static Vec3 sideView(const World& world, const Vec3& mid, float yaw) {
-    for (float away : {3.6f, 2.6f, 1.8f})
+static Vec3 sideView(const World& world, const Vec3& mid, float yaw, float first = 3.6f) {
+    for (float away : {first, 2.6f, 1.8f})
         for (float turn : {1.45f, -1.45f, 2.3f, -2.3f, 0.8f, -0.8f}) {
             const Vec3 eye = mid + yawDir(yaw + turn) * away + Vec3(0, 1.75f, 0);
             if (!world.solidAt(eye, 0.3f, true) && world.clearLine(P2(mid), P2(eye))) return eye;
@@ -109,6 +109,18 @@ void Game::openDialog(int id, const Vec3* focus) {
         p.blocking = p.crouching = false;
     }
     // Con un interlocutore la camera si mette di lato e li inquadra entrambi.
+    // Nei ricordi Nina ti viene accanto e ti guarda: le promesse si fanno da vicino.
+    Vec3 close_;
+    if (memory && focus && fallTime < 0) {
+        Vec3 d(nina.pos.x - p.pos.x, 0, nina.pos.z - p.pos.z);
+        const Vec3 q = p.pos + (length(d) > 0.2f ? normalize(d) : yawDir(p.yaw)) * 0.85f;
+        if (world.freeAt(P2(q), 0.22f) && world.clearLine(P2(p.pos), P2(q))) nina.pos = {q.x, world.ground(q.x, q.z), q.z};
+        nina.prevPos = nina.pos;
+        nina.yaw = nina.prevYaw = yawOf({p.pos.x - nina.pos.x, 0, p.pos.z - nina.pos.z});
+        nina.speed = 0;
+        close_ = nina.pos;
+        focus = &close_;
+    }
     dialogCam = focus != nullptr;
     if (id == DLG_P_FIREWORKS) {   // gli occhi al cielo, verso il fiume
         focus = nullptr;
@@ -123,7 +135,7 @@ void Game::openDialog(int id, const Vec3* focus) {
         if (length(line) < 0.3f) line = {0, 0, 1};
         line = normalize(line);
         dialogTarget = mid + Vec3(0, 1.25f, 0);
-        dialogEye = sideView(world, mid, yawOf(line));
+        dialogEye = sideView(world, mid, yawOf(line), memory ? 2.7f : 3.6f);
         p.yaw = p.prevYaw = yawOf(line);
     }
 }

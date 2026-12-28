@@ -92,7 +92,7 @@ static void techniquesPage(Game& g, Renderer& r, float s) {
 // Nei ricordi niente barre: il luogo, che cosa fare, e la mano di Nina.
 static void memoryHud(Game& g, Renderer& r, float s) {
     const float W = (float)g.screenW, H = (float)g.screenH;
-    r.text(32 * s, 28 * s, 24 * s, g.memoryTitle(), rgba(255, 224, 170, 0.92f));
+    if (g.bannerTime <= 0) r.text(32 * s, 28 * s, 24 * s, g.memoryTitle(), rgba(255, 224, 170, 0.92f));   // finche c'e il titolo grande, basta quello
     if (g.mode != M_PLAY) return;
     r.text(W - 32 * s, 30 * s, 21 * s, g.memoryGoal(), rgba(255, 236, 200, 0.95f), 2);
     Vec3 spot;

@@ -776,13 +776,15 @@ int Renderer::addSkinned(const SkinnedMesh& mesh) {
         g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime});
     skins.push_back(g);
     return (int)skins.size() - 1;
-}void Renderer::skinned(int id, const Mat4* bones, const Vec3* tints, float emissive) {
+}
+void Renderer::skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost) {
     if (id < 0 || id >= (int)skins.size()) return;
     SkinDraw d;
     for (int i = 0; i < kBones; i++) d.bones[i] = bones[i];
     for (int i = 0; i < TINT_COUNT; i++) set4(d.tints[i], tints ? tints[i] : Vec3(1, 1, 1), 1.0f);
     d.params[0] = emissive;
-    d.params[1] = d.params[2] = d.params[3] = 0;
+    d.params[1] = ghost;
+    d.params[2] = d.params[3] = 0;
     d.mesh = id;
     skinDraws.push_back(d);
 }

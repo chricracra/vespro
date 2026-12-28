@@ -204,7 +204,7 @@ float4 vsShadow(VSIn i) : SV_Position {
 cbuffer Skin : register(b2) {
     float4x4 gBones[17];   // kBones
     float4 gSkinTint[6];   // TINT_COUNT
-    float4 gSkinParams;   // emissione
+    float4 gSkinParams;   // emissione, apparizione
 };
 struct SkinIn {
     float3 pos : POSITION; float3 nrm : NORMAL; float4 col : COLOR; uint mat : MATERIAL;
@@ -225,7 +225,7 @@ VSOut vsSkin(SkinIn i) {
     o.tn = i.nrm;
     o.mat = (i.mat & 255) * 257;
     o.col = float4(i.col.rgb * 2.0 * gSkinTint[min((i.mat >> 8) & 255, 5)].rgb, 0);
-    o.prm = float3(gSkinParams.x, -1, -1);
+    o.prm = float3(gSkinParams.x, gSkinParams.y > 0 ? -2.0 - gSkinParams.y : -1.0, -1);   // sotto -1.5: apparizione
     o.lp = i.pos;
     o.uv = i.uv;
     return o;
@@ -293,6 +293,14 @@ float2 floorParallax(uint m, float3 tp, float3 vt, float3 gx, float3 gy) {
 }
 
 struct GOut { float4 albedo : SV_Target0; float4 normal : SV_Target1; float4 emissive : SV_Target2; };
+
+// Un'apparizione: il corpo si spegne e restano la luce delle pieghe e i contorni, azzurri.
+void spectral(inout GOut o, float3 albedo, float3 N, float3 V, float amount) {
+    float rim = pow(1 - saturate(abs(dot(N, V))), 1.6);
+    float grey = dot(albedo, float3(0.299, 0.587, 0.114));
+    o.albedo.rgb = albedo * 0.08;
+    o.emissive = float4(float3(0.26, 0.46, 1.0) * (0.16 + grey * 0.75 + rim * 2.6) * amount, 1);
+}
 
 // Mattoni disegnati per calcolo: 'u' lungo il muro, 'near' 1 da vicino (lontano i giunti sfarfallerebbero).
 float3 brickColor(float3 w, float u, float near) {
@@ -461,6 +469,7 @@ GOut psGeo(VSOut i) {
     // Il canale della metallicita porta anche il segno "oggetto in movimento" (per l'anti-aliasing temporale).
     o.normal = float4(octEncode(N), rough, saturate(metal) * 0.49 + (p0.y > 0.5 ? 0.51 : 0.0));
     o.emissive = float4(albedo * i.prm.x, 1);
+    if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }
 
@@ -493,6 +502,7 @@ GOut psSkinTex(VSOut i) {
     o.albedo = float4(saturate(albedo), 1.0);
     o.normal = float4(octEncode(N), p1.x, p0.y > 0.5 ? 0.51 : 0.0);
     o.emissive = float4(albedo * i.prm.x, 1);
+    if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }
 // Effetti additivi (magie, avvisi a terra, fiamme).

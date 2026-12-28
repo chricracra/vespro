@@ -37,8 +37,8 @@ const MemoryDef& memoryDef(int id) {
           {{-62, -21}, B_HOLDING, 0, "Dalle la mano e attraversate la folla", "Nina", "«Se mi lasci mi perdo, e mi adotta una famiglia di turisti.»"},
           {{-47, -23.2f}, B_ACT, DLG_P_PROMISE, "Posate i lumini sulla spalletta  (E)", "Nina", "«Duecentonovantuno. Duecentonovantadue...»"},
           {{-32, -30}, B_HOLDING, DLG_P_FIREWORKS, "Andate verso il Ponte di Mezzo, per mano", "Nina", "«Sbrigati, Eli! Cominciano!»"}},
-         {{{-82.5f, -16.6f}, PI, K_ROSA}, {{-85.5f, -16.9f}, PI, K_BRUNO}, {{-72, -16.8f}, 0.32f, K_CITIZEN}, {{-68, -17.6f}, 0.45f, K_CITIZEN},
-          {{-56, -20.7f}, 0.32f, K_CITIZEN}, {{-53, -21.7f}, 0.2f, K_CITIZEN}, {{-38, -26.7f}, 0.4f, K_CITIZEN}, {{-25.5f, -31}, 0.32f, K_GHELARDI},
+         {{{-82.5f, -16.6f}, PI, K_ROSA}, {{-85.5f, -16.9f}, PI, K_BRUNO}, {{-72, -16.3f}, 0.32f, K_CITIZEN}, {{-68, -17.1f}, 0.45f, K_CITIZEN},
+          {{-56, -20.1f}, 0.32f, K_CITIZEN}, {{-53, -21.1f}, 0.2f, K_CITIZEN}, {{-38, -26.1f}, 0.4f, K_CITIZEN}, {{-25.5f, -31}, 0.32f, K_GHELARDI},
           {{-63, -28}, PI * 0.5f, K_CITIZEN}, {{-20, -33}, 0.3f, K_CITIZEN}, {{-98, -20}, 0.3f, K_CITIZEN}, {{-104, -21}, -0.5f, K_ADA}},
          {{-82.5f, -17.7f}}},
         {"Un pomeriggio di maggio — Santa Maria della Spina", {-425, -87}, PI * 0.25f, DLG_M_SPIRES,
@@ -57,7 +57,7 @@ const MemoryDef& memoryDef(int id) {
         {"16 giugno 2019, 21:17", {-68, -19.5f}, PI * 0.5f, DLG_M_FALL,
          {{{-50, -23.5f}, B_HOLDING, 0, "Tienile la mano. Non lasciarla.", "Nina", "«Eli, sono tutti alti...»"},
           {{-41, -26.5f}, B_FALL, 0, "Guardate i fuochi. Non lasciarla.", "Nina", "«Quello viola! Guarda quello viola!»"}},
-         {{{-60, -20.2f}, 0.3f, K_CITIZEN}, {{-53, -21.5f}, 0.2f, K_CITIZEN}, {{-35, -27.8f}, 0.32f, K_CITIZEN}, {{-31, -29.2f}, 0.4f, K_CITIZEN},
+         {{{-60, -19.6f}, 0.3f, K_CITIZEN}, {{-53, -21.0f}, 0.2f, K_CITIZEN}, {{-35, -27.2f}, 0.32f, K_CITIZEN}, {{-31, -28.6f}, 0.4f, K_CITIZEN},
           {{-46, -28}, 0.1f, K_CITIZEN}, {{-40, -30.5f}, -0.1f, K_CITIZEN}, {{-55, -26}, 0, K_CITIZEN}, {{-27, -30.8f}, 0.32f, K_GHELARDI}},
          {}},
     };
@@ -114,6 +114,11 @@ void Game::startMemory(int id) {
         if (found) break;
     }
     fireworkTimer = 0;
+    memoryLumini = id == MEM_FALL ? ledgeToward({-47.0f, 0, -23.2f}) : Vec3(0, -100, 0);
+    memoryEvening = id == MEM_FALL ? 1.0f : 0.0f;
+    flashTime = 0;
+    splashTime = 0;
+    toastTime = 0;
     p.pos = p.prevPos = {at.x, world.ground(at.x, at.z), at.z};
     p.yaw = p.prevYaw = d.yaw;
     p.state = ST_IDLE;
@@ -230,14 +235,18 @@ void Game::memoryChoice(int dialogId, int result) {
 // I fuochi sull'Arno, quando il ricordo ci arriva.
 void Game::memoryFireworks(float dt) {
     const bool sky = (memory == MEM_PROLOGUE && memoryBeat >= 3) || memory == MEM_FALL;
+    memoryEvening = saturate(memoryEvening + (sky ? dt / 4.0f : 0.0f));
+    flashTime = maxf(0.0f, flashTime - dt * 1.6f);
     if (!sky) return;
     fireworkTimer -= dt;
     if (fireworkTimer > 0) return;
-    fireworkTimer = fxRng.range(0.45f, 1.0f) * (fallTime >= 0 ? 0.5f : 1.0f);
+    fireworkTimer = fxRng.range(0.45f, 1.0f) * (fallTime >= 0 ? 0.55f : 1.0f);
     static const Vec3 colours[5] = {{1.0f, 0.55f, 0.2f}, {0.45f, 0.7f, 1.0f}, {1.0f, 0.35f, 0.45f}, {0.75f, 0.45f, 1.0f}, {0.5f, 1.0f, 0.55f}};
     const Vec3 at = actors[0].pos + memoryRiver * fxRng.range(26.0f, 55.0f) + Vec3(fxRng.range(-30.0f, 30.0f), fxRng.range(20.0f, 38.0f), 0);
     const Vec3 colour = colours[fxRng.irange(0, 4)];
-    burst(at, colour * 1.8f, 130, 11.0f, 0.55f, 2.4f, true, 2.2f);
+    burst(at, colour * 2.6f, 240, 15.0f, 0.85f, 2.6f, true, 2.2f);
+    flashTime = 1.0f;
+    flashColour = colour;
     sound(SFX_BOOM, actors[0].pos, 0.22f, fxRng.range(1.1f, 1.6f));
 }
 
@@ -277,6 +286,11 @@ void Game::updateMemory(const GameInput& in, float dt) {
     nina.prevPos = nina.pos;
     nina.prevYaw = nina.yaw;
 
+    const Beat& b = d.beats[std::min(memoryBeat, (int)d.beats.size() - 1)];
+    const Vec3 spot = b.spot.at(world.ground(b.spot.x, b.spot.z));
+    // I due lumini posati sul marmo.
+    if (memory == MEM_PROLOGUE && memoryBeat == 2) memoryLumini = ledgeToward(spot);
+
     if (fallTime >= 0) {
         updateFall(dt);
         return;
@@ -285,9 +299,6 @@ void Game::updateMemory(const GameInput& in, float dt) {
         endMemory();
         return;
     }
-    const Beat& b = d.beats[memoryBeat];
-    const Vec3 spot = b.spot.at(world.ground(b.spot.x, b.spot.z));
-
     // ---- Nina: per mano cammina al fianco; altrimenti va avanti e aspetta.
     const float apart = distXZ(p.pos, nina.pos);
     const bool linked = holding && apart < 2.4f;
@@ -335,7 +346,9 @@ void Game::updateMemory(const GameInput& in, float dt) {
     else if (b.kind == B_FALL && there && linked) {
         fallTime = 0;
         memoryBarked = false;
-        bark("Nina", "«Quello viola! Eli, quello viola!»", 4.0f);
+        fallFrom = nina.pos;
+        fallLedge = ledgeToward(nina.pos);
+        bark("Nina", "«Quello viola! Eli, quello viola!»", 2.2f);
         return;
     }
     if (!done) return;
@@ -351,47 +364,67 @@ void Game::updateMemory(const GameInput& in, float dt) {
     }
 }
 
-// La caduta: lo sguardo sale ai fuochi, la mano si apre comunque, e lei non c'e piu.
+// Dove finisce la strada: il filo di marmo della spalletta, andando da 'from' verso il fiume.
+Vec3 Game::ledgeToward(const Vec3& from) const {
+    Vec3 at = from;
+    for (float d = 0.1f; d < 12.0f; d += 0.05f) {
+        const Vec3 q = from + memoryRiver * d;
+        if (!world.clearLine(P2(from), P2(q))) break;
+        at = q;
+    }
+    at = at + memoryRiver * 0.05f;
+    at.y = world.ground(from.x, from.z) + 1.07f;
+    return at;
+}
+
+// La caduta: lui guarda i fuochi, lei sale sul marmo per vederli meglio, si volta a cercarlo, e non c'e piu.
 void Game::updateFall(float dt) {
+    Actor& p = actors[0];
     const float before = fallTime;
     fallTime += dt;
     const Vec3 river = memoryRiver;
-    if (fallTime < 3.0f) {   // gli occhi salgono
+    p.yaw = turnToward(p.yaw, yawOf(river), 2.5f * dt);
+    if (fallTime < kFallCut) {   // gli occhi salgono
         camPitch = lerpf(camPitch, -0.55f, dampf(1.6f, dt));
         camYaw = lerpAngle(camYaw, yawOf(river), dampf(1.6f, dt));
-        if (before < 2.4f && fallTime >= 2.4f) {
-            heldAtFall = holding;
-            sound(SFX_HURT, nina.pos, 0.8f, 1.8f);
-            bark("Nina", "«Eli?»", 2.5f);
-        }
-    } else {
-        camPitch = lerpf(camPitch, 0.45f, dampf(2.4f, dt));
-    }
-    if (fallTime >= 2.4f) {
-        holding = false;
-        // Due passi verso la spalletta, poi giu.
-        const float u = fallTime - 2.4f;
-        if (u < 2.2f) {
+        if (fallTime > 0.9f) {   // intanto lei si arrampica
+            const float u = saturate((fallTime - 0.9f) / 1.3f);
+            Vec3 at = lerp3(fallFrom, fallLedge, smooth01(u));
+            at.y = lerpf(fallFrom.y, fallLedge.y, smooth01((u - 0.55f) / 0.45f)) + std::sin(u * PI) * 0.12f;
+            nina.pos = at;
             nina.yaw = yawOf(river);
-            if (u < 1.0f) {
-                nina.pos += river * (2.6f * dt);
-                nina.speed = 2.6f;
-                nina.walkPhase += nina.speed * dt * TAU / 1.4f;
-            } else {
-                nina.speed = 0;
-                const bool quay = !world.map.inWater(P2(nina.pos));
-                nina.pos += river * ((quay ? 4.0f : 1.0f) * dt);
-                if (!quay) nina.pos.y = maxf(-3.6f, nina.pos.y - 9.0f * dt * (u - 0.9f));
-                else nina.pos.y = world.ground(nina.pos.x, nina.pos.z) + 1.0f;
-            }
+            nina.speed = u < 0.55f ? 1.3f : 0.0f;
+            nina.walkPhase += nina.speed * dt * TAU / 1.1f;
         }
-        if (before < 4.6f && fallTime >= 4.6f) {
+    } else if (fallTime < kFallSlip) {
+        nina.pos = fallLedge;
+        nina.yaw = yawOf(river);
+        nina.speed = 0;
+    } else {   // scivola
+        const float u = fallTime - kFallSlip;
+        const float wasY = nina.pos.y;
+        nina.pos = fallLedge + river * (1.3f * u);
+        nina.pos.y = maxf(-4.2f, fallLedge.y + 0.6f * u - 4.9f * u * u);
+        if (wasY > -3.1f && nina.pos.y <= -3.1f) {
             const Vec3 splash(nina.pos.x, -3.1f, nina.pos.z);
-            burst(splash, {0.55f, 0.75f, 1.0f}, 90, 5.0f, 0.25f, 1.4f, true, 7.0f);
+            burst(splash, {0.55f, 0.75f, 1.0f}, 260, 6.5f, 0.24f, 1.7f, true, 8.0f);
+            splashAt = {splash.x, -3.16f, splash.z};
+            splashTime = time;
             sound(SFX_BOOM, splash, 0.5f, 2.0f);
         }
+        if (nina.pos.y < -4.0f) nina.active = false;
     }
-    if (fallTime >= 6.6f && memoryBeat < (int)memoryDef(memory).beats.size()) {
+    if (before < kFallCut && fallTime >= kFallCut) {
+        heldAtFall = holding;
+        holding = false;
+        sound(SFX_HURT, nina.pos, 0.8f, 1.8f);
+        // La camera passa sul fiume, dal lato dove non c'e Elia a coprirla.
+        const Vec3 side = yawRight(yawOf(river));
+        fallSide = dot(p.pos - fallLedge, side) > 0 ? -1.0f : 1.0f;
+    }
+    if (before < 2.9f && fallTime >= 2.9f) bark("Nina", "«Eli? Eli, guarda!»", 2.2f);
+    if (fallTime >= kFallCut) holding = false;
+    if (fallTime >= 7.2f && memoryBeat < (int)memoryDef(memory).beats.size()) {
         memoryBeat = (int)memoryDef(memory).beats.size();
         openDialog(heldAtFall ? DLG_M_FALL_HELD : DLG_M_FALL_LOOKED);
     }

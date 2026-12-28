@@ -36,6 +36,7 @@ struct Bot {
     size_t read = 0;          // caratteri di dialogo passati sotto gli occhi
     long readLine = -1;
     Report* trace = nullptr;
+    std::function<void()> each;   // chiamata a ogni passo di un ricordo (le fotografie)
     void tally() {
         if (g.mode != M_DIALOG || g.dialogLine >= (int)g.dialog.lines.size()) return;
         const long key = g.dialog.id * 100 + g.dialogLine;
@@ -96,6 +97,7 @@ struct Bot {
         const int start = ticks;
         std::vector<P2> way;
         for (int t = 0; t < (int)(limit / kStep) && g.memory; t++) {
+            if (each) each();
             if (g.mode == M_DIALOG) {
                 skipTalk();
                 if (g.mode == M_DIALOG && !g.dialog.options.empty()) choose(0);
@@ -1372,6 +1374,127 @@ int runTests(const std::wstring& dir) {
     rep.line("\nRisultato: %d controlli falliti", rep.failures);
     fclose(rep.f);
     return rep.failures ? 1 : 0;
+}
+
+// I quattro ricordi del 2019 fotografati mentre il bot li gioca, e la gente di oggi.
+int runMemories(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\shots.log");
+    Window window;
+    if (!window.create(L"Vespro ricordi", 1600, 900, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1600, 900)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    uploadWorld(r, g.world);
+    r.applySettings(g.settings.gfx);
+    Bot bot{g, {}};
+    g.screenW = 1600;
+    g.screenH = 900;
+
+    int count = 0;
+    auto shot = [&](const std::string& name) {
+        window.pump();
+        r.resetHistory();
+        for (int i = 0; i < 24; i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        drawFrame(g, r, 1.0f, kStep);
+        wchar_t file[96];
+        swprintf(file, 96, L"%02d_%hs.png", ++count, name.c_str());
+        r.screenshot(dir + L"\\" + file);
+        r.present(false);
+    };
+    auto look = [&](const Vec3& eye, const Vec3& target, const std::string& name) {
+        g.photoCam = true;
+        g.photoEye = eye;
+        g.photoTarget = target;
+        shot(name);
+        g.photoCam = false;
+    };
+    std::vector<long> done;
+    auto once = [&](long key) {
+        for (long k : done)
+            if (k == key) return false;
+        done.push_back(key);
+        return true;
+    };
+    bot.each = [&] {
+        g.makeCamera(1.0f, kStep);
+        const std::string tag = "r" + std::to_string(g.memory) + "_t" + std::to_string(g.memoryBeat);
+        const Actor& p = g.player();
+        if (g.mode == M_DIALOG) {
+            if (once(10000 + g.dialog.id)) {
+                g.dialogTime = 3.0f;   // la battuta per intero
+                shot(tag + "_dialogo");
+            }
+            return;
+        }
+        if (g.fallTime >= 0) {
+            const float at[6] = {1.6f, 2.7f, 3.8f, 4.6f, 5.25f, 6.4f};
+            for (int i = 0; i < 6; i++)
+                if (g.fallTime >= at[i] && once(30000 + i)) shot("caduta_" + std::to_string(i));
+            return;
+        }
+        const bool hand = g.holding && distXZ(p.pos, g.nina.pos) < 1.3f;
+        if (hand && g.nina.speed > 1.0f && once(20000 + g.memory * 100 + g.memoryBeat)) {
+            shot(tag + "_in_cammino");
+            const Vec3 mid = (p.pos + g.nina.pos) * 0.5f;
+            look(mid + yawDir(p.yaw) * 2.7f + Vec3(0, 1.45f, 0), mid + Vec3(0, 0.85f, 0), tag + "_mano_davanti");
+        }
+        Vec3 spot;
+        bool needs = false, press = false;
+        if (g.memorySpot(spot, needs, press) && distXZ(p.pos, spot) < 4.0f && once(40000 + g.memory * 100 + g.memoryBeat)) shot(tag + "_arrivo");
+    };
+
+    // Il prologo, poi gli altri tre ricordi avviati dalla citta di oggi.
+    g.newGame();
+    bot.playMemory();
+    bot.skipTalk();
+    const int others[3] = {MEM_SPIRES, MEM_MARKET, MEM_FALL};
+    for (int id : others) {
+        g.spawnActors();
+        g.mode = M_PLAY;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        g.startMemory(id);
+        bot.playMemory();
+    }
+
+    // La gente di oggi.
+    g.story.ada = AD_ASKED;
+    g.story.bruno = BR_ASKED;
+    g.story.lumini = 2;
+    g.story.markSeen(SEEN_SABOTAGE);
+    g.bossDead[0] = true;
+    g.spawnActors();
+    g.mode = M_PLAY;
+    g.banner.clear();
+    g.bannerTime = g.toastTime = g.barkTime = 0;
+    for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+    auto visit = [&](const Vec3& at, const Vec3& from, const std::string& name) {
+        Actor& p = g.player();
+        const Vec3 near_ = g.world.openSpot(P2(at + from * 1.6f), 0.45f, 6.0f);
+        p.pos = p.prevPos = {near_.x, g.world.ground(near_.x, near_.z), near_.z};
+        p.yaw = p.prevYaw = yawOf(at - near_);
+        bot.idle(0.5f);
+        g.mode = M_PLAY;
+        look(at + from * 2.6f + Vec3(from.z * 1.1f, 1.55f, -from.x * 1.1f), at + Vec3(0, 0.95f, 0), name);
+    };
+    visit(g.world.adaSpot, {-1, 0, 0}, "ada");
+    visit(g.world.brunoSpot, {0, 0, 1}, "bruno");
+    visit(g.world.tommasoSpot, {1, 0, 0}, "tommaso");
+    visit(g.world.brunoLights[0], {0, 0, 1}, "lumino_spento");
+    visit(g.world.brunoLights[1], {0, 0, 1}, "lumino_acceso");
+    visit(g.world.ghostSpots[1], {0, 0, -1}, "apparizione");
+    return 0;
 }
 
 int runShots(const std::wstring& dir, bool onlyTechniques) {

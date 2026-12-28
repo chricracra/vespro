@@ -346,6 +346,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
         {geo, "vsSkin", "vs_5_0", nullptr},       {geo, "vsSkinShadow", "vs_5_0", nullptr},
         {geo, "psSkinTex", "ps_5_0", nullptr},    {geo, "psSkinCut", "ps_5_0", nullptr},
         {geo, "psLeaf", "ps_5_0", nullptr},
+        {geo, "vsLeafShadow", "vs_5_0", nullptr},  {geo, "psLeafShadow", "ps_5_0", nullptr},
     };
     std::atomic<int> next{0}, done{0};
     auto work = [&] {
@@ -376,7 +377,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
               ps(12, &psShafts) && ps(13, &psShaftsApply) && ps(14, &psTaa) && ps(15, &psPrefilter) && ps(16, &psDown) &&
               ps(17, &psUp) && ps(18, &psComposite) && ps(19, &psFxaa) && ps(20, &psCopy) && vs(21, &vsPart) && ps(22, &psPart) &&
               vs(23, &vsSkin) && vs(24, &vsSkinShadow) && ps(25, &psSkinTex) && ps(26, &psSkinCut) &&
-              ps(27, &psLeaf);
+              ps(27, &psLeaf) && vs(28, &vsLeafShadow) && ps(29, &psLeafShadow);
     if (!ok) return false;
     const D3D11_INPUT_ELEMENT_DESC skinL[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -1186,9 +1187,16 @@ void Renderer::render(const PostFx& fx) {
                     drawMesh(chunks[i].mesh, 1, chunkInst[i]);
                     statTriangles[c] += chunks[i].mesh.count / 3;
                 }
-            if (c < kCascades - 1)
+            if (c < kCascades - 1) {
                 for (size_t i = 0; i < modules.size(); i++)
-                    if (modules[i].shadow) drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
+                    if (modules[i].shadow && !modules[i].cutout) drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
+                ctx->VSSetShader(vsLeafShadow, nullptr, 0);   // le chiome, con il loro ritaglio
+                ctx->PSSetShader(psLeafShadow, nullptr, 0);
+                for (size_t i = 0; i < modules.size(); i++)
+                    if (modules[i].shadow && modules[i].cutout) drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
+                ctx->VSSetShader(vsShadow, nullptr, 0);
+                ctx->PSSetShader(nullptr, nullptr, 0);
+            }
             for (int i = 0; i < MESH_COUNT; i++)
                 if (i != MESH_RING && i != MESH_DISC) drawMesh(prims[i], opCount[i], opFirst[i]);
             drawDynamic();
@@ -1704,7 +1712,7 @@ void Renderer::shutdown() {
     for (auto& d : shadowDsv) release(d);
     release(shadowTex);
     release(vsGeo); release(vsShadow); release(vsGrass); release(vsPart); release(vsPost); release(vsUi);
-    release(psLeaf); release(psGeo); release(psGrass); release(psLight); release(psSsao); release(psSsaoBlur); release(psSsr);
+    release(psLeaf); release(vsLeafShadow); release(psLeafShadow); release(psGeo); release(psGrass); release(psLight); release(psSsao); release(psSsaoBlur); release(psSsr);
     release(psShafts); release(psShaftsApply); release(psTaa); release(psDown); release(psUp); release(psComposite);
     release(psFxaa); release(psCopy); release(psGlowSh); release(psVeilSh); release(psPart); release(psUi); release(psPrefilter);
     release(vsSkin); release(vsSkinShadow); release(ilSkin); release(cbSkin); release(psSkinTex); release(psSkinCut);

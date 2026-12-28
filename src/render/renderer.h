@@ -291,6 +291,8 @@ private:
     // Shader
     ID3D11VertexShader *vsGeo = nullptr, *vsShadow = nullptr, *vsGrass = nullptr, *vsPart = nullptr, *vsPost = nullptr,
                        *vsUi = nullptr;
+    ID3D11VertexShader *vsLeafShadow = nullptr;   // ombre delle chiome
+    ID3D11PixelShader *psLeafShadow = nullptr;
     ID3D11PixelShader *psLeaf = nullptr, *psGeo = nullptr, *psGrass = nullptr, *psLight = nullptr, *psSsao = nullptr, *psSsaoBlur = nullptr,
                       *psSsr = nullptr, *psShafts = nullptr, *psShaftsApply = nullptr, *psTaa = nullptr, *psDown = nullptr,
                       *psUp = nullptr, *psComposite = nullptr, *psFxaa = nullptr, *psCopy = nullptr, *psGlowSh = nullptr,

@@ -140,7 +140,7 @@ Con `-SoloPersonaggi` scarica solo corpi e movimenti.
 
 ```powershell
 .\build\Vespro.exe --test     C:\percorso\cartella   # un bot gioca la partita; scrive test_report.txt
-.\build\Vespro.exe --shots    C:\percorso\cartella   # schermate delle scene principali e tempi GPU
+.\build\Vespro.exe --shots    C:\percorso\cartella   # schermate di menu e interfaccia (vedi Limiti noti)
 .\build\Vespro.exe --tecniche C:\percorso\cartella   # solo le schermate delle tecniche (più leggero)
 .\build\Vespro.exe --motion   C:\percorso\cartella   # fotogrammi presi durante il movimento
 .\build\Vespro.exe --personaggi C:\percorso\cartella # personaggi, passi, monumenti (classico e scolpito)
@@ -180,6 +180,9 @@ Per ritoccare la difficoltà basta modificare `src/game/data.cpp` (salute, danni
   muri ciechi.
 - Il combattimento, l'audio, il controller e il ritmo della storia non sono ancora stati provati a
   lungo da una persona.
+- In `--shots` le inquadrature dei luoghi e dei boss usano ancora le coordinate del vecchio percorso
+  a corridoio e non mostrano più quello che dicono: per la città usare `--citta`, `--monumenti` e
+  `--ricordi`.
 
 ## Contribuire
 

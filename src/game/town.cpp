@@ -98,6 +98,17 @@ Edge makeEdge(const P2& a, const P2& b) {
     return e;
 }
 
+// La via con quel nome passa davanti a questo lato, piu o meno parallela e senza case in mezzo?
+bool facesStreet(const Map& map, const P2& p, const P2& q, const Edge& e, const char* name) {
+    P2 on, along;
+    if (map.streetDistance(q, name, 6.0f, &on, &along) > 6.0f) return false;
+    if (std::fabs(dot2(e.dir, along)) <= 0.75f || dot2(on - p, e.n) <= -1.0f) return false;
+    const float d = len2(on - q);
+    for (float s = 1.0f; s < d - 1.0f; s += 1.0f)
+        if (map.buildingAt(q + norm2(on - q) * s) >= 0) return false;
+    return true;
+}
+
 // Che cosa guarda un lato: una via, il fiume, una piazza, oppure un cortile o il muro del vicino.
 void classify(const Map& map, Edge& e) {
     if (e.len < 1.8f) return;
@@ -116,8 +127,8 @@ void classify(const Map& map, Edge& e) {
                 e.facing = true;
                 if (road->name.find("Lungarno") != std::string::npos) e.lungarno = true;
                 if (road->name == "Borgo Stretto" || road->name == "Corso Italia" || road->name == "Borgo Largo") e.commercial = true;
-                if (road->name == "Borgo Stretto" && e.len > 3.0f && std::fabs(dot2(e.dir, norm2(road->pts.back() - road->pts.front()))) > 0.75f)
-                    e.portico = true;
+                // Il portico e di Borgo Stretto anche quando la via piu vicina e un sentiero senza nome.
+                if (e.len > 3.0f && facesStreet(map, p, q, e, "Borgo Stretto")) e.portico = e.commercial = true;
             }
         }
         if (!e.facing)
@@ -502,6 +513,9 @@ struct Town {
 
     void voltShell(const MapBuilding& m, const Style& s, const std::vector<Passage>& pass, float passH) {
         const Vec3 tint = s.ground * 0.82f;
+        std::vector<P2> corners;   // la pianta della casa a triangoli, cortili esclusi
+        std::vector<int> plan;
+        triangulate(m.ring, m.holes, corners, plan);
         for (size_t k = 0; k < pass.size(); k++) {
             const Passage& p = pass[k];
             const float L = len2(p.b - p.a);
@@ -553,9 +567,29 @@ struct Town {
             const float mid0 = maxf(0.0f, minf(from[0], from[1])), mid1 = minf(L, maxf(to[0], to[1]));
             for (int sg = 0; sg < 2; sg++)
                 if (from[sg] > 1e8f) from[sg] = mid0, to[sg] = mid1;
-            if (to[0] > from[0] || to[1] > from[1])
-                b.quad(line(from[0], p.half).at(passH), line(to[0], p.half).at(passH), line(to[1], -p.half).at(passH),
-                       line(from[1], -p.half).at(passH), {0, -1, 0}, {0.62f, 0.54f, 0.44f}, MAT_PLASTER);
+            // Il soffitto e l'incontro fra la fascia della strada e la pianta della casa, esatto: se ne uscisse
+            // resterebbe una lastra sospesa sulla via. Triangolo per triangolo, tagliato sui quattro lati.
+            const P2 box[4] = {line(t0, -p.half), line(t1, -p.half), line(t1, p.half), line(t0, p.half)};
+            const P2 centre = line((t0 + t1) * 0.5f, 0.0f);
+            for (size_t tri = 0; tri + 2 < plan.size(); tri += 3) {
+                std::vector<P2> poly = {corners[plan[tri]], corners[plan[tri + 1]], corners[plan[tri + 2]]};
+                for (int side_ = 0; side_ < 4 && !poly.empty(); side_++) {
+                    const P2 from_ = box[side_], edge = box[(side_ + 1) % 4] - from_;
+                    const float sign = cross2(edge, centre - from_) > 0 ? 1.0f : -1.0f;
+                    std::vector<P2> kept;
+                    for (size_t i = 0; i < poly.size(); i++) {
+                        const P2 u = poly[i], v = poly[(i + 1) % poly.size()];
+                        const float du = sign * cross2(edge, u - from_), dv = sign * cross2(edge, v - from_);
+                        if (du >= 0) kept.push_back(u);
+                        if ((du >= 0) != (dv >= 0)) kept.push_back(u + (v - u) * (du / (du - dv)));
+                    }
+                    poly.swap(kept);
+                }
+                for (size_t i = 1; i + 1 < poly.size(); i++)
+                    b.quad(poly[0].at(passH), poly[i].at(passH), poly[i + 1].at(passH), poly[i + 1].at(passH), {0, -1, 0},
+                           {0.62f, 0.54f, 0.44f}, MAT_PLASTER);
+            }
+
             // Se la strada finisce dentro la casa, in fondo c'e un muro.
             for (int endSide = 0; endSide < 2; endSide++) {
                 const P2 tip = endSide ? p.b : p.a, out = endSide ? d : d * -1.0f;
@@ -568,7 +602,7 @@ struct Town {
                 b.wall(a, c, -0.1f, passH, out * -1.0f, tint * 0.8f, s.groundMat);
                 b.solidLine(a, c, s.height);
             }
-            if (mid1 - mid0 > 2.5f) {
+            if (mid1 - mid0 > 2.5f && m.contains(line((mid0 + mid1) * 0.5f, p.half - 0.02f))) {
                 const P2 at_ = line((mid0 + mid1) * 0.5f, p.half - 0.02f);
                 const float yaw = std::atan2(-side.x, -side.z);
                 b.copy(MOD_WALL_LANTERN, at_.at(passH - 0.9f), yaw, {1, 1, 1});
@@ -725,6 +759,7 @@ struct Town {
                     arcades.push_back({P2(e.at(-0.7f, 0, kPortico * 0.5f)), P2(e.at(e.len + 0.7f, 0, kPortico * 0.5f)), kPortico * 0.5f});
             }
         }
+        logf("Portici: %zu facciate", arcades.size());
     }
 
     // La testata di un portico: murata solo se oltre c'e una casa che il portico non continua.
@@ -739,6 +774,26 @@ struct Town {
         return true;
     }
 
+    // I camminamenti sotto i portici, sulla mappa, sono sentieri dentro la sagoma della casa: li apre gia il
+    // portico. Un voltone in piu taglierebbe le chiavi degli archi e sporgerebbe sulla via.
+    bool porticoWalk(const MapBuilding& m, const Passage& p) const {
+        const float L = len2(p.b - p.a);
+        if (L < 0.05f) return false;
+        const P2 d = norm2(p.b - p.a);
+        int inside = 0, along = 0;
+        for (float t = 0; t <= L; t += 0.5f) {
+            const P2 q = p.a + d * t;
+            if (!m.contains(q)) continue;
+            inside++;
+            for (const Passage& a : arcades)
+                if (std::fabs(cross2(d, norm2(a.b - a.a))) < 0.3f && segDist(q, a.a, a.b) < 1.8f) {
+                    along++;
+                    break;
+                }
+        }
+        return inside > 0 && along * 10 >= inside * 6;
+    }
+
     void building(int index) {
         const MapBuilding& m = map.buildings[index];
         if (isLandmark(m)) return;
@@ -751,7 +806,9 @@ struct Town {
         bool needDoor = true;
         std::vector<Opening> list;
         static const std::vector<Passage> none;
-        const std::vector<Passage>& pass = near_ ? map.passages[index] : none;
+        std::vector<Passage> pass;
+        for (const Passage& p : near_ ? map.passages[index] : none)
+            if (!porticoWalk(m, p)) pass.push_back(p);
         const float passH = minf(3.5f, (s.floors > 0 ? s.ground_ : s.height) - 0.25f);
         Gaps gaps;
         auto ring = [&](const std::vector<P2>& points) {

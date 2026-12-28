@@ -404,6 +404,27 @@ float Map::roadDistance(const P2& p, P2* nearest, const MapRoad** road) const {
     return best;
 }
 
+float Map::streetDistance(const P2& p, const char* name, float reach, P2* nearest, P2* along) const {
+    float best = 1e9f;
+    if (!gw) return best;
+    for (int j = cellZ(p.z - reach); j <= cellZ(p.z + reach); j++)
+        for (int i = cellX(p.x - reach); i <= cellX(p.x + reach); i++)
+            for (int k : rGrid[(size_t)j * gw + i]) {
+                const MapRoad& r = roads[k];
+                if (r.name != name) continue;
+                for (size_t s = 0; s + 1 < r.pts.size(); s++) {
+                    float t;
+                    const float d = segDist(p, r.pts[s], r.pts[s + 1], &t);
+                    if (d >= best) continue;
+                    best = d;
+                    if (nearest) *nearest = r.pts[s] + (r.pts[s + 1] - r.pts[s]) * t;
+                    // La direzione della via intera: i singoli tratti fanno piccole curve.
+                    if (along) *along = norm2(r.pts.back() - r.pts.front());
+                }
+            }
+    return best;
+}
+
 const MapBuilding* Map::byName(const char* part) const {
     const MapBuilding* best = nullptr;
     float area = 0;

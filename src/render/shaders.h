@@ -208,6 +208,44 @@ float4 vsShadow(VSIn i) : SV_Position {
     return mul(mul(float4(i.pos, 1), W), gShadowVP[(int)p0.x]);
 }
 
+// Le sei foglie a ventaglio di un quadrato di chioma. tp = posizione nel quadrato (-1..1) e seme.
+// Restituisce il tono della foglia colpita (-1 = vuoto); rib = sulla nervatura.
+float leafShape(float3 tp, out float rib) {
+    float2 q = tp.xy;
+    float seed = tp.z, tone = -1;
+    rib = 0;
+    [loop] for (int k = 0; k < 6; k++) {
+        float a = seed * 40.0 + k * 2.39996;
+        float2 dir = float2(cos(a), sin(a));
+        float2 d = q - dir * (0.46 + 0.10 * frac(seed * 7.0 + k * 0.37));
+        float along = dot(d, dir), side = dot(d, float2(-dir.y, dir.x));
+        const float len = 0.50, wide = 0.25;
+        // Contorno a punta, appena seghettato.
+        float edge = wide * (1.0 - along * along / (len * len)) * (1.0 - 0.18 * frac((along + len) * 6.0));
+        if (abs(along) < len && abs(side) < edge) {
+            tone = frac(seed * 11.0 + k * 0.618);
+            rib = abs(side) < 0.018 ? 1.0 : 0.0;
+        }
+    }
+    return tone;
+}
+
+// Le ombre delle chiome hanno lo stesso ritaglio, o ogni ciuffo farebbe l'ombra di un quadrato.
+struct LeafDepth { float4 pos : SV_Position; float3 tp : TEXCOORD0; nointerpolation uint mat : MATERIAL; };
+LeafDepth vsLeafShadow(VSIn i) {
+    LeafDepth o;
+    o.pos = vsShadow(i);
+    o.tp = i.tp;
+    o.mat = i.mat;
+    return o;
+}
+void psLeafShadow(LeafDepth i) {
+    if ((i.mat & 255) != MAT_LEAF) return;
+    float rib;
+    if (gOptions.x > 0.5) clip(leafShape(i.tp, rib));
+    else clip(1.0 - abs(i.tp.x) - abs(i.tp.y) * 1.8);
+}
+
 // Personaggi mossi dallo scheletro.
 cbuffer Skin : register(b2) {
     float4x4 gBones[17];   // kBones
@@ -521,20 +559,8 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         albedo = i.col.rgb * i.col.rgb;
         rough = A.w;
         [branch] if (gOptions.x > 0.5) {
-            float tone = -1, rib = 0;
-            [loop] for (int k = 0; k < 6; k++) {
-                float a = seed * 40.0 + k * 2.39996;
-                float2 dir = float2(cos(a), sin(a));
-                float2 d = q - dir * (0.46 + 0.10 * frac(seed * 7.0 + k * 0.37));
-                float along = dot(d, dir), side = dot(d, float2(-dir.y, dir.x));
-                const float len = 0.50, wide = 0.25;
-                // Contorno a punta, appena seghettato.
-                float edge = wide * (1.0 - along * along / (len * len)) * (1.0 - 0.18 * frac((along + len) * 6.0));
-                if (abs(along) < len && abs(side) < edge) {
-                    tone = frac(seed * 11.0 + k * 0.618);
-                    rib = abs(side) < 0.018 ? 1.0 : 0.0;
-                }
-            }
+            float rib;
+            const float tone = leafShape(i.tp, rib);
             clip(tone);
             albedo *= (0.72 + 0.56 * tone) * lerp(float3(0.92, 1.0, 0.96), float3(1.14, 1.04, 0.80), frac(tone * 3.7));
             albedo *= 1.0 + 0.30 * rib;

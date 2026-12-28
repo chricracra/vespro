@@ -16,7 +16,7 @@ $textures = [ordered]@{
     path    = 'stony_dirt_path'
     rock    = 'rock_face_03'
     ruin    = 'rustic_stone_wall'
-    abbeyf  = 'monastery_stone_floor'
+    abbeyf  = 'pavement_01'
     abbeyw  = 'medieval_blocks_05'
     courtf  = 'stone_floor'
     courtw  = 'castle_wall_slates'
@@ -158,7 +158,12 @@ Get-File "$cmu/007/07_01.bvh" (Join-Path $root 'anim\walk.bvh') 'F8D82EA6ED1AAB0
 Get-File "$cmu/009/09_01.bvh" (Join-Path $root 'anim\run.bvh') '90641CCCA814B9D8D59F63576A548BB5612477364462D142A9F741268FBE3B78'
 
 # ---------------------------------------------------------------- crediti
-$lines = @("Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).", "")
+$lines = @(
+    "Mappa di Pisa (map/pisa.txt): (c) OpenStreetMap contributors, licenza ODbL 1.0",
+    "  https://www.openstreetmap.org/copyright  (estratta con tools/fetch-map.ps1; chi ridistribuisce il file o",
+    "  una sua versione modificata deve farlo con la stessa licenza).",
+    "",
+    "Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).", "")
 foreach ($name in $textures.Keys) { $lines += "textures/$name : https://polyhaven.com/a/$($textures[$name])" }
 foreach ($name in $skies.Keys) { $lines += "sky/$name.hdr : https://polyhaven.com/a/$($skies[$name])" }
 $lines += @(

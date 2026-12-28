@@ -74,6 +74,8 @@ public:
     bool onBridge(const P2& p, float pad = 0) const;    // sopra l'impalcato di un ponte
     // Distanza dalla strada piu vicina (entro 30 m), e il suo punto.
     float roadDistance(const P2& p, P2* nearest = nullptr, const MapRoad** road = nullptr) const;
+    // La via di quel nome entro reach metri: distanza, punto piu vicino e direzione.
+    float streetDistance(const P2& p, const char* name, float reach, P2* nearest, P2* along) const;
     const MapBuilding* byName(const char* part) const;  // il piu grande fra quelli col nome che contiene 'part'
 
     // Grafo delle strade: per chi deve aggirare gli angoli.

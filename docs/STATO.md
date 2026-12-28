@@ -12,6 +12,16 @@ Commit solo locali: **pubblicare su GitHub solo quando viene chiesto**.
 - Possibili migliorie, se richieste: animazioni registrate per attacchi e schivate, espressioni dei
   volti, più foto di controllo nelle vie secondarie (finora una ogni 45 m).
 - La geometria della città occupa circa 1 GB di memoria video.
+- `--shots`: le inquadrature dei luoghi e dei boss sono ancora quelle del percorso a corridoio.
+- Tempi: `--tempi` ripetuto dopo le ultime modifiche ai portici e alle ombre è valido ovunque tranne
+  Piazza dei Miracoli (misura sporcata da un altro gioco avviato nel frattempo): da rifare.
+
+## Da sapere sulla città
+
+- I portici di Borgo Stretto si decidono guardando se la via con quel nome passa davanti al muro,
+  non dalla via più vicina: la più vicina è spesso il sentiero senza nome disegnato sotto il portico.
+- Un sentiero che corre sotto un portico non deve generare un voltone (`porticoWalk` in `town.cpp`),
+  o il soffitto del voltone taglia gli archi.
 
 ## Come si prova
 

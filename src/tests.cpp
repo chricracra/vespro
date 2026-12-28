@@ -1972,18 +1972,19 @@ int runCharacters(const std::wstring& dir) {
     both(L"13_caduta");
     // Tutti i tipi, in due file davanti alla camera (senza simulazione: stanno fermi).
     {
-        const Kind rows[2][7] = {{K_HOLLOW, K_HOLLOW, K_HOLLOW, K_ELIA, K_GHELARDI, K_GALILEO, K_KINZICA},
-                                 {K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_KINZICA_LOST}};
+        const Kind rows[3][7] = {{K_HOLLOW, K_HOLLOW, K_HOLLOW, K_ELIA, K_GHELARDI, K_GALILEO, K_KINZICA},
+                                 {K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_KINZICA_LOST},
+                                 {K_UGOLINO, K_ADA, K_ELIA_BOY, K_NINA, K_TOMMASO, K_BRUNO, K_PLAYER}};
         const Vec3 homes[] = {{0, 0, 0}, {0.5f, 0, 0}, {0.7f, 0, 0.1f}};
         auto photo = [&](const std::wstring& name, const Vec3& eye, const Vec3& look) {
             g.photoEye = eye;
             g.photoTarget = look;
             both(name);
         };
-        for (int row = 0; row < 2; row++) {
+        for (int row = 0; row < 3; row++) {
             reset();
             g.player().pos = g.player().prevPos = {0, g.world.ground(0, 345), 345};
-            const float gap = row ? 1.7f : 0.95f, z = 333;
+            const float gap = row == 1 ? 1.7f : 0.95f, z = 333;
             for (int i = 0; i < 7 && i + 1 < (int)g.actors.size(); i++) {
                 Actor& a = g.actors[i + 1];
                 a.kind = rows[row][i];
@@ -1996,8 +1997,8 @@ int runCharacters(const std::wstring& dir) {
                 a.yaw = a.prevYaw = 0;   // guardano verso +Z, dove sta la camera
             }
             const float y = g.world.ground(0, z);
-            const std::wstring tag = row ? L"_b" : L"_a";
-            photo(L"18_fila" + tag, {0, y + (row ? 2.6f : 1.7f), z + (row ? 9.0f : 5.6f)}, {0, y + (row ? 1.5f : 0.95f), z});
+            const std::wstring tag = row == 1 ? L"_b" : row ? L"_c" : L"_a";
+            photo(L"18_fila" + tag, {0, y + (row == 1 ? 2.6f : 1.7f), z + (row == 1 ? 9.0f : 5.6f)}, {0, y + (row == 1 ? 1.5f : 0.95f), z});
             for (int i = 0; i < 7; i++) {
                 const float x = (3 - i) * gap, s = kindDef(rows[row][i]).scale;
                 photo(L"19_volto" + tag + std::to_wstring(i), {x + 0.22f * s, y + 1.72f * s, z + 0.95f * s}, {x, y + 1.65f * s, z});

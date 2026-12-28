@@ -81,7 +81,7 @@ static void attackPoses(AnimId id, const Pose& s, Pose& w, Pose& h) {
 Pose evalPose(const Actor& a, float t, float time, bool steps) {
     const KindDef& d = kindDef(a.kind);
     // Chi non combatte sta a braccia distese, non in guardia.
-    const bool civil = a.kind == K_ELIA || a.kind == K_GHELARDI || a.kind == K_UGOLINO;
+    const bool civil = isCivil(a.kind);
     Pose s = civil ? with(Pose{}, {{SRR, -3}, {SLR, 3}, {ELR, -10}, {ELL, -10}, {SRP, -3}, {SLP, -3}, {HRR, 2}, {HLR, -2}}) : stance(d.weapon);
     Pose p = s;
     t = maxf(t, 0.0f);

@@ -17,7 +17,10 @@ enum PlayerAttack {
 constexpr float kStep = 1.0f / 60.0f;   // passo fisso della simulazione
 
 // Dopo i guardiani: Kinzica perduta (nemica), poi i personaggi con cui si parla.
-enum Kind { K_PLAYER, K_HOLLOW, K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_LAVANDAIA, K_CAPITANO, K_KINZICA_LOST, K_GALILEO, K_KINZICA, K_UGOLINO, K_ELIA, K_GHELARDI, K_COUNT };
+enum Kind { K_PLAYER, K_HOLLOW, K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_LAVANDAIA, K_CAPITANO, K_KINZICA_LOST, K_GALILEO, K_KINZICA, K_UGOLINO, K_ELIA, K_GHELARDI,
+            K_NINA, K_ELIA_BOY, K_BRUNO, K_ADA, K_TOMMASO, K_COUNT };
+// Chi non combatte: niente armatura, niente guardia.
+inline bool isCivil(Kind k) { return k >= K_UGOLINO; }
 enum State { ST_IDLE, ST_ATTACK, ST_ROLL, ST_BACKSTEP, ST_JUMP, ST_HEAL, ST_HURT, ST_STAGGER, ST_DEAD, ST_REST, ST_ROAR };
 enum AnimId { AN_SLASH_R, AN_SLASH_L, AN_OVERHEAD, AN_THRUST, AN_SWEEP, AN_CAST, AN_CAST_UP, AN_STOMP, AN_LEAP, AN_COUNT };
 enum AtkType {

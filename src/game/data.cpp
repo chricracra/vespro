@@ -160,6 +160,17 @@ static std::vector<KindDef> buildKinds() {
         {{0.62f, 0.63f, 0.66f}, {0.52f, 0.54f, 0.58f}, {0.74f, 0.56f, 0.47f}, {0.35f, 0.36f, 0.40f}, HD_HUMAN, true, false, false, false,
          {0.34f, 0.32f, 0.31f}, 0.0f},
         {}};
+    // La gente dei ricordi e quella che si incontra per strada.
+    auto civil = [&](Kind kind, const char* name, float scale, const Vec3& jacket, const Vec3& cloth, const Vec3& hair) {
+        k[kind] = {name, 1, 1, 0, 0, 0.3f, scale, 0, 0, 0, false, false, WP_SWORD,
+            {jacket, cloth, {0.74f, 0.56f, 0.46f}, {0.60f, 0.55f, 0.50f}, HD_HUMAN, false, false, false, false, hair, 0.0f},
+            {}};
+    };
+    civil(K_NINA, "Nina", 0.66f, {0.86f, 0.62f, 0.14f}, {0.86f, 0.62f, 0.14f}, {0.12f, 0.07f, 0.04f});
+    civil(K_ELIA_BOY, "Elia", 0.93f, {0.16f, 0.24f, 0.44f}, {0.18f, 0.18f, 0.20f}, {0.10f, 0.06f, 0.03f});
+    civil(K_BRUNO, "Bruno", 0.95f, {0.24f, 0.22f, 0.18f}, {0.20f, 0.17f, 0.13f}, {0.66f, 0.65f, 0.62f});
+    civil(K_ADA, "Ada", 0.96f, {0.44f, 0.20f, 0.16f}, {0.36f, 0.30f, 0.26f}, {0.24f, 0.16f, 0.10f});
+    civil(K_TOMMASO, "Tommaso", 0.76f, {0.20f, 0.42f, 0.30f}, {0.16f, 0.18f, 0.24f}, {0.20f, 0.12f, 0.06f});
     return k;
 }
 

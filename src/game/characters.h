@@ -10,7 +10,7 @@
 // Ordine delle ossa: le 13 di Skeleton, poi le 4 a meta di gomiti e ginocchia.
 void skeletonBones(const Skeleton& k, Mat4 out[kBones]);
 
-enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_COUNT };
+enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_CHILD, BUILD_COUNT };
 
 struct Worn {
     const wchar_t* name;           // cartella in assets\chars\clothes
@@ -53,6 +53,8 @@ public:
     SkinnedMesh coat(Build build, const Vec3& colour) const;   // camice aperto
     SkinnedMesh hood(Build build, const Vec3& colour) const;   // cappuccio
     SkinnedMesh statue(const Look& look) const;                // Colosso di marmo
+    SkinnedMesh dress(Build build, const Vec3& colour, const Vec3& trim) const;   // vestito estivo al ginocchio
+    SkinnedMesh apron(Build build, const Vec3& colour) const;  // grembiule
     SkinnedMesh beard(Build build, const Vec3& colour, float length) const;
     // Una persona vestita.
     SkinnedMesh person(const PersonSpec& spec) const;

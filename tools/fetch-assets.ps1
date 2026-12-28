@@ -98,6 +98,7 @@ Get-File "$mpfb/src/mpfb/data/3dobjs/base.obj" (Join-Path $chars 'base.obj') '8E
 Get-File "$mpfb/src/mpfb/data/rigs/standard/weights.game_engine.json" (Join-Path $chars 'weights.game_engine.json') '9F4A773E74CE5BA08415B4F30070338E9F75BAE5971B5075B10CD6B9CAA58473'
 Get-File "$mpfb/LICENSE.ASSETS.md" (Join-Path $chars 'LICENSE.ASSETS.md') 'F6089CBA01CB570A24712B41AB8A586CCD3CC5EF53DC266CA50B95C288956D2C'
 $targets = [ordered]@{
+    'caucasian-female-child'                            = '3E93DE1FBEA3D4F6854648A5C0078F0F966D73F9867D8B6A96473BF2CAC869FD'
     'caucasian-female-young'                            = 'EFDB17514632B2B3F549BF0095CB965A25023AC303D0D6A02A7F7E25DEE6C62E'
     'caucasian-male-old'                                = '88F79ED118401486C6CB718F87A4C6C19F602931C43E7EC81BA1F0BCE0A9637B'
     'caucasian-male-young'                              = '1992D3108F521EFD3F362BD2A84F1E3913893FFEE02E041AA560A44CDA8D724A'

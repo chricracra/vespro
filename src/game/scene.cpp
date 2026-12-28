@@ -107,8 +107,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     const bool recorded = gaitReady() && g.settings.gfx.sculpted && a.state == ST_IDLE && std::fabs(a.speed) > 0.1f;
     Pose pose = evalPose(a, t, g.time, !recorded);
     if (recorded) {
-        const bool civil = a.kind == K_ELIA || a.kind == K_GHELARDI || a.kind == K_UGOLINO;
-        applyGait(pose, a.walkPhase, a.speed, !civil, d.look.shield, a.blocking, a.crouching, saturate(std::fabs(a.speed) / 1.3f),
+        applyGait(pose, a.walkPhase, a.speed, !isCivil(a.kind), d.look.shield, a.blocking, a.crouching, saturate(std::fabs(a.speed) / 1.3f),
                   a.kind == K_MONK || a.kind == K_CONTE || a.kind == K_GALILEO || a.kind == K_KINZICA || a.kind == K_UGOLINO ? 42.0f : 180.0f);
     }
     Skeleton k = buildSkeleton(pos, yaw, d.scale, pose);
@@ -127,7 +126,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
 
     // Le armature di metallo riflettono; vesti, giacche e marmo no.
     const bool marble = a.kind == K_BRUTE;
-    const bool metalArmor = !L.robe && a.kind != K_HOLLOW && a.kind != K_ELIA && !marble;
+    const bool metalArmor = !L.robe && a.kind != K_HOLLOW && !isCivil(a.kind) && !marble;
     const MatId armorMat = marble ? MAT_MARBLE : metalArmor ? MAT_METAL : (L.robe ? MAT_CLOTH : MAT_LEATHER);
     Vec3 cloth_ = L.cloth, jacket = L.armor;
     if (a.kind == K_HOLLOW) {
@@ -333,7 +332,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     }
 
     // Galileo, il Conte e la gente del laboratorio non impugnano armi.
-    if (a.kind == K_GALILEO || a.kind == K_UGOLINO || a.kind == K_ELIA || a.kind == K_GHELARDI) return;
+    if (a.kind == K_GALILEO || isCivil(a.kind)) return;
 
     // Arma (si estende lungo +Z nel sistema della mano)
     const Mat4& h = k.handR;
@@ -828,7 +827,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     // La barra avanza a ogni personaggio pronto.
     auto upload = [&](const SkinnedMesh& mesh) {
         const int id = r.addSkinned(mesh);
-        if (progress) progress(minf(1.0f, ++dressed / 16.0f));
+        if (progress) progress(minf(1.0f, ++dressed / 21.0f));
         return id;
     };
     const ULONGLONG start = GetTickCount64();
@@ -1007,6 +1006,73 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         CharacterLib::append(m, lib.coat(BUILD_WOMAN, {1.55f, 1.58f, 1.60f}));
         gSculpted.add(K_GHELARDI, upload(m));
         eyes(K_GHELARDI, BUILD_WOMAN);
+    }
+
+    // ---- I ricordi del 2019 e la gente che si incontra.
+    {
+        PersonSpec nina;   // otto anni, il vestito giallo della Luminara
+        nina.build = BUILD_CHILD;
+        nina.skin = female;
+        nina.skinTint = {0.98f, 0.90f, 0.84f};
+        nina.wear = {{L"shoes04", {1.3f, 0.35f, 0.30f}}};
+        nina.hair = L"long01";
+        nina.hairTint = {0.62f, 0.40f, 0.24f};
+        nina.brows = L"eyebrow006";
+        nina.eyes = L"brown_eye";
+        SkinnedMesh m = lib.person(nina);
+        CharacterLib::append(m, lib.dress(BUILD_CHILD, kindDef(K_NINA).look.cloth, {0.95f, 0.93f, 0.86f}));
+        gSculpted.add(K_NINA, upload(m));
+        eyes(K_NINA, BUILD_CHILD);
+
+        PersonSpec boy;   // Elia a quindici anni
+        boy.build = BUILD_MAN;
+        boy.skin = young;
+        boy.wear = {{L"male_casualsuit05", {0.70f, 0.85f, 1.15f}}, {L"shoes04"}};
+        boy.hair = L"short01";
+        boy.hairTint = {0.55f, 0.40f, 0.28f};
+        boy.brows = L"eyebrow001";
+        boy.eyes = L"brown_eye";
+        gSculpted.add(K_ELIA_BOY, upload(lib.person(boy)));
+        eyes(K_ELIA_BOY, BUILD_MAN);
+
+        PersonSpec bruno;   // il lumaio
+        bruno.build = BUILD_OLD;
+        bruno.skin = old;
+        bruno.wear = {{L"male_worksuit01", {0.80f, 0.72f, 0.60f}}, {L"shoes01", {0.5f, 0.4f, 0.3f}}};
+        bruno.hair = L"short04";
+        bruno.hairTint = {2.8f, 2.8f, 2.8f};
+        bruno.hairPale = 1.0f;
+        bruno.brows = L"eyebrow001";
+        bruno.eyes = L"grey_eye";
+        SkinnedMesh bm = lib.person(bruno);
+        CharacterLib::append(bm, lib.beard(BUILD_OLD, {0.62f, 0.61f, 0.58f}, 0.07f));
+        gSculpted.add(K_BRUNO, upload(bm));
+        eyes(K_BRUNO, BUILD_OLD);
+
+        PersonSpec ada;   // la fornaia
+        ada.build = BUILD_WOMAN;
+        ada.skin = female;
+        ada.skinTint = {0.92f, 0.80f, 0.70f};
+        ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
+        ada.hair = L"ponytail01";
+        ada.hairTint = {0.70f, 0.48f, 0.34f};
+        ada.brows = L"eyebrow006";
+        ada.eyes = L"brown_eye";
+        SkinnedMesh am = lib.person(ada);
+        CharacterLib::append(am, lib.apron(BUILD_WOMAN, {0.82f, 0.80f, 0.74f}));
+        gSculpted.add(K_ADA, upload(am));
+        eyes(K_ADA, BUILD_WOMAN);
+
+        PersonSpec tommaso;   // suo figlio
+        tommaso.build = BUILD_CHILD;
+        tommaso.skin = young;
+        tommaso.wear = {{L"male_casualsuit03", {0.55f, 0.95f, 0.70f}}, {L"shoes04"}};
+        tommaso.hair = L"short02";
+        tommaso.hairTint = {0.75f, 0.50f, 0.30f};
+        tommaso.brows = L"eyebrow001";
+        tommaso.eyes = L"brown_eye";
+        gSculpted.add(K_TOMMASO, upload(lib.person(tommaso)));
+        eyes(K_TOMMASO, BUILD_CHILD);
     }
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }

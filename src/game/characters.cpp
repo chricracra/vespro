@@ -657,6 +657,7 @@ BodyData* CharacterLib::body(Build build) const {
         {L"caucasian-male-young", L"universal-male-young-minmuscle-minweight"},
         {L"caucasian-male-old", nullptr},
         {L"caucasian-female-young", nullptr},
+        {L"caucasian-female-child", nullptr},
     };
     std::unique_ptr<BodyData> B(new BodyData);
     const std::vector<Vec3>& base = data->base.v;
@@ -700,12 +701,16 @@ BodyData* CharacterLib::body(Build build) const {
     // ---- Posa di gioco (scheletro a riposo: anca 0,96; spalla 1,51; gomito 1,19; mano 0,89; ginocchio 0,50).
     const bool woman = build == BUILD_WOMAN;
     const bool strong = build == BUILD_STRONG;   // solo il corpo sotto l'armatura tiene le spalle larghe
-    const float shoulderHalf = strong ? 0.235f : woman ? 0.212f : 0.216f, shoulderX = strong ? 0.245f : woman ? 0.228f : 0.232f,
-                elbowX = strong ? 0.28f : woman ? 0.268f : 0.272f, wristX = strong ? 0.30f : woman ? 0.292f : 0.295f;
+    const bool child = build == BUILD_CHILD;
+    const float shoulderHalf = strong ? 0.235f : woman ? 0.212f : child ? 0.180f : 0.216f,
+                shoulderX = strong ? 0.245f : woman ? 0.228f : child ? 0.196f : 0.232f,
+                elbowX = strong ? 0.28f : woman ? 0.268f : child ? 0.226f : 0.272f,
+                wristX = strong ? 0.30f : woman ? 0.292f : child ? 0.246f : 0.295f;
     Poser& P = B->poser;
     const Vec3 hip = joint("r-upper-leg"), shoulder = joint("r-shoulder"), neck = joint("neck"), headJ = joint("head");
     const float srcY[6] = {0.0f, hip.y, shoulder.y, neck.y, headJ.y, 1.87f};
-    const float dstY[6] = {0.0f, 0.96f, 1.485f, 1.56f, 1.645f, 1.87f};
+    // Una bambina ha la testa grande: non va schiacciata nelle misure di un adulto (la riporta piccola la scala).
+    const float dstY[6] = {0.0f, 0.96f, 1.485f, 1.56f, 1.645f, child ? 1.645f + (1.87f - headJ.y) : 1.87f};
     std::copy(srcY, srcY + 6, P.srcY);
     std::copy(dstY, dstY + 6, P.dstY);
     P.widen = shoulderHalf / maxf(std::fabs(shoulder.x), 0.05f);
@@ -770,7 +775,8 @@ BodyData* CharacterLib::body(Build build) const {
         }
 
         const Vec3 h = joint(s + "-upper-leg"), kn = joint(s + "-knee"), an = joint(s + "-ankle");
-        const Vec3 th(m * 0.118f, 0.96f, 0), tk(m * 0.12f, 0.50f, 0), ta(m * 0.122f, an.y, -0.025f);
+        const float legX = child ? 0.097f : 0.12f;
+        const Vec3 th(m * (legX - 0.002f), 0.96f, 0), tk(m * legX, 0.50f, 0), ta(m * (legX + 0.002f), an.y, -0.025f);
         const int hipB = side ? B_HIPL : B_HIPR, knB = side ? B_KNL : B_KNR;
         place("thigh" + us, segment(h, kn, th, tk, 1.04f), hipB);
         place("calf" + us, segment(kn, an, tk, ta, 1.04f), knB);
@@ -1248,6 +1254,60 @@ void robeShell(SkinnedMesh& out, const Surf& skin, const Vec3& cloth, const Vec3
     emit(out, cord, MAT_LEATHER, trim * 0.7f);
 }
 
+// Vestito estivo: corpetto senza maniche e gonna a pieghe fino al ginocchio.
+void dressShell(SkinnedMesh& out, const Surf& skin, const Vec3& cloth, const Vec3& trim) {
+    Surf upper = clip(skin, [](const Vec3& p, const Weights& w) {
+        const float torso = minf(minf(p.y - 0.97f, 1.515f - p.y), 0.45f - arm(w));
+        const float sleeve = minf(p.y - 1.395f, arm(w) - 0.45f);   // manichette sulle spalle
+        return minf(maxf(torso, sleeve), 0.5f - w[B_HEAD]);
+    });
+    shell(upper, 0.014f, 8);
+    emit(out, upper, MAT_CLOTH, cloth);
+    rim(out, upper, 0.004f, 0.012f, MAT_CLOTH, trim);
+    float x0, back0, front0;
+    girth(skin, 1.0f, x0, back0, front0);
+    const float cz = (front0 + back0) * 0.5f, hz = (front0 - back0) * 0.5f;
+    Surf skirt = grid(64, 14, only(B_ROOT), [&](float u, float v) {
+        const float a = u * TAU, y = lerpf(1.06f, 0.56f, v);
+        const float flare = std::pow(v, 0.8f), fold = 1.0f + 0.10f * std::sin(a * 15.0f + std::sin(a * 4.0f)) * v;
+        const float rx = lerpf(x0 + 0.018f, x0 + 0.115f, flare) * fold, rz = lerpf(hz + 0.020f, hz + 0.120f, flare) * fold;
+        return Vec3(std::cos(a) * rx, y, cz + std::sin(a) * rz);
+    });
+    skirtWeights(skirt);
+    faceAway(skirt, {0, 0.8f, cz});
+    emit(out, skirt, MAT_CLOTH, cloth);
+    rim(out, skirt, 0.004f, 0.022f, MAT_CLOTH, trim);
+    Surf sash = grid(48, 3, only(B_ROOT), [&](float u, float v) {
+        const float a = u * TAU, bulge = std::sin(v * PI) * 0.008f;
+        return Vec3(std::cos(a) * (x0 + 0.030f + bulge), 1.085f - v * 0.042f, cz + std::sin(a) * (hz + 0.032f + bulge));
+    });
+    faceAway(sash, {0, 1.06f, cz});
+    emit(out, sash, MAT_CLOTH, trim);
+}
+
+// Grembiule da fornaia: pettorina e telo davanti.
+void apronShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
+    float x0, back0, front0, x1, back1, front1;
+    girth(skin, 1.0f, x0, back0, front0);
+    girth(skin, 0.91f, x1, back1, front1);
+    const float wide = maxf(x0, x1), front = maxf(front0, front1), back = minf(back0, back1);
+    const float cz = (front + back) * 0.5f, hz = (front - back) * 0.5f;
+    Surf bib = clip(skin, [](const Vec3& p, const Weights& w) {
+        return minf(minf(p.y - 1.02f, 1.36f - p.y), minf(0.11f - std::fabs(p.x), minf(p.z - 0.02f, 0.4f - arm(w))));
+    });
+    shell(bib, 0.036f, 6);
+    emit(out, bib, MAT_WOOL, colour);
+    Surf cloth = grid(24, 12, only(B_ROOT), [&](float u, float v) {
+        const float a = lerpf(0.55f, PI - 0.55f, u), y = lerpf(1.05f, 0.56f, v);
+        const float rx = lerpf(wide + 0.050f, wide + 0.075f, v), rz = lerpf(hz + 0.056f, hz + 0.095f, v);
+        return Vec3(std::cos(a) * rx, y, cz + std::sin(a) * rz);
+    });
+    skirtWeights(cloth);
+    faceAway(cloth, {0, 0.8f, cz});
+    emit(out, cloth, MAT_WOOL, colour);
+    rim(out, cloth, 0.004f, 0.012f, MAT_WOOL, colour * 0.8f);
+}
+
 // Camice: aperto davanti a V, maniche lunghe, fino al ginocchio.
 void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     auto opening = [](float y) { return 0.024f + 0.062f * saturate((y - 1.05f) / 0.42f); };
@@ -1388,6 +1448,20 @@ SkinnedMesh CharacterLib::robe(const Look& L, Build build) const {
     SkinnedMesh out;
     const BodyData* b = body(build);
     if (b) robeShell(out, b->skin, L.cloth, L.trim * 0.8f);
+    return out;
+}
+
+SkinnedMesh CharacterLib::dress(Build build, const Vec3& colour, const Vec3& trim) const {
+    SkinnedMesh out;
+    const BodyData* b = body(build);
+    if (b) dressShell(out, b->skin, colour, trim);
+    return out;
+}
+
+SkinnedMesh CharacterLib::apron(Build build, const Vec3& colour) const {
+    SkinnedMesh out;
+    const BodyData* b = body(build);
+    if (b) apronShell(out, b->skin, colour);
     return out;
 }
 

@@ -2081,6 +2081,36 @@ int runCity(const std::wstring& dir, float every) {
             r.screenshot(dir + L"\\" + shotName + L".png");
             r.present(false);
         }
+        // La sera dei fuochi, il ricordo piu carico (particelle, lampi, acqua): qui si simula oltre a disegnare.
+        g.spawnActors();
+        g.mode = M_PLAY;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        g.startMemory(MEM_FALL);
+        r.resetHistory();
+        {
+            GameInput still{};
+            LARGE_INTEGER t0, t1;
+            double worst = 0, sum = 0;
+            int frames = 0;
+            r.finish();
+            for (int i = 0; i < 720; i++) {   // dodici secondi di gioco
+                window.pump();
+                g.mode = M_PLAY;
+                QueryPerformanceCounter(&t0);
+                g.update(still, kStep);
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+                QueryPerformanceCounter(&t1);
+                const double ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart;
+                if (i >= 60) {
+                    sum += ms;
+                    worst = std::max(worst, ms);
+                    frames++;
+                }
+            }
+            logf("Ricordo dei fuochi (%dx%d): media %.2f ms, peggiore %.2f ms", r.width(), r.height(), sum / frames, worst);
+            for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+        }
         r.shutdown();
         window.destroy();
         return 0;

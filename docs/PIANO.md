@@ -29,15 +29,16 @@ contributors» in CREDITI, README e nel gioco.
 - **Salvataggio**: nuova versione; i vecchi non si caricano nella città nuova e non si cancellano.
 
 ### Tappe
-- [ ] 1. Mappa scaricata, caricata e disegnata (volumi), camminabile, con collisioni
-- [ ] 2. Fetta finita: Lungarni, Ponte di Mezzo, una via laterale, al livello finale; misurare a
+- [x] 1. Mappa scaricata, caricata e disegnata (volumi), camminabile, con collisioni
+- [x] 2. Fetta finita: Lungarni, Ponte di Mezzo, una via laterale, al livello finale; misurare a
       1440p, guardare le foto lungo le strade, consultare l'advisor
-- [ ] 3. Resto della città e monumenti; foto lungo il grafo ogni 15–20 m nelle due direzioni
-- [ ] 4. Gioco sulla mappa: lumini, nemici, arene (ponte rettangolare), ponti chiusi prima del Campione
-- [ ] 5. Storia: prologo e ricordi con Nina, radio di Marta, Ada, Bruno, due boss nuovi, finali
-- [ ] 6. Materiali: intonaco scrostato su mattone, colature, sporco alla base, texture nuove; meno
-      spigoli su colonne, archi, personaggi; oggetti CC0 (Poly Haven) se c'è tempo
-- [ ] 7. Test aggiornati (bot sul grafo), README, CREDITI, stima della durata (dichiarata come stima)
+- [x] 3. Resto della città e monumenti; foto lungo il grafo (ogni 45 m, non ogni 15–20: 266 foto)
+- [x] 4. Gioco sulla mappa: lumini, nemici, arene (ponte rettangolare), ponti chiusi prima del Campione
+- [x] 5. Storia: prologo e ricordi con Nina, radio di Marta, Ada, Bruno, due boss nuovi, finali
+- [x] 6. Materiali: intonaco scrostato su mattone, colature, sporco alla base, lastricato nuovo,
+      usura di terreno e tetti, finestre con interni, spalle dei civili, foglie ritagliate. Oggetti CC0
+      scaricati: nessuno (solo texture)
+- [x] 7. Test aggiornati (bot sul grafo), README, CREDITI, stima della durata (dichiarata come stima)
 
 ## Fasi precedenti (consegnate il 28/12/2026)
 

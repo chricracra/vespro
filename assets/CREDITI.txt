@@ -1,3 +1,7 @@
+Mappa di Pisa (map/pisa.txt): (c) OpenStreetMap contributors, licenza ODbL 1.0
+  https://www.openstreetmap.org/copyright  (estratta con tools/fetch-map.ps1; chi ridistribuisce il file o
+  una sua versione modificata deve farlo con la stessa licenza).
+
 Texture e cieli da https://polyhaven.com - licenza CC0 1.0 (pubblico dominio).
 
 textures/soil : https://polyhaven.com/a/brown_mud_rocks_01

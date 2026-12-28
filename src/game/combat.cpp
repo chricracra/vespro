@@ -313,6 +313,7 @@ void Game::updateAttack(int i, float dt) {
                 return;
             }
             a.cooldown = d.boss ? rng.range(a.phase ? 0.15f : 0.4f, a.phase ? 0.7f : 1.1f) : rng.range(0.6f, 1.7f);
+            a.cooldown *= difficulty().pause;
         }
     }
 }
@@ -342,6 +343,9 @@ void Game::damage(int target, float dmg, float poise, const Vec3& from, int flag
     Actor& v = actors[target];
     if (!v.alive()) return;
     const KindDef& d = kindDef(v.kind);
+    // La difficolta agisce qui, sui danni: la vita dei nemici resta quella, cosi si puo cambiare a meta partita.
+    if (target == 0) dmg *= difficulty().taken;
+    else if (attacker == 0) dmg *= difficulty().dealt;
     Vec3 chest = v.pos + Vec3(0, v.height() * 0.55f, 0);
     Vec3 toSource = from - v.pos;
     toSource.y = 0;

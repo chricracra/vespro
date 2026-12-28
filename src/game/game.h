@@ -168,6 +168,8 @@ public:
     int level() const { return vigor + endurance + strength - 29; }
     int levelCost() const { return 60 + level() * 45; }
     float damageScale() const { return (1.0f + (strength - 10) * 0.08f) * (story.count == CT_HUNGER ? 1.2f : 1.0f); }
+    const Difficulty& difficulty() const { return difficultyOf(settings.difficulty); }
+    void cycleDifficulty(int dir) { settings.difficulty = (settings.difficulty + dir + kDifficulties) % kDifficulties; }
     void toTitle();
     void showToast(const std::string& s);
     Interact interactTarget(int* index) const;

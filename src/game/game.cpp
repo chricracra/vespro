@@ -559,6 +559,7 @@ std::vector<std::string> Game::menuItems() const {
     case M_TITLE:
         if (hasSave()) v.push_back("Continua");
         v.push_back(confirmNew ? "Confermi? La partita salvata sarà persa" : "Nuova partita");
+        v.push_back(std::string("Difficoltà: ") + difficulty().name);
         v.insert(v.end(), {"Opzioni", "Comandi", "Esci"});
         break;
     case M_PAUSE:
@@ -584,6 +585,7 @@ std::vector<std::string> Game::menuItems() const {
              "Volume effetti: " + std::to_string(settings.sfx),
              "Sensibilità camera: " + std::to_string(settings.sensitivity),
              "Inverti asse Y: " + onOff(settings.invertY),
+             std::string("Difficoltà: ") + difficulty().name,
              "Indietro"};
         break;
     }
@@ -703,6 +705,11 @@ void Game::updateMenu(const GameInput& in) {
         audio::play(SFX_UI_MOVE);
     }
     if (optionPage() && (in.left || in.right) && menuSel < n - 1) menuAdjust(menuSel, in.left ? -1 : 1);
+    if (mode == M_TITLE && (in.left || in.right) && menuSel == (hasSave() ? 2 : 1)) {
+        cycleDifficulty(in.left ? -1 : 1);
+        saveSettings();
+        audio::play(SFX_UI_MOVE);
+    }
 
     if (in.confirm) {
         menuActivate(menuSel);
@@ -759,6 +766,7 @@ void Game::menuAdjust(int i, int dir) {
         case 7: settings.sfx = step(settings.sfx, 0, 10); break;
         case 8: settings.sensitivity = step(settings.sensitivity, 1, 10); break;
         case 9: settings.invertY = !settings.invertY; break;
+        case 10: cycleDifficulty(dir); break;
         default: return;
         }
     }
@@ -776,9 +784,12 @@ void Game::menuActivate(int i) {
             if (save && !confirmNew) confirmNew = true;
             else newGame();
         } else if (k == 1) {
+            cycleDifficulty(1);
+            saveSettings();
+        } else if (k == 2) {
             returnMode = M_TITLE;
             openMode(M_OPTIONS);
-        } else if (k == 2) {
+        } else if (k == 3) {
             returnMode = M_TITLE;
             openMode(M_CONTROLS);
         } else {
@@ -1129,10 +1140,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\ndifficulty=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage, settings.difficulty);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1167,5 +1178,6 @@ void Game::loadSettings() {
         else if (k == "sfx") settings.sfx = range(0, 10);
         else if (k == "sensitivity") settings.sensitivity = range(1, 10);
         else if (k == "inverty") settings.invertY = v != 0;
+        else if (k == "difficulty") settings.difficulty = range(0, kDifficulties - 1);
     }
 }

@@ -30,6 +30,8 @@ static void menu(Game& g, Renderer& r, float s) {
         }
         r.text(m.x + m.w * 0.5f, m.y + (m.h - size) * 0.5f, size, items[i].c_str(),
                sel ? rgba(255, 232, 180) : rgba(200, 192, 180), 1);
+        if (sel && items[i].rfind("Difficoltà:", 0) == 0)   // sotto l'elenco, che cosa cambia
+            r.text(m.x + m.w * 0.5f, rects.back().y + rects.back().h + 8 * s, 18 * s, g.difficulty().note, rgba(170, 205, 215), 1);
     }
 }
 

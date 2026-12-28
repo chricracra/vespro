@@ -68,6 +68,13 @@ int World::addBox(float x, float z, float hx, float hz, float yaw, float height,
     return (int)colliders.size() - 1;
 }
 
+void World::releaseGeometry() {
+    for (StaticChunk& c : chunks) c.mesh = MeshData();
+    for (ModuleDef& m : modules) m.mesh = MeshData();
+    copies = std::vector<StaticCopy>();
+    grass = std::vector<GrassBlade>();
+}
+
 void World::indexColliders() {
     wallGrid.clear();
     colliderGrid.clear();

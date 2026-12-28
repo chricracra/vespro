@@ -283,6 +283,7 @@ static void testClosure(Report& rep, const World& w) {
 static void testReach(Report& rep) {    rep.line("\n== Portata degli attacchi (C = colpito, - = mancato) ==");
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     testClosure(rep, g.world);
     rep.line("");
     for (int kind = 0; kind < K_COUNT; kind++) {
@@ -355,6 +356,7 @@ static void testDefence(Report& rep) {
     rep.line("\n== Difesa ==");
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     Bot bot{g, {}};
 
     duel(g, bot, 0.1f, [] {});
@@ -397,10 +399,11 @@ static void stage(Game& g, Bot& bot, float dist, float enemyYaw, bool aware) {
 }
 static float wounds(const Game& g, int i = 1) { return g.actors[i].maxHp - g.actors[i].hp; }
 
-static void testTechniques(Report& rep) {
+static void testTechniques(Report& rep, const std::wstring& dir) {
     rep.line("\n== Tecniche ==");
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     Bot bot{g, {}};
     auto press = [&](bool GameInput::*key) {
         bot.in.*key = true;
@@ -571,12 +574,48 @@ static void testTechniques(Report& rep) {
     rep.check(g.debris.empty(), "le schegge svaniscono");
     g.spawnActors();
     rep.check(!g.broken[barrel] && g.world.colliders[g.world.props[barrel].collider].enabled, "al riposo gli oggetti tornano interi");
+    // Difficolta: «Normale» non cambia niente, gli altri livelli spostano i danni nel verso giusto.
+    const Difficulty& normal = difficultyOf(kNormal);
+    rep.check(g.settings.difficulty == kNormal && normal.taken == 1.0f && normal.dealt == 1.0f && normal.pause == 1.0f,
+              "si parte da «Normale», che non cambia i danni");
+    float taken[kDifficulties], dealt[kDifficulties];
+    for (int k = 0; k < kDifficulties; k++) {
+        stage(g, bot, 1.4f, PI, true);
+        g.settings.difficulty = k;
+        const float hp = g.player().hp;
+        g.damage(0, 20, 0, g.actors[1].pos, DF_UNPARRYABLE, 1);
+        taken[k] = hp - g.player().hp;
+        g.damage(1, 100, 0, g.player().pos, DF_HEAVY, 0);
+        dealt[k] = wounds(g);
+    }
+    rep.check(std::fabs(taken[kNormal] - 20) < 0.01f && std::fabs(dealt[kNormal] - 100) < 0.01f, "a Normale i danni sono quelli di sempre");
+    rep.check(taken[0] < taken[1] && taken[1] < taken[2] && taken[2] < taken[3], "salendo di livello i nemici fanno piu male");
+    rep.check(dealt[0] > dealt[1] && dealt[1] > dealt[2] && dealt[2] > dealt[3], "salendo di livello se ne fa di meno");
+
+    // La scelta si ricorda; un file di impostazioni di prima, che non la nomina, vale «Normale».
+    CreateDirectoryW(dir.c_str(), nullptr);
+    g.saveDir = dir;
+    g.persist = true;
+    g.settings.difficulty = 3;
+    g.saveSettings();
+    g.settings = Settings();
+    g.loadSettings();
+    rep.check(g.settings.difficulty == 3, "la difficolta scelta si salva con le impostazioni");
+    if (FILE* f = _wfopen((dir + L"\\settings.txt").c_str(), L"wb")) {
+        fputs("master=5\n", f);
+        fclose(f);
+    }
+    g.settings = Settings();
+    g.loadSettings();
+    rep.check(g.settings.master == 5 && g.settings.difficulty == kNormal, "senza quella riga si gioca a Normale");
+    g.persist = false;
 }
 // Rinascendo a una lanterna nessuno deve aggredire il giocatore fermo.
 static void testLanterns(Report& rep) {
     rep.line("\n== Lanterne ==");
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     Bot bot{g, {}};
     for (int k = 0; k < (int)g.world.lanterns.size(); k++) {
         g.curLantern = k;
@@ -597,6 +636,7 @@ static void testBossDeath(Report& rep) {
     rep.line("\n== Morte contro un boss ==");
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     Bot bot{g, {}};
     bot.newGame();
     g.curLantern = 1;
@@ -676,6 +716,7 @@ static void testInput(Report& rep) {
     w.usePad = false;
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     g.god = true;   // qui si verificano i comandi: i nemici non devono interrompere
     g.screenW = 1280;
     g.screenH = 720;
@@ -803,6 +844,7 @@ static void testGame(Report& rep, const std::wstring& dir) {
     DeleteFileW((dir + L"\\save_citta.txt").c_str());
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     g.persist = true;
     g.saveDir = dir;
     Bot bot{g, {}};
@@ -1097,6 +1139,7 @@ static void testGame(Report& rep, const std::wstring& dir) {
 
     static Game g2;
     g2.init(false);
+    g2.world.releaseGeometry();
     g2.persist = true;
     g2.saveDir = dir;
     bool bosses = g2.loadGame();
@@ -1188,6 +1231,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
 
     static Game g;
     g.init(false);
+    g.world.releaseGeometry();
     g.persist = true;
     g.saveDir = dir;
     g.god = true;
@@ -1245,6 +1289,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
     g.saveGame();
     static Game g2;
     g2.init(false);
+    g2.world.releaseGeometry();
     g2.persist = true;
     g2.saveDir = dir;
     const bool loaded = g2.loadGame();
@@ -1355,6 +1400,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
         g.saveGame();
         static Game g3;
         g3.init(false);
+        g3.world.releaseGeometry();
         g3.saveDir = dir;
         rep.check(g3.loadGame() && g3.story.hasSeen(SEEN_PROLOGUE), "una partita di prima del prologo non ricomincia dal 2019");
     }
@@ -1420,7 +1466,7 @@ int runTests(const std::wstring& dir) {
     if (!rep.f) return 2;
     testReach(rep);
     testDefence(rep);
-    testTechniques(rep);
+    testTechniques(rep, dir);
     testLanterns(rep);
     testInput(rep);
     testBossDeath(rep);
@@ -1449,6 +1495,7 @@ int runMemories(const std::wstring& dir) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1600;
@@ -1582,6 +1629,7 @@ int runScenes(const std::wstring& dir) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1280;
@@ -1697,6 +1745,7 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1280;
@@ -1850,6 +1899,9 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
 
     run(1.5f);
     shot(L"01_titolo");
+    g.menuSel = g.hasSave() ? 2 : 1;
+    shot(L"01b_titolo_difficolta");
+    g.menuSel = 0;
     // L'introduzione, un'inquadratura alla volta.
     g.newGame();
     if (g.memory) g.endMemory();   // dal prologo all'introduzione
@@ -1976,6 +2028,9 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     g.mode = M_OPTIONS;
     g.returnMode = M_PAUSE;
     shot(L"25_opzioni");
+    g.menuSel = 10;
+    shot(L"25c_opzioni_difficolta");
+    g.menuSel = 0;
     g.mode = M_GRAPHICS;
     shot(L"25b_effetti_grafici");
     g.mode = M_CONTROLS;
@@ -2082,6 +2137,7 @@ int runCity(const std::wstring& dir, float every) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     r.applySettings(g.settings.gfx);
     r.finish();
     QueryPerformanceCounter(&b);
@@ -2300,6 +2356,7 @@ int runMotion(const std::wstring& dir) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1280;
@@ -2420,6 +2477,7 @@ int runCharacters(const std::wstring& dir) {
     g.god = true;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
+    g.world.releaseGeometry();
     g.screenW = 1280;
     g.screenH = 720;
     Bot bot{g, {}};

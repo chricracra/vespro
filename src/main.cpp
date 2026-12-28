@@ -64,11 +64,7 @@ static int runGame(bool forceWindowed) {
     static Game game;
     game.init(true);
     uploadWorld(renderer, game.world);
-    // La copia in memoria dei muri non serve piu: sta gia sulla scheda video.
-    for (StaticChunk& c : game.world.chunks) c.mesh = MeshData();
-    for (ModuleDef& m : game.world.modules) m.mesh = MeshData();
-    game.world.copies = std::vector<StaticCopy>();
-    game.world.grass = std::vector<GrassBlade>();
+    game.world.releaseGeometry();   // sta gia sulla scheda video
     audio::init();
 
     InputMapper mapper;

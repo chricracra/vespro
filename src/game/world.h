@@ -129,6 +129,8 @@ struct World {
     Vec3 towerBase;
 
     void build();
+    // La copia in memoria di muri e modelli e grossa: si libera quando sta sulla scheda video, o se non si disegna.
+    void releaseGeometry();
     float ground(float x, float z) const;
     // 'feet': quota dei piedi; chi sta abbastanza in alto scavalca gli ostacoli bassi.
     void collide(Vec3& pos, float radius, float feet = -1e9f) const;

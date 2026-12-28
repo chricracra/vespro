@@ -188,7 +188,6 @@ void Game::placeDialog(int id, const Vec3* focus) {
         nina.speed = 0;
     }
     if (focus) {
-        const Vec3 mid = (p.pos + *focus) * 0.5f;
         Vec3 line = *focus - p.pos;
         line.y = 0;
         if (length(line) < 0.3f) line = {0, 0, 1};

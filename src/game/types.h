@@ -161,8 +161,28 @@ struct GameInput {
     }
 };
 
+// Livelli di difficolta. «Normale» e il gioco cosi com'e stato bilanciato: tutti i fattori a 1.
+struct Difficulty {
+    const char* name;
+    float taken;        // danni subiti
+    float dealt;        // danni inflitti
+    float pause;        // pausa dei nemici fra un attacco e l'altro (il caricamento del colpo non cambia)
+    const char* note;   // la riga di spiegazione nei menu
+};
+constexpr int kDifficulties = 4, kNormal = 1;
+inline const Difficulty& difficultyOf(int i) {
+    static const Difficulty d[kDifficulties] = {
+        {"Facile", 0.6f, 1.35f, 1.35f, "Colpi più leggeri e nemici che esitano: per godersi la storia."},
+        {"Normale", 1.0f, 1.0f, 1.0f, "Il Vespro com'è stato pensato."},
+        {"Difficile", 1.35f, 0.85f, 0.75f, "Ogni errore si paga, e i nemici incalzano."},
+        {"Incubo", 1.8f, 0.72f, 0.55f, "Pochi colpi bastano. Per chi conosce già ogni mossa."},
+    };
+    return d[i < 0 || i >= kDifficulties ? kNormal : i];
+}
+
 struct Settings {
     GraphicsSettings gfx;
+    int difficulty = kNormal;   // si cambia quando si vuole, dal titolo o dalle opzioni
     int master = 8, music = 6, sfx = 8;
     int sensitivity = 5;
     bool invertY = false;

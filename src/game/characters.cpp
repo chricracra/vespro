@@ -1198,7 +1198,15 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
                 offsets.insert(offsets.end(), sum, sum + EXPR_COUNT);
             }
         const size_t firstVertex = out.v.size();
-        addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
+        // La maglia che va sotto l'armatura: dietro i teli della sopravveste si toglie, o sbuca fra le gambe.
+        std::vector<Obj::Tri> shown = proxy.obj.tri;
+        if (piece.squeeze > 0)
+            shown.erase(std::remove_if(shown.begin(), shown.end(), [&](const Obj::Tri& t) {
+                            const Vec3 c = (p[t.v[0]] + p[t.v[1]] + p[t.v[2]]) * (1.0f / 3.0f);
+                            const float half = lerpf(0.100f, 0.152f, saturate((1.012f - c.y) / 0.427f));
+                            return c.y > 0.55f && c.y < 1.035f && std::fabs(c.x) < half + 0.004f;
+                        }), shown.end());
+        addTextured(out, p, w, shown, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
                     piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : piece.pale, piece.slot == TINT_CLOTH ? spec.grime : 0.0f,
                     moves, offsets);
         if (piece.metal >= 0)
@@ -1560,31 +1568,64 @@ void dressShell(SkinnedMesh& out, const Surf& skin, const Vec3& cloth, const Vec
     emit(out, sash, MAT_CLOTH, trim);
 }
 
-// Grembiule da fornaia: pettorina e telo davanti.
+// Grembiule da fornaia: pettorina con le spalline, fascia in vita e telo lungo davanti.
 void apronShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     float x0, back0, front0, x1, back1, front1;
     girth(skin, 1.0f, x0, back0, front0);
     girth(skin, 0.91f, x1, back1, front1);
     const float wide = maxf(x0, x1), front = maxf(front0, front1), back = minf(back0, back1);
     const float cz = (front + back) * 0.5f, hz = (front - back) * 0.5f;
+    float waist, waistBack, waistFront;   // la vita, piu' stretta dei fianchi
+    girth(skin, 1.05f, waist, waistBack, waistFront);
     Surf bib = clip(skin, [](const Vec3& p, const Weights& w) {
-        return minf(minf(p.y - 1.02f, 1.36f - p.y), minf(0.11f - std::fabs(p.x), minf(p.z - 0.02f, 0.4f - arm(w))));
+        return minf(minf(p.y - 1.02f, 1.34f - p.y), minf(0.125f - std::fabs(p.x), minf(p.z - 0.02f, 0.4f - arm(w))));
     });
-    shell(bib, 0.036f, 6);
+    shell(bib, 0.052f, 12);
     emit(out, bib, MAT_WOOL, colour);
-    Surf cloth = grid(24, 12, only(B_ROOT), [&](float u, float v) {
-        const float a = lerpf(0.55f, PI - 0.55f, u), y = lerpf(1.05f, 0.56f, v);
-        const float rx = lerpf(wide + 0.050f, wide + 0.075f, v), rz = lerpf(hz + 0.056f, hz + 0.095f, v);
+    rim(out, bib, 0.004f, 0.014f, MAT_WOOL, colour * 0.72f);
+    // Le spalline: dagli angoli della pettorina, sopra le spalle, fino alla vita sulla schiena.
+    float top = 1.38f, chest = 0.10f;
+    for (size_t i = 0; i < skin.p.size(); i++) {
+        const Vec3& p = skin.p[i];
+        if (std::fabs(std::fabs(p.x) - 0.10f) > 0.02f || arm(skin.w[i]) > 0.3f || headness(skin.w[i]) > 0.3f) continue;
+        top = maxf(top, p.y);
+        if (std::fabs(p.y - 1.32f) < 0.02f) chest = maxf(chest, p.z);
+    }
+    for (float side : {-1.0f, 1.0f}) {
+        std::vector<Vec3> path;
+        const Vec3 a(side * 0.105f, 1.325f, chest + 0.056f), b(side * 0.120f, top + 0.060f, chest * 0.6f),
+            c(side * 0.100f, top + 0.045f, waistBack - 0.052f), d(side * 0.030f, 1.06f, waistBack - 0.036f);
+        for (int i = 0; i <= 16; i++) {
+            const float t = i / 16.0f, s = 1 - t;
+            path.push_back(a * (s * s * s) + b * (3 * s * s * t) + c * (3 * s * t * t) + d * (t * t * t));
+        }
+        Surf strap = grid(6, 16, only(B_TORSO), [&](float u, float v) {
+            const int i = (int)(v * 16 + 0.5f);
+            return path[i] + Vec3(std::cos(u * TAU) * 0.018f, 0, std::sin(u * TAU) * 0.007f);
+        });
+        emit(out, strap, MAT_WOOL, colour * 0.9f);
+    }
+    // La fascia segue la vita, che e' piu' stretta dei fianchi.
+    const float wz = (waistFront + waistBack) * 0.5f, wh = (waistFront - waistBack) * 0.5f;
+    Surf band = grid(48, 3, only(B_ROOT), [&](float u, float v) {
+        const float a = u * TAU, bulge = std::sin(v * PI) * 0.006f;
+        return Vec3(std::cos(a) * (waist + 0.030f + bulge), 1.070f - v * 0.048f, wz + std::sin(a) * (wh + 0.040f + bulge));
+    });
+    faceAway(band, {0, 1.045f, wz});
+    emit(out, band, MAT_WOOL, colour * 0.82f);
+    Surf cloth = grid(24, 14, only(B_ROOT), [&](float u, float v) {
+        const float a = lerpf(0.36f, PI - 0.36f, u), y = lerpf(1.05f, 0.44f, v);
+        const float fold = 1.0f + 0.05f * std::sin(a * 11.0f) * v;
+        const float rx = lerpf(wide + 0.054f, wide + 0.095f, v) * fold, rz = lerpf(hz + 0.064f, hz + 0.120f, v) * fold;
         return Vec3(std::cos(a) * rx, y, cz + std::sin(a) * rz);
     });
     skirtWeights(cloth);
     faceAway(cloth, {0, 0.8f, cz});
     emit(out, cloth, MAT_WOOL, colour);
-    rim(out, cloth, 0.004f, 0.012f, MAT_WOOL, colour * 0.8f);
+    rim(out, cloth, 0.004f, 0.018f, MAT_WOOL, colour * 0.72f);
 }
-
 // Camice: aperto davanti a V, maniche lunghe, fino al ginocchio.
-void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
+void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour, float hem = 0.53f, float puff = 0.030f) {
     auto opening = [](float y) { return 0.024f + 0.062f * saturate((y - 1.05f) / 0.42f); };
     Surf upper = clip(skin, [&](const Vec3& p, const Weights& w) {
         const float covered = maxf(p.y - 0.97f, arm(w) - 0.5f);
@@ -1592,7 +1633,7 @@ void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
         if (p.z > 0.0f && arm(w) < 0.5f) keep = minf(keep, std::fabs(p.x) - opening(p.y));
         return keep;
     });
-    shell(upper, 0.030f, 3);
+    shell(upper, puff, 3);
     emit(out, upper, MAT_WOOL, colour);
     rim(out, upper, 0.005f, 0.014f, MAT_WOOL, colour * 0.85f);
 
@@ -1602,9 +1643,10 @@ void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     const float wide = maxf(x0, x1), front = maxf(front0, front1), back = minf(back0, back1);
     const float cz = (front + back) * 0.5f, hz = (front - back) * 0.5f, gap = 0.30f;
     Surf skirt = grid(48, 12, only(B_ROOT), [&](float u, float v) {
-        const float a = PI * 0.5f + gap + u * (TAU - 2 * gap), y = lerpf(1.03f, 0.53f, v);
-        const float flare = std::pow(v, 0.8f);
-        const float rx = lerpf(wide + 0.045f, 0.245f, flare), rz = lerpf(hz + 0.048f, 0.215f, flare);
+        const float a = PI * 0.5f + gap + u * (TAU - 2 * gap), y = lerpf(1.03f, hem, v);
+        const float flare = std::pow(v, 0.8f), grow = saturate((1.03f - hem) / 0.50f);
+        const float rx = lerpf(wide + puff + 0.015f, lerpf(wide + puff + 0.030f, 0.245f, grow), flare),
+                    rz = lerpf(hz + puff + 0.018f, lerpf(hz + puff + 0.032f, 0.215f, grow), flare);
         return Vec3(std::cos(a) * rx, y, cz + std::sin(a) * rz);
     });
     skirtWeights(skirt);
@@ -1725,8 +1767,8 @@ void hoodShell(SkinnedMesh& out, const Vec3& head, const Vec3& half, const Vec3&
         return p;
     });
     for (size_t i = 0; i < hood.p.size(); i++) {
-        const float h = smooth01((hood.p[i].y - 1.53f) / 0.12f);
-        hood.w[i] = blend(B_TORSO, h, B_HEAD);
+        const float h = smooth01((hood.p[i].y - (head.y - 0.14f)) / 0.10f);   // sopra il mento segue la testa, o il cranio sbuca
+        hood.w[i] = blend(B_HEAD, h, B_TORSO);
     }
     faceAway(hood, {head.x, head.y - 0.02f, head.z - 0.01f});
     emit(out, hood, MAT_WOOL, colour);
@@ -1780,10 +1822,10 @@ SkinnedMesh CharacterLib::beard(Build build, const Vec3& colour, float length, F
     return out;
 }
 
-SkinnedMesh CharacterLib::coat(Build build, const Vec3& colour) const {
+SkinnedMesh CharacterLib::coat(Build build, const Vec3& colour, float hem, float puff) const {
     SkinnedMesh out;
     const BodyData* b = body(build);
-    if (b) coatShell(out, b->skin, colour);
+    if (b) coatShell(out, b->skin, colour, hem, puff);
     return out;
 }
 

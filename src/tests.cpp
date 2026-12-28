@@ -2905,6 +2905,11 @@ int runGallery(const std::wstring& dir) {
             a.t = until;
         }
         shot(L"a_" + wide(act.name));
+        if (act.state == ST_DEAD) {   // rasoterra: un corpo che galleggia si vede solo da qui
+            aim(a, 1.57f, 3.0f, 0.22f, 0.18f);
+            settle(2);
+            shot(L"a_" + wide(act.name) + L"_raso");
+        }
     }
     // Elia di spalle, alla distanza da cui lo si vede giocando.
     for (int moving = 0; moving < 2; moving++) {

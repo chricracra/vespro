@@ -631,17 +631,21 @@ void mask(SkinnedMesh& out, const Measures& m, const Vec3& porcelain) {
 
 float headRadius(const Measures& m, float angle, float y);
 
-// La coppola: il bordo segue il cranio, la calotta e' schiacciata in avanti sulla visiera.
+// La coppola: ogni giro segue il cranio, sbalza solo davanti, sopra la visiera.
 void flatCap(SkinnedMesh& out, const Measures& m, const Vec3& colour) {
     const Weights head = only(B_HEAD);
-    const float base = m.eye + 0.058f, height = m.hc.y + m.hh.y + 0.022f - base;
-    auto fit = [&](float a) { return headRadius(m, a, base + 0.008f) + 0.011f; };
-    Surf s = lathe({0, 0, m.hc.z}, {{1.0f, 0.0f}, {1.09f, 0.32f}, {1.04f, 0.66f}, {0.72f, 0.93f}, {0.001f, 1.0f}}, 36, head,
-                   [&](const Vec3& p, float a, int i) {
-                       const float h = p.y, front = maxf(0.0f, std::cos(a)) * (i >= 1 && i < 4 ? 0.022f : 0.0f);
-                       const float r = fit(a) * length(Vec3(p.x, 0, p.z - m.hc.z));
-                       return Vec3(std::sin(a) * r, base + h * height - 0.024f * std::cos(a) * h, m.hc.z + std::cos(a) * r + front);
-                   });
+    const float base = m.eye + 0.058f, crown = m.hc.y + m.hh.y;
+    auto fit = [&](float a) { return headRadius(m, a, base + 0.008f) + 0.013f; };
+    auto ring = [&](float a, int i) {
+        const float y = i == 0 ? base : i == 1 ? base + 0.016f : i == 2 ? lerpf(base, crown, 0.55f) : i == 3 ? crown - 0.004f
+                        : i == 4 ? crown + 0.018f : crown + 0.024f;
+        const float k = i == 0 ? 1.0f : i == 1 ? 1.08f : i == 2 ? 1.03f : i == 3 ? 0.86f : i == 4 ? 0.52f : 0.001f;
+        const float front = maxf(0.0f, std::cos(a)) * (i == 1 || i == 2 ? 0.022f : i == 3 ? 0.012f : 0.0f);
+        const float tilt = 0.020f * std::cos(a) * saturate((y - base) / (crown - base)) * minf(k, 1.0f);
+        return Vec3(std::sin(a) * fit(a) * k, y - tilt, m.hc.z + std::cos(a) * fit(a) * k + front);
+    };
+    Surf s = lathe({0, 0, m.hc.z}, {{1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {0.001f, 5}}, 40, head,
+                   [&](const Vec3&, float a, int i) { return ring(a, i); });
     emit(out, s, MAT_WOOL, colour);
     std::vector<Vec3> in, edge, band;
     for (int i = 0; i <= 10; i++) {
@@ -748,8 +752,9 @@ void kerchief(SkinnedMesh& out, const Measures& m, const Vec3& cloth) {
     // Il punto della tela nella direzione 'a': i primi anelli seguono il cranio, gli ultimi chiudono la calotta.
     auto drape = [&](float a, int ring, float out) {
         const float low = edge(a), high = maxf(low + 0.012f, crown - 0.045f);
-        const float y = ring <= 4 ? lerpf(low, high, ring / 4.0f) : ring == 5 ? crown - 0.016f : ring == 6 ? crown + 0.006f : crown + 0.012f;
-        const float wide = headRadius(m, a, ring <= 4 ? y : high) + 0.010f + out;
+        const float y = ring <= 4 ? lerpf(low, high, ring / 4.0f) : ring == 5 ? crown - 0.004f : ring == 6 ? crown + 0.024f : crown + 0.032f;
+        // Dietro e in cima la tela sta larga: sotto ci sono i capelli raccolti.
+        const float wide = headRadius(m, a, ring <= 4 ? y : high) + 0.012f + 0.020f * maxf(0.0f, -std::cos(a)) + out;
         const float r = wide * (ring <= 4 ? 1.0f : ring == 5 ? 0.80f : ring == 6 ? 0.46f : 0.001f);
         const float back = maxf(0.0f, -std::cos(a));
         const float fold = 0.0035f * std::sin(a * 9.0f + ring * 1.3f) * back + 0.0016f * std::sin(a * 23.0f);
@@ -761,12 +766,57 @@ void kerchief(SkinnedMesh& out, const Measures& m, const Vec3& cloth) {
     std::vector<Vec3> hem;
     for (int i = 0; i <= 48; i++) hem.push_back(drape(TAU * i / 48, 0, 0.001f));
     emit(out, tube(hem, std::vector<float>(hem.size(), 0.0055f), 6, head), MAT_CLOTH, cloth * 0.72f);
-    const Vec3 knot(0, m.eye - 0.035f, m.hc.z - m.hh.z - 0.040f);
+    const Vec3 knot(0, m.eye - 0.035f, m.hc.z - m.hh.z - 0.052f);
     emit(out, ball(knot, 0.034f, head), MAT_CLOTH, cloth * 0.9f);
     for (float side : {-1.0f, 1.0f}) {
         const auto tail = bezier(knot, knot + Vec3(side * 0.06f, -0.04f, -0.03f), knot + Vec3(side * 0.07f, -0.12f, -0.02f),
                                  knot + Vec3(side * 0.05f, -0.20f, -0.01f), 8);
         emit(out, tube(tail, taper(tail.size(), 0.020f, 0.030f, 0.003f), 7, head, 0.35f), MAT_CLOTH, cloth);
+    }
+}
+
+// Cio che si porta sulle spalle: lo scialle annodato (0), la mantelletta col fermaglio (1), la pelliccia da Conte (2).
+void mantle(SkinnedMesh& out, const Measures& m, const Vec3& colour, const Vec3& trim, int style) {
+    const float sh = m.shoulder, offset = style == 0 ? 0.040f : style == 1 ? 0.062f : 0.066f;
+    const float frontLow = sh - (style == 0 ? 0.19f : 0.13f), backLow = sh - (style == 0 ? 0.31f : 0.25f);
+    Surf s = clip(m.skin, [&](const Vec3& p, const Weights& w) {
+        const float front = smooth01((p.z + 0.025f) / 0.050f);
+        float low = lerpf(minf(backLow + (style == 0 ? 0.95f : 0.45f) * std::fabs(p.x), sh - 0.12f), frontLow, front);
+        low = lerpf(low, sh - (style == 0 ? 0.17f : 0.14f), saturate(arm(w) * 1.6f - 0.3f));
+        float keep = minf(minf(p.y - low, sh + 0.075f - p.y), 0.45f - headness(w));
+        // Davanti e' aperto: a V lo scialle, appena socchiusa la mantelletta.
+        if (p.z > 0.02f && arm(w) < 0.5f)
+            keep = minf(keep, std::fabs(p.x) - (style == 0 ? (p.y - frontLow) * 0.40f - 0.006f : (sh + 0.04f - p.y) * 0.22f));
+        return keep;
+    });
+    if (s.tri.empty()) return;
+    shell(s, offset, 10);
+    if (style == 2) {
+        for (Vec3& p : s.p)
+            p += normalize(Vec3(p.x, 0.15f, p.z)) * (0.011f * std::sin(p.x * 170.0f) * std::sin(p.y * 150.0f + p.x * 60.0f) * std::sin(p.z * 160.0f + p.y * 40.0f));
+        computeNormals(s);
+    }
+    emit(out, s, MAT_WOOL, colour);
+    rim(out, s, 0.006f, style == 2 ? 0.010f : 0.022f, style == 2 ? MAT_WOOL : MAT_CLOTH, trim);
+    const Weights torso = only(B_TORSO);
+    const Vec3 gold(0.95f, 0.72f, 0.28f);
+    if (style == 0) {   // il nodo sul petto, con i due capi che pendono
+        const Vec3 knot(0, frontLow + 0.01f, m.front(frontLow) + offset + 0.012f);
+        emit(out, ball(knot, 0.032f, torso), MAT_WOOL, trim);
+        for (float side : {-1.0f, 1.0f}) {
+            const auto tail = bezier(knot, knot + Vec3(side * 0.035f, -0.05f, 0.015f), knot + Vec3(side * 0.050f, -0.11f, 0.008f),
+                                     knot + Vec3(side * 0.045f, -0.18f, 0.0f), 8);
+            emit(out, tube(tail, taper(tail.size(), 0.018f, 0.030f, 0.004f), 7, torso, 0.35f), MAT_WOOL, colour);
+        }
+    } else if (style == 1) {   // il fermaglio d'oro che la chiude
+        const float y = sh + 0.01f;
+        emit(out, ball({0, y, m.front(y) + offset + 0.008f}, 0.024f, torso), MAT_METAL, gold);
+    } else {   // la catena del Conte da una spalla all'altra, col medaglione
+        const float z = m.front(sh - 0.12f) + offset + 0.016f;
+        const auto chain = bezier({-0.125f, sh + 0.005f, z - 0.03f}, {-0.07f, sh - 0.17f, z + 0.01f}, {0.07f, sh - 0.17f, z + 0.01f},
+                                  {0.125f, sh + 0.005f, z - 0.03f}, 24);
+        emit(out, tube(chain, std::vector<float>(chain.size(), 0.0085f), 7, torso), MAT_METAL, gold);
+        emit(out, ball({0, sh - 0.135f, z + 0.012f}, 0.030f, torso), MAT_METAL, gold);
     }
 }
 
@@ -794,6 +844,9 @@ SkinnedMesh CharacterLib::prop(Gear what, Build build, FaceShape face, const Vec
     case PROP_RAGS: rags(out, m, colour, accent.x == 0); break;
     case PROP_CANDLES: candles(out, m, tips); break;
     case PROP_MASK: mask(out, m, colour); break;
+    case PROP_SHAWL: mantle(out, m, colour, accent, 0); break;
+    case PROP_CAPELET: mantle(out, m, colour, accent, 1); break;
+    case PROP_FUR: mantle(out, m, colour, accent, 2); break;
     case PROP_CAP: flatCap(out, m, colour); break;
     case PROP_CURLS: curls(out, m, colour); break;
     case PROP_BRAID: braid(out, m, colour); break;

@@ -1512,7 +1512,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         kinzica.brows = L"eyebrow005";
         kinzica.eyes = L"grey_eye";
         kinzica.lashes = L"eyelashes01";
-        robed(K_KINZICA, kinzica, 0, Vec3(), Vec3(), false, [&](SkinnedMesh& m) { prop(m, K_KINZICA, PROP_BRAID, {0.32f, 0.13f, 0.05f}); });
+        robed(K_KINZICA, kinzica, 0, Vec3(), Vec3(), false, [&](SkinnedMesh& m) {
+            prop(m, K_KINZICA, PROP_CAPELET, {0.90f, 0.82f, 0.62f}, {0.80f, 0.56f, 0.18f});
+            prop(m, K_KINZICA, PROP_BRAID, {0.32f, 0.13f, 0.05f});
+        });
 
         PersonSpec washer = kinzica;   // la Lavandaia: livida, con l'acqua negli occhi
         washer.face = shapeOf(K_LAVANDAIA);
@@ -1536,7 +1539,8 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ugolino.brows = L"eyebrow009";
         ugolino.eyes = L"grey_eye";
         ugolino.lashes = L"eyelashes01";
-        robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair, {0.45f, 0.12f, 0.09f});
+        robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair, {0.45f, 0.12f, 0.09f}, false,
+              [&](SkinnedMesh& m) { prop(m, K_UGOLINO, PROP_FUR, {0.20f, 0.14f, 0.09f}, {0.34f, 0.26f, 0.17f}); });
     }
 
     // ---- La gente del laboratorio, com'era alle 21:16.
@@ -1614,6 +1618,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         bruno.eyes = L"grey_eye";
         bruno.lashes = L"eyelashes01";
         SkinnedMesh bm = lib.person(bruno);
+        CharacterLib::append(bm, lib.coat(buildOf(K_BRUNO), {0.17f, 0.20f, 0.10f}, 0.84f, 0.044f));   // la giacca da lavoro
         CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.012f, bruno.face));
         prop(bm, K_BRUNO, PROP_CAP, {0.17f, 0.13f, 0.09f});
         gSculpted.add(K_BRUNO, upload(bm));
@@ -1661,7 +1666,9 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         rosa.brows = L"eyebrow005";
         rosa.eyes = L"green_eye";
         rosa.lashes = L"eyelashes01";
-        gSculpted.add(K_ROSA, upload(lib.person(rosa)));
+        SkinnedMesh rm = lib.person(rosa);
+        prop(rm, K_ROSA, PROP_SHAWL, {0.78f, 0.47f, 0.12f}, {0.50f, 0.20f, 0.08f});
+        gSculpted.add(K_ROSA, upload(rm));
         eyes(K_ROSA);
 
         // La gente della Luminara, tre varianti.

@@ -381,6 +381,11 @@ void Game::sim(const GameInput& in, float dt) {
         if (a.state != ST_DEAD) {
             const bool isPlayer = &a == &actors[0];
             world.collide(a.pos, kindDef(a.kind).radius, isPlayer ? world.ground(a.pos.x, a.pos.z) + a.air : -1e9f);
+            // Rete di sicurezza: se mai un muretto avesse uno spiraglio, sull'Arno non si cammina lo stesso.
+            if (isPlayer && memory != MEM_FALL && world.map.inWater(P2(a.pos)) && !world.map.onBridge(P2(a.pos), 0.3f)) {
+                a.pos.x = a.prevPos.x;
+                a.pos.z = a.prevPos.z;
+            }
             if (a.arena >= 0)   // i boss restano nella loro arena
                 world.arenas[a.arena].clamp(a.pos, kindDef(a.kind).radius + 0.8f);
         }

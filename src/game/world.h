@@ -109,6 +109,8 @@ struct World {
     std::vector<Banner> banners;
     std::vector<Prop> props;
     std::vector<Place> places;
+    std::vector<std::pair<P2, P2>> closures;    // i muri che chiudono le vie (closures.cpp)
+    std::vector<std::pair<P2, P2>> porticoes;   // l'asse dei portici, largo 2,2 m: si cammina dentro la casa
     Vec3 bellPos;             // il Pendolo ai piedi della Torre
     // Storia
     std::vector<NoteSpot> notes;

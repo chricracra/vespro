@@ -381,7 +381,7 @@ void baptistery(CityBuilder& b, const MapBuilding& m) {
     dome(b, c + Vec3(0, 50.0f, 0), 3.2f, 3.2f, 3.0f, kMoLead, MAT_PLASTER);
     b.put(MESH_CYL, c + Vec3(0, 54.0f, 0), {0.6f, 2.2f, 0.6f}, kMoBronze, MAT_GOLD);
     b.put(MESH_SPHERE, c + Vec3(0, 55.4f, 0), {0.55f, 0.65f, 0.55f}, kMoBronze, MAT_GOLD);
-    b.solidCircle(pc, R + 1.0f, 30.0f, true);
+    b.solidCircle(pc, R + 2.3f, 30.0f, true);   // fuori dai gradini
     b.light(c + Vec3(R + 5.0f, 6.0f, 0), {1.5f, 1.05f, 0.6f}, 20.0f);
 }
 

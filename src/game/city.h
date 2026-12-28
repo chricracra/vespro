@@ -95,6 +95,7 @@ void triangulate(const std::vector<P2>& ring, const std::vector<std::vector<P2>>
 // Allarga (d > 0) o stringe (d < 0) un anello.
 std::vector<P2> offsetRing(const std::vector<P2>& ring, float d);
 void buildModules(CityBuilder& b);
+void buildClosures(CityBuilder& b, const std::vector<float>& height);   // muri fra le case (closures.cpp)
 void buildCity(CityBuilder& b);       // suolo, Arno, ponti, mura, edifici, alberi, arredo
 void buildLandmarks(CityBuilder& b);  // Torre, Logge, rottami e arredi della storia
 bool buildMonument(CityBuilder& b, const MapBuilding& m);   // chiese e Miracoli (monuments.cpp)

@@ -58,6 +58,7 @@ struct Passage {
 class Map {
 public:
     std::vector<std::vector<Passage>> passages;   // per edificio
+    void setBarriers(const std::vector<std::pair<P2, P2>>& walls);   // i muri fra le case: la via piu breve non li attraversa
     bool inPassage(int building, const P2& p) const;
     std::vector<MapBuilding> buildings;
     std::vector<MapRoad> roads;
@@ -92,6 +93,7 @@ private:
         bool main = false;                // nella rete principale
     };
     std::vector<Node> nodes;
+    std::vector<std::vector<std::pair<P2, P2>>> xGrid;   // muri che chiudono, per cella
     static constexpr float kCell = 24.0f;
     int gw = 0, gh = 0;
     std::vector<std::vector<int>> bGrid, rGrid, wGrid;   // edifici, strade, acqua per cella

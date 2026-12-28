@@ -405,7 +405,8 @@ void placeEnemies(World& w) {
                     const int group = r.f() < 0.28f ? 2 : 1;
                     for (int n = 0; n < group; n++) {
                         const Vec3 p = w.openSpot(at_ + P2(r.range(-3.5f, 3.5f), r.range(-3.5f, 3.5f)), 0.9f, 6.0f);
-                        if (w.freeAt(p, 0.7f) && farFromAll(p)) w.spawns.push_back({kindFor(p), p.x, p.z, yawOf({a.x - b.x, 0, a.z - b.z})});
+                        // L'ultimo tratto di un percorso va dritto alla meta, anche attraverso un muro: li niente nemici.
+                        if (w.freeAt(p, 0.7f) && w.clearLine(a, at_) && w.clearLine(at_, P2(p)) && farFromAll(p)) w.spawns.push_back({kindFor(p), p.x, p.z, yawOf({a.x - b.x, 0, a.z - b.z})});
                     }
                 }
                 carry -= l;
@@ -472,6 +473,8 @@ void World::build() {
     banners.clear();
     props.clear();
     notes.clear();
+    porticoes.clear();
+    closures.clear();
     tower.clear();
     fallen.clear();
     if (!map.load(findAssets() + L"\\map\\pisa.txt")) {
@@ -481,6 +484,7 @@ void World::build() {
     CityBuilder b(*this);
     buildModules(b);
     buildCity(b);
+    map.setBarriers(closures);
     indexColliders();
     placeArenas(*this);
     closeBridges(*this);

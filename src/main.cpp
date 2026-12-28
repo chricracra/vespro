@@ -11,6 +11,7 @@ int runShots(const std::wstring& dir, bool onlyTechniques);
 int runCity(const std::wstring& dir, float every);
 int runCharacters(const std::wstring& dir);
 int runMemories(const std::wstring& dir);
+int runClosure(const std::wstring& dir);
 
 namespace {
 
@@ -174,7 +175,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool windowed = false;
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i];
-        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi" || a == L"--citta" || a == L"--tempi" || a == L"--monumenti" || a == L"--ricordi") && i + 1 < argc) {
+        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi" || a == L"--citta" || a == L"--tempi" || a == L"--monumenti" || a == L"--ricordi" || a == L"--chiusura") && i + 1 < argc) {
             mode = a;
             dir = argv[++i];
         } else if (a == L"--windowed") {
@@ -191,5 +192,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (mode == L"--tempi") return runCity(dir, 0.0f);
     if (mode == L"--monumenti") return runCity(dir, -1.0f);
     if (mode == L"--ricordi") return runMemories(dir);
+    if (mode == L"--chiusura") return runClosure(dir);
     return runGame(windowed);
 }

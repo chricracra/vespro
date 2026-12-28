@@ -543,6 +543,27 @@ struct Town {
                     }
                     return inT;
                 };
+                // Se il corridoio finisce che e ancora dentro la casa, si chiude fino al muro piu vicino:
+                // altrimenti fra il suo capo e la facciata resta uno spiraglio da cui si entra.
+                auto seal = [&](const P2& from) {
+                    P2 to;
+                    float best = 8.0f;
+                    auto look = [&](const std::vector<P2>& ring) {
+                        for (size_t v = 0; v < ring.size(); v++) {
+                            float u;
+                            const float d_ = segDist(from, ring[v], ring[(v + 1) % ring.size()], &u);
+                            if (d_ < best) best = d_, to = ring[v] + (ring[(v + 1) % ring.size()] - ring[v]) * u;
+                        }
+                    };
+                    look(m.ring);
+                    for (const auto& h : m.holes) look(h);
+                    if (best >= 8.0f || best < 0.1f) return;
+                    const P2 mid = (from + to) * 0.5f;
+                    for (const Passage& o : pass)
+                        if (segDist(mid, o.a, o.b) < o.half - 0.25f) return;   // non si mura un altro passaggio
+                    b.wall(from, to, -0.1f, passH, norm2(P2(to.z - from.z, from.x - to.x)), tint, s.groundMat);
+                    b.solidLine(from, to, s.height);
+                };
                 float start = 0;
                 bool running = false;
                 const int n = (int)std::ceil((t1 - t0) / step);
@@ -555,6 +576,8 @@ struct Town {
                     }
                     const bool is = open_(q);
                     if (is && !running) start = i ? border(t, t - step, true) : t;
+                    if (is && i == 0) seal(q);
+                    if (is && i == n) seal(q);
                     if (running && (!is || i == n)) {
                         const float end = is ? t : border(t - step, t, true);
                         const P2 a = line(start, off), c = line(end, off);
@@ -759,6 +782,7 @@ struct Town {
                     arcades.push_back({P2(e.at(-0.7f, 0, kPortico * 0.5f)), P2(e.at(e.len + 0.7f, 0, kPortico * 0.5f)), kPortico * 0.5f});
             }
         }
+        for (const Passage& a : arcades) w.porticoes.push_back({a.a, a.b});
         logf("Portici: %zu facciate", arcades.size());
     }
 
@@ -776,6 +800,26 @@ struct Town {
 
     // I camminamenti sotto i portici, sulla mappa, sono sentieri dentro la sagoma della casa: li apre gia il
     // portico. Un voltone in piu taglierebbe le chiavi degli archi e sporgerebbe sulla via.
+    // Una via che sfiora appena il muro non e un voltone: la facciata resta chiusa, o resterebbe un buco.
+    static bool grazes(const MapBuilding& m, const Passage& p) {
+        const float L = len2(p.b - p.a);
+        if (L < 0.05f) return true;
+        const P2 d = norm2(p.b - p.a);
+        for (float t = 0; t <= L; t += 0.3f) {
+            const P2 q = p.a + d * t;
+            if (!m.contains(q)) continue;
+            float depth = 1e9f;
+            P2 side;
+            for (size_t v = 0; v < m.ring.size(); v++) {
+                const float to = segDist(q, m.ring[v], m.ring[(v + 1) % m.ring.size()]);
+                if (to < depth) depth = to, side = norm2(m.ring[(v + 1) % m.ring.size()] - m.ring[v]);
+            }
+            // Sfiora solo se va quasi parallela al muro: chi lo attraversa di netto deve poter passare.
+            if (depth >= 0.9f || std::fabs(cross2(d, side)) > 0.42f) return false;
+        }
+        return true;
+    }
+
     bool porticoWalk(const MapBuilding& m, const Passage& p) const {
         const float L = len2(p.b - p.a);
         if (L < 0.05f) return false;
@@ -794,6 +838,55 @@ struct Town {
         return inside > 0 && along * 10 >= inside * 6;
     }
 
+    // I muri che fermano. Sotto i portici sono arretrati: agli angoli si prolungano fino a incontrare il lato
+    // accanto, altrimenti fra i due resterebbe uno spiraglio da cui si entra in casa.
+    struct Side {
+        Edge e;
+        Gaps gaps;
+        float back;
+    };
+    void solidRing(const std::vector<Side>& sides, const Style& s) {
+        const size_t n = sides.size();
+        std::vector<P2> start(n), end(n);
+        for (size_t i = 0; i < n; i++) {
+            const Side &prev = sides[(i + n - 1) % n], &cur = sides[i];
+            const P2 a(cur.e.at(0, 0, cur.back)), z(prev.e.at(prev.e.len, 0, prev.back));
+            start[i] = a;
+            end[(i + n - 1) % n] = z;
+            if (prev.back == 0 && cur.back == 0) continue;
+            const float den = cross2(prev.e.dir, cur.e.dir);
+            if (std::fabs(den) > 0.15f) {
+                const P2 x = z + prev.e.dir * (cross2(a - z, cur.e.dir) / den);
+                if (len2(x - cur.e.a) < 8.0f) {
+                    start[i] = end[(i + n - 1) % n] = x;
+                    continue;
+                }
+            }
+            if (len2(a - z) > 0.05f) b.solidLine(z, a, s.height);   // lati quasi in linea: il gradino fra i due
+        }
+        for (size_t i = 0; i < n; i++) {
+            const Side& c = sides[i];
+            P2 from = start[i];
+            float pen = 0;
+            for (const auto& g : c.gaps) {
+                if (g.first > pen) b.solidLine(from, P2(c.e.at(g.first, 0, c.back)), s.height);
+                pen = maxf(pen, g.second);
+                from = P2(c.e.at(pen, 0, c.back));
+            }
+            if (pen < c.e.len) b.solidLine(from, end[i], s.height);
+            if (c.back == 0) continue;
+            const float yTop = s.ground_;
+            // Il muro di fondo del portico arriva fin dove arriva la collisione.
+            for (const P2& tip : {start[i], end[i]}) {
+                const P2 own(c.e.at(len2(tip - P2(c.e.at(0, 0, c.back))) < len2(tip - P2(c.e.at(c.e.len, 0, c.back))) ? 0.0f : c.e.len, 0, c.back));
+                if (len2(tip - own) > 0.05f && len2(tip - own) < 4.0f && c.gaps.empty())
+                    b.wall(own, tip, -0.1f, yTop, c.e.n, s.ground, s.groundMat);
+            }
+            for (float u : {0.0f, c.e.len})
+                if (arcadeEndWall(c.e, u)) b.solidLine(c.e.at(u, 0, 0.0f), c.e.at(u, 0, kPortico), s.height);
+        }
+    }
+
     void building(int index) {
         const MapBuilding& m = map.buildings[index];
         if (isLandmark(m)) return;
@@ -808,10 +901,15 @@ struct Town {
         static const std::vector<Passage> none;
         std::vector<Passage> pass;
         for (const Passage& p : near_ ? map.passages[index] : none)
-            if (!porticoWalk(m, p)) pass.push_back(p);
+            if (!porticoWalk(m, p) && !grazes(m, p)) pass.push_back(p);
         const float passH = minf(3.5f, (s.floors > 0 ? s.ground_ : s.height) - 0.25f);
-        Gaps gaps;
+        Gaps gaps, solidGaps;
+        // Una casa grande puo avere il centro oltre il margine e i muri dentro la zona giocabile.
+        bool solid = near_;
+        for (const P2& p : m.ring) solid = solid || b.playable(p, 2);
+        std::vector<Side> sides;
         auto ring = [&](const std::vector<P2>& points) {
+            sides.clear();
             for (size_t i = 0; i < points.size(); i++) {
                 Edge e = makeEdge(points[i], points[(i + 1) % points.size()]);
                 if (e.len < 0.05f) continue;
@@ -821,10 +919,15 @@ struct Town {
                 {
                     // I voltoni di questa casa, piu i portici che attraversano i suoi muri di confine.
                     std::vector<Passage> here = pass;
+                    std::vector<Passage> foreign = pass;   // per le collisioni il proprio portico non buca niente
                     if (near_)
                         for (const Passage& a : arcades)
-                            if (segDist(e.a, a.a, a.b) < e.len + 2.0f) here.push_back(a);
+                            if (segDist(e.a, a.a, a.b) < e.len + 2.0f) {
+                                here.push_back(a);
+                                if (!m.contains((a.a + a.b) * 0.5f)) foreign.push_back(a);
+                            }
                     findGaps(e, here, gaps);
+                    findGaps(e, foreign, solidGaps);
                 }
                 if (!gaps.empty())
                     list.erase(std::remove_if(list.begin(), list.end(),
@@ -864,20 +967,9 @@ struct Town {
                     facadeWall(e, s, list, 0.0f, 0.0f, LOD_ALL, gaps, passH);
                     voltMouth(e, s, gaps, passH, 0.0f);
                 }
-                if (near_) {
-                    const float back = e.facing && arcade ? kPortico : 0.0f;
-                    float pen = 0;
-                    for (const auto& g : gaps) {
-                        if (g.first > pen) b.solidLine(e.at(pen, 0, back), e.at(g.first, 0, back), s.height);
-                        pen = maxf(pen, g.second);
-                    }
-                    if (pen < e.len) b.solidLine(e.at(pen, 0, back), e.at(e.len, 0, back), s.height);
-                    if (back > 0) {
-                        for (float u : {0.0f, e.len})
-                            if (arcadeEndWall(e, u)) b.solidLine(e.at(u, 0, 0.0f), e.at(u, 0, kPortico), s.height);
-                    }
-                }
+                if (solid) sides.push_back({e, solidGaps, e.facing && arcade && near_ ? kPortico : 0.0f});
             }
+            solidRing(sides, s);
         };
         ring(m.ring);
         for (const auto& h : m.holes) ring(h);
@@ -928,7 +1020,66 @@ struct Town {
             }
     }
 
+    // I ponti che scavalcano davvero l'acqua: l'asse, allungato oltre i capi liberi, e il tratto bagnato.
+    struct Deck {
+        std::vector<P2> pts;
+        std::vector<float> start;
+        float half, length, first, last;
+        const MapRoad* road;
+        P2 at(float s, P2* dir) const {
+            size_t i = 0;
+            while (i + 2 < pts.size() && start[i + 1] <= s) i++;
+            const P2 d = norm2(pts[i + 1] - pts[i]);
+            if (dir) *dir = d;
+            return pts[i] + d * (s - start[i]);
+        }
+    };
+    std::vector<Deck> decks;
+    static constexpr float kRail = 0.22f;   // l'asse del parapetto sta a questa distanza dal bordo
+
+    void findDecks() {
+        auto shared = [&](const MapRoad& road, const P2& p) {   // un altro pezzo dello stesso ponte continua di li
+            for (const MapRoad& o : map.roads)
+                if (&o != &road && o.bridge && !o.pts.empty() && (len2(o.pts.front() - p) < 0.6f || len2(o.pts.back() - p) < 0.6f)) return true;
+            return false;
+        };
+        for (const MapRoad& road : map.roads) {
+            if (!road.bridge || road.pts.size() < 2) continue;
+            Deck d;
+            d.road = &road;
+            d.pts = road.pts;
+            d.half = road.width * 0.5f;
+            if (!shared(road, road.pts.front())) d.pts.front() = d.pts.front() - norm2(d.pts[1] - d.pts[0]) * 8.0f;
+            if (!shared(road, road.pts.back())) {
+                const size_t n = d.pts.size();
+                d.pts.back() = d.pts.back() + norm2(d.pts[n - 1] - d.pts[n - 2]) * 8.0f;
+            }
+            float s = 0;
+            for (size_t i = 0; i < d.pts.size(); i++) {
+                d.start.push_back(s);
+                if (i + 1 < d.pts.size()) s += len2(d.pts[i + 1] - d.pts[i]);
+            }
+            d.length = s;
+            d.first = d.last = -1;
+            for (float u = 0; u <= s; u += 0.5f)
+                if (map.inWater(d.at(u, nullptr))) {
+                    if (d.first < 0) d.first = u;
+                    d.last = u;
+                }
+            if (d.first >= 0 && d.last - d.first >= 4.0f) decks.push_back(d);
+        }
+    }
+
+    // La bocca di un ponte: dove il muretto del lungarno si interrompe, esattamente fra i due parapetti.
+    bool inMouth(const P2& p) const {
+        for (const Deck& d : decks)
+            for (size_t i = 0; i + 1 < d.pts.size(); i++)
+                if (segDist(p, d.pts[i], d.pts[i + 1]) < d.half - kRail) return true;
+        return false;
+    }
+
     void quays() {
+        const Vec3 brick(0.96f, 0.92f, 0.86f);
         for (const MapPoly& water : map.water) {
             auto ring = [&](const std::vector<P2>& points) {
                 const std::vector<P2> back = offsetRing(points, 2.2f), lip = offsetRing(points, 0.45f);
@@ -942,21 +1093,45 @@ struct Town {
                         const P2 p0 = e.a + (e.b - e.a) * t0, p1 = e.a + (e.b - e.a) * t1;
                         const P2 q0 = back[i] + (back[j] - back[i]) * t0, q1 = back[i] + (back[j] - back[i]) * t1;
                         const P2 l0 = lip[i] + (lip[j] - lip[i]) * t0, l1 = lip[i] + (lip[j] - lip[i]) * t1;
-                        const P2 mid = (p0 + p1) * 0.5f;
                         const P2 land = e.n;   // verso terra
-                        b.place(mid);
+                        b.place((p0 + p1) * 0.5f);
                         if (dry((q0 + q1) * 0.5f))
                             b.quad(p0.at(-0.045f), p1.at(-0.045f), q1.at(-0.045f), q0.at(-0.045f), {0, 1, 0}, {0.84f, 0.81f, 0.76f},
                                    MAT_ABBEY_FLOOR);
                         b.wall(p0, p1, -5.0f, -0.04f, land * -1.0f, {0.86f, 0.78f, 0.68f}, MAT_BRICK);
-                        if (map.onBridge(mid + land * 0.4f, 0.4f)) continue;
-                        const Vec3 brick(0.96f, 0.92f, 0.86f);
-                        b.wall(p0, p1, -0.04f, 0.94f, land * -1.0f, brick, MAT_BRICK);
-                        b.wall(l0, l1, -0.04f, 0.94f, land, brick, MAT_BRICK);
-                        const P2 c = (p0 + p1 + l0 + l1) * 0.25f;
-                        const P2 d = l1 - l0;
-                        b.block(c.at(1.0f), {len2(d) + 0.06f, 0.13f, 0.62f}, kTwMarble, MAT_MARBLE, std::atan2(-d.z, d.x), 0.04f);
-                        if (b.playable(mid, 10)) b.solidLine((p0 + l0) * 0.5f, (p1 + l1) * 0.5f, 30.0f, false);
+                        // Il muretto, tolto solo dove sbocca un ponte, al centimetro.
+                        auto inner = [&](float u) { return p0 + (p1 - p0) * u; };
+                        auto outer = [&](float u) { return l0 + (l1 - l0) * u; };
+                        auto open_ = [&](float u) { return inMouth((inner(u) + outer(u)) * 0.5f); };
+                        auto boundary = [&](float kept, float cut) {
+                            for (int step = 0; step < 10; step++) {
+                                const float m = (kept + cut) * 0.5f;
+                                (open_(m) ? cut : kept) = m;
+                            }
+                            return kept;
+                        };
+                        auto run = [&](float a, float c) {
+                            if (c - a < 0.01f) return;
+                            const P2 pa = inner(a), pc = inner(c), la = outer(a), lc = outer(c);
+                            b.wall(pa, pc, -0.04f, 0.94f, land * -1.0f, brick, MAT_BRICK);
+                            b.wall(la, lc, -0.04f, 0.94f, land, brick, MAT_BRICK);
+                            const P2 centre = (pa + pc + la + lc) * 0.25f, d = lc - la;
+                            b.block(centre.at(1.0f), {len2(d) + 0.06f, 0.13f, 0.62f}, kTwMarble, MAT_MARBLE, std::atan2(-d.z, d.x), 0.04f);
+                            const P2 along = norm2(pc - pa);
+                            if (a > 0.001f) b.wall(pa, la, -0.04f, 0.94f, along * -1.0f, brick, MAT_BRICK);
+                            if (c < 0.999f) b.wall(pc, lc, -0.04f, 0.94f, along, brick, MAT_BRICK);
+                            const P2 ca = (pa + la) * 0.5f, cc = (pc + lc) * 0.5f;
+                            if (b.playable(centre, 10)) b.solidLine(ca, cc, 30.0f, false);
+                        };
+                        const int n = std::max(1, (int)std::ceil(len2(p1 - p0) / 0.25f));
+                        float from = open_(0.0f) ? -1.0f : 0.0f;
+                        for (int s = 1; s <= n; s++) {
+                            const float u = (float)s / n, prev = (float)(s - 1) / n;
+                            const bool cut = open_(u);
+                            if (cut && from >= 0) run(from, boundary(prev, u)), from = -1.0f;
+                            else if (!cut && from < 0) from = boundary(u, prev);
+                        }
+                        if (from >= 0) run(from, 1.0f);
                     }
                 }
             };
@@ -966,54 +1141,66 @@ struct Town {
     }
 
     void bridges() {
-        for (const MapRoad& road : map.roads) {
-            if (!road.bridge) continue;
-            // Il tratto bagnato: li servono impalcato, parapetti e arcate.
-            float first = -1, last = -1, s = 0;
-            std::vector<float> start;
-            for (size_t i = 0; i + 1 < road.pts.size(); i++) {
-                start.push_back(s);
-                const float l = len2(road.pts[i + 1] - road.pts[i]);
-                for (float u = 0; u <= l; u += 2.0f)
-                    if (map.inWater(road.pts[i] + norm2(road.pts[i + 1] - road.pts[i]) * u)) {
-                        if (first < 0) first = s + u;
-                        last = s + u;
+        const Vec3 stone(0.90f, 0.86f, 0.78f);
+        for (const Deck& d : decks) {
+            float lo = d.last, hi = d.first;   // fin dove arrivano i due parapetti
+            for (float k : {-1.0f, 1.0f}) {
+                auto rail = [&](float s) {
+                    P2 dir;
+                    const P2 p = d.at(s, &dir);
+                    return p + P2(dir.z, -dir.x) * (k * (d.half - kRail));
+                };
+                float s0 = -1, s1 = -1;
+                for (float s = maxf(0.0f, d.first - 10.0f); s <= minf(d.length, d.last + 10.0f); s += 0.1f)
+                    if (map.inWater(rail(s))) {
+                        if (s0 < 0) s0 = s;
+                        s1 = s;
                     }
-                s += l;
-            }
-            if (first < 0 || last - first < 6.0f) continue;
-            auto point = [&](float at_, P2& dir) {
-                size_t i = 0;
-                while (i + 1 < start.size() && start[i + 1] <= at_) i++;
-                dir = norm2(road.pts[i + 1] - road.pts[i]);
-                return road.pts[i] + dir * (at_ - start[i]);
-            };
-            const float half = road.width * 0.5f;
-            const Vec3 stone(0.90f, 0.86f, 0.78f);
-            for (float u = first - 1.5f; u < last + 1.5f; u += 3.0f) {
-                const float len = minf(3.0f, last + 1.5f - u);
-                P2 dir;
-                const P2 mid = point(u + len * 0.5f, dir);
-                const P2 side(dir.z, -dir.x);
-                const float yaw = std::atan2(-dir.z, dir.x);
-                b.place(mid);
-                b.block(mid.at(-0.62f), {len + 0.06f, 1.12f, road.width}, stone, MAT_MARBLE, yaw, 0.03f);
-                for (float k : {-1.0f, 1.0f}) {
-                    const P2 p = mid + side * (k * (half - 0.22f));
-                    b.block(p.at(0.48f), {len + 0.04f, 0.96f, 0.34f}, stone, MAT_MARBLE, yaw, 0.04f);
-                    b.block(p.at(1.03f), {len + 0.06f, 0.14f, 0.50f}, kTwMarble, MAT_MARBLE, yaw, 0.05f);
-                    if (b.playable(p, 10)) b.solidLine(p - dir * (len * 0.5f), p + dir * (len * 0.5f), 30.0f, false);
+                if (s0 < 0) continue;
+                // Mezzo metro a terra per parte: li si innestano sul muretto del lungarno.
+                s0 = maxf(0.0f, s0 - 0.55f);
+                s1 = minf(d.length, s1 + 0.55f);
+                lo = minf(lo, s0);
+                hi = maxf(hi, s1);
+                const int pieces = std::max(1, (int)std::ceil((s1 - s0) / 1.5f));
+                for (int i = 0; i < pieces; i++) {
+                    const P2 a = rail(s0 + (s1 - s0) * i / pieces), c = rail(s0 + (s1 - s0) * (i + 1) / pieces), mid = (a + c) * 0.5f;
+                    const float len = len2(c - a), yaw = std::atan2(-(c.z - a.z), c.x - a.x);
+                    b.place(mid);
+                    b.block(mid.at(0.47f), {len + 0.05f, 1.02f, 0.36f}, stone, MAT_MARBLE, yaw, 0.03f);
+                    b.block(mid.at(1.04f), {len + 0.07f, 0.14f, 0.52f}, kTwMarble, MAT_MARBLE, yaw, 0.05f);
+                    if (b.playable(mid, 10)) b.solidLine(a, c, 30.0f, false);
+                }
+                for (float s : {s0, s1}) {   // un pilastro chiude l'innesto
+                    P2 dir;
+                    d.at(s, &dir);
+                    const P2 p = rail(s);
+                    const float yaw = std::atan2(-dir.z, dir.x);
+                    b.place(p);
+                    b.block(p.at(0.62f), {0.66f, 1.34f, 0.66f}, stone, MAT_MARBLE, yaw, 0.04f);
+                    b.block(p.at(1.36f), {0.80f, 0.16f, 0.80f}, kTwMarble, MAT_MARBLE, yaw, 0.05f);
                 }
             }
-            const int arches = road.name.find("Ponte di Mezzo") != std::string::npos ? 1 : 3;
-            const float span = (last - first) / arches;
+            if (hi <= lo) continue;
+            const float width = d.road->width;
+            for (float u = lo - 0.6f; u < hi + 0.6f; u += 3.0f) {
+                const float len = minf(3.0f, hi + 0.6f - u);
+                P2 dir;
+                const P2 mid = d.at(u + len * 0.5f, &dir);
+                b.place(mid);
+                b.block(mid.at(-0.62f), {len + 0.06f, 1.12f, width}, stone, MAT_MARBLE, std::atan2(-dir.z, dir.x), 0.03f);
+            }
+            const float half = d.half;
+            const int arches = d.road->name.find("Ponte di Mezzo") != std::string::npos ? 1 : 3;
+            const float span = (d.last - d.first) / arches;
             const float spring = kWater - 0.15f, under = -1.18f;
             for (int k = 0; k < arches; k++) {
-                const float s0 = first + span * k, s1 = s0 + span;
+                const float s0 = d.first + span * k, s1 = s0 + span;
                 P2 dir;
-                const P2 c = point((s0 + s1) * 0.5f, dir);
+                const P2 c = d.at((s0 + s1) * 0.5f, &dir);
                 const P2 side(dir.z, -dir.x);
                 const float rx = span * 0.5f - 1.0f, ry = under - spring - 0.3f;
+                if (rx < 0.8f) continue;
                 b.place(c);
                 for (float face : {-1.0f, 1.0f}) {
                     const P2 o = c + side * (face * (half - 0.28f));
@@ -1038,13 +1225,12 @@ struct Town {
                 }
                 for (float end : {s0, s1}) {
                     P2 d2;
-                    const P2 p = point(end, d2);
-                    b.block(p.at(-3.1f), {2.4f, 3.9f, road.width + 1.0f}, kTwStone, MAT_MARBLE, std::atan2(-d2.z, d2.x), 0.35f);
+                    const P2 p = d.at(end, &d2);
+                    b.block(p.at(-3.1f), {2.4f, 3.9f, width + 1.0f}, kTwStone, MAT_MARBLE, std::atan2(-d2.z, d2.x), 0.35f);
                 }
             }
         }
     }
-
     // Una striscia di strada, ritagliata dove finirebbe in acqua.
     void ribbon(const MapRoad& road) {
         const float y = road.cls == 4 ? 0.004f : road.cls == 2 ? -0.004f : road.cls == 3 ? -0.014f : -0.024f;
@@ -1298,10 +1484,12 @@ void buildCity(CityBuilder& b) {
     t.ground();
     t.areas();
     for (const MapRoad& road : b.w.map.roads) t.ribbon(road);
+    t.findDecks();
     t.quays();
     t.bridges();
     t.findArcades();
     for (int i = 0; i < (int)b.w.map.buildings.size(); i++) t.building(i);
+    buildClosures(b, t.height);
     t.cityWalls();
     t.bounds();
     t.vegetation();

@@ -498,8 +498,21 @@ void Map::buildGraph() {
 }
 
 // Non si passa attraverso le case (salvo dai voltoni) ne sull'acqua.
+void Map::setBarriers(const std::vector<std::pair<P2, P2>>& walls) {
+    xGrid.assign((size_t)gw * gh, {});
+    for (const auto& w : walls)
+        for (int j = cellZ(minf(w.first.z, w.second.z)); j <= cellZ(maxf(w.first.z, w.second.z)); j++)
+            for (int i = cellX(minf(w.first.x, w.second.x)); i <= cellX(maxf(w.first.x, w.second.x)); i++) xGrid[(size_t)j * gw + i].push_back(w);
+}
+
 bool Map::walkable(const P2& a, const P2& b, bool bridge) const {
-    const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.8f));
+    if (!xGrid.empty())
+        for (int j = cellZ(minf(a.z, b.z)); j <= cellZ(maxf(a.z, b.z)); j++)
+            for (int i = cellX(minf(a.x, b.x)); i <= cellX(maxf(a.x, b.x)); i++)
+                for (const auto& w : xGrid[(size_t)j * gw + i])
+                    if (cross2(b - a, w.first - a) * cross2(b - a, w.second - a) < 0 &&
+                        cross2(w.second - w.first, a - w.first) * cross2(w.second - w.first, b - w.first) < 0)
+                        return false;    const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.8f));
     for (int i = 1; i < steps; i++) {
         const P2 p = a + (b - a) * (i / (float)steps);
         const int k = buildingAt(p);

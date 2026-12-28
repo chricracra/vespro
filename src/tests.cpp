@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include "game/input_map.h"
+#include "game/closure.h"
 #include "game/scene.h"
 #include "platform/window.h"
 
@@ -267,10 +268,23 @@ static Vec3 spot(const Game& g, float x, float z) {
 }
 
 // Ogni colpo d'arma deve raggiungere un bersaglio fermo alla sua portata.
-static void testReach(Report& rep) {
-    rep.line("\n== Portata degli attacchi (C = colpito, - = mancato) ==");
+// Vie chiuse, Arno irraggiungibile, case piene: si percorre tutta la citta.
+static void testClosure(Report& rep, const World& w) {
+    rep.line("\n== La citta e chiusa ==");
+    const ClosureResult r = checkClosure(w, L"");
+    for (const std::string& s : r.report) rep.line("       %s", s.c_str());
+    rep.check(r.water == 0, "l'Arno non si raggiunge da nessuna parte");
+    rep.check(r.inside < 60, "nessuna casa in cui si entra");
+    rep.check(r.loose == 0, "ogni muro che chiude una via e attaccato da tutti e due i capi");
+    rep.check(r.crevice < 3000, "niente fessure fra due muri, se non i cortili delle strade della mappa");
+    rep.check(r.unreachable.empty(), "lumini, persone, nemici e luoghi della storia si raggiungono tutti");
+}
+
+static void testReach(Report& rep) {    rep.line("\n== Portata degli attacchi (C = colpito, - = mancato) ==");
     static Game g;
     g.init(false);
+    testClosure(rep, g.world);
+    rep.line("");
     for (int kind = 0; kind < K_COUNT; kind++) {
         const KindDef& d = kindDef((Kind)kind);
         for (int k = 0; k < (int)d.attacks.size(); k++) {

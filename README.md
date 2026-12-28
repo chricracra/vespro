@@ -4,7 +4,8 @@ Un souls-like originale in 3D, con motore grafico, audio, fisica e meccaniche sc
 C++17 (Win32 + Direct3D 11, nessuna libreria di terze parti). Ambienti, armature, suoni e musiche sono
 generati dal codice. In `assets\` ci sono i materiali che il codice non inventa: texture e cieli di
 [Poly Haven](https://polyhaven.com), corpi, vestiti e capelli di MakeHuman (entrambi CC0) e la
-camminata e la corsa registrate dal laboratorio di motion capture della Carnegie Mellon (uso libero).
+camminata e la corsa registrate dal laboratorio di motion capture della Carnegie Mellon (uso libero,
+ma i file di movimento non vanno rivenduti in sé).
 Elenco completo in `assets\CREDITI.txt`.
 
 **Pisa, 16 giugno 2031, sera della Luminara.** Sotto la città si accende per la prima volta il
@@ -156,3 +157,14 @@ Per ritoccare la difficoltà basta modificare `src/game/data.cpp` (salute, danni
 - Le tonache seguono le gambe ma non sono stoffa simulata; solo i mantelli lo sono.
 - La città è modellata dal codice: da vicino restano forme squadrate.
 - Le prestazioni con la grafica attuale non sono state misurate.
+
+## Contribuire
+
+Idee, segnalazioni e correzioni sono benvenute.
+
+- Per un problema o una proposta apri una **Issue**: cosa hai fatto, cosa è successo e che scheda
+  video hai.
+- Per cambiare il codice fai un **fork**, modifica, compila con `build.bat`, esegui `--test` (vedi
+  [Verifiche automatiche](#verifiche-automatiche)) e apri una **pull request**.
+
+**Spoiler:** `docs\STORIA.md` e `src\game\story*.cpp` raccontano tutta la trama.

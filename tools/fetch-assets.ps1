@@ -167,7 +167,7 @@ $lines += @(
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
     "",
     "Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne",
-    "  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero.",
+    "  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.",
     "  The data used in this project was obtained from mocap.cs.cmu.edu.",
     "  The database was created with funding from NSF EIA-0196217."
 )

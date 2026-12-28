@@ -13,7 +13,7 @@ enum ModuleId {
     MOD_FRAME, MOD_FRAME_ARCH, MOD_FRAME_SMALL, MOD_SHUTTER_OPEN, MOD_SHUTTER_CLOSED, MOD_DOOR, MOD_SHOP, MOD_AWNING,
     MOD_BALCONY, MOD_LUMINARIA, MOD_LUMINARIA_LIGHTS, MOD_CHIMNEY, MOD_EAVE_TILES, MOD_WALL_LANTERN, MOD_LANTERN_GLASS,
     MOD_STREET_LAMP, MOD_LAMP_GLASS, MOD_PLANE_TREE, MOD_PINE, MOD_CYPRESS, MOD_TREE_FAR, MOD_BENCH, MOD_BOLLARD,
-    MOD_CAR, MOD_MERLON, MOD_COUNT
+    MOD_CAR, MOD_MERLON, MOD_SIGN, MOD_COUNT = MOD_SIGN + 6
 };
 
 // Riferimento locale di un monumento: x verso destra, z in avanti (la facciata guarda verso -z).
@@ -93,6 +93,9 @@ void triangulate(const std::vector<P2>& ring, const std::vector<std::vector<P2>>
 std::vector<P2> offsetRing(const std::vector<P2>& ring, float d);
 void buildModules(CityBuilder& b);
 void buildCity(CityBuilder& b);       // suolo, Arno, ponti, mura, edifici, alberi, arredo
-void buildLandmarks(CityBuilder& b);  // Torre, Duomo, Battistero, Camposanto, Cavalieri, Spina, Logge...
+void buildLandmarks(CityBuilder& b);  // Torre, Logge, rottami e arredi della storia
+bool buildMonument(CityBuilder& b, const MapBuilding& m);   // chiese e Miracoli (monuments.cpp)
+// Lesene e arcate cieche per le chiese qualunque.
+void churchRelief(CityBuilder& b, const P2& a, const P2& c, float height, const Vec3& tint, int mat);
 // Vero se l'edificio e un monumento modellato a mano (la citta generica lo salta).
 bool isLandmark(const MapBuilding& b);

@@ -104,18 +104,74 @@ void shop(Shape& s) {
     for (float x : {-0.55f, 0.0f, 0.55f}) s.box({x, 1.45f, -0.13f}, {0.055f, 2.90f, 0.05f}, frame, MAT_WOOD);
     for (float y : {0.52f, 2.30f}) s.box({0, y, -0.13f}, {2.20f, 0.07f, 0.06f}, frame, MAT_WOOD);
     s.box({0, 0.24f, -0.10f}, {2.20f, 0.48f, 0.08f}, frame * 0.9f, MAT_WOOD);
-    for (int k = 0; k < 11; k++) {   // merce in vetrina, controluce
-        const float h = s.rng.range(0.14f, 0.52f);
-        s.box({-0.98f + k * 0.196f, 0.55f + h * 0.5f, -0.155f}, {s.rng.range(0.08f, 0.17f), h, 0.02f}, {0.11f, 0.08f, 0.06f},
-              MAT_PLAIN);
+    // Scaffali con bottiglie, barattoli e scatole, di colori spenti dalla polvere.
+    static const Vec3 goods[6] = {{0.20f, 0.33f, 0.18f}, {0.42f, 0.13f, 0.09f}, {0.62f, 0.50f, 0.28f},
+                                  {0.18f, 0.22f, 0.36f}, {0.55f, 0.52f, 0.45f}, {0.30f, 0.18f, 0.10f}};
+    for (float shelf : {0.56f, 1.12f, 1.68f}) {
+        s.box({0, shelf, -0.20f}, {2.16f, 0.035f, 0.16f}, frame, MAT_WOOD);
+        for (float u = -1.0f; u < 0.98f;) {
+            const int kind = s.rng.irange(0, 3);
+            const Vec3 tint = goods[s.rng.irange(0, 5)] * s.rng.range(0.7f, 1.15f);
+            const float y = shelf + 0.018f;
+            float wide = 0.1f;
+            if (kind == 0) {   // bottiglia
+                wide = 0.085f;
+                s.part(MESH_CYL, {u + wide * 0.5f, y + 0.11f, -0.19f}, {0.075f, 0.22f, 0.075f}, tint, MAT_GLOSS);
+                s.part(MESH_CYL, {u + wide * 0.5f, y + 0.27f, -0.19f}, {0.028f, 0.10f, 0.028f}, tint, MAT_GLOSS);
+            } else if (kind == 1) {   // barattolo
+                wide = 0.14f;
+                s.part(MESH_CYL, {u + wide * 0.5f, y + 0.08f, -0.19f}, {0.13f, 0.16f, 0.13f}, tint, MAT_GLOSS);
+                s.part(MESH_CYL, {u + wide * 0.5f, y + 0.17f, -0.19f}, {0.10f, 0.03f, 0.10f}, kMdGold * 0.7f, MAT_METAL);
+            } else if (kind == 2) {   // scatole impilate
+                wide = s.rng.range(0.14f, 0.24f);
+                const float h = s.rng.range(0.10f, 0.22f);
+                s.box({u + wide * 0.5f, y + h * 0.5f, -0.19f}, {wide, h, 0.11f}, tint, MAT_PLASTER);
+                if (s.rng.f() < 0.5f)
+                    s.box({u + wide * 0.5f, y + h + 0.05f, -0.19f}, {wide * 0.7f, 0.10f, 0.10f}, goods[s.rng.irange(0, 5)], MAT_PLASTER, 0.2f);
+            }
+            u += wide + s.rng.range(0.02f, 0.07f);
+        }
     }
     s.box({0, 3.22f, 0.045f}, {2.50f, 0.36f, 0.06f}, {0.17f, 0.12f, 0.09f}, MAT_WOOD);
     for (float y : {3.06f, 3.39f}) s.box({0, y, 0.085f}, {2.54f, 0.03f, 0.04f}, kMdGold, MAT_GOLD);
-    float u = -0.95f;
-    while (u < 0.9f) {   // lettere ormai illeggibili
-        const float w = s.rng.range(0.035f, 0.075f);
-        if (s.rng.f() < 0.82f) s.box({u + w * 0.5f, 3.22f, 0.082f}, {w, s.rng.range(0.13f, 0.18f), 0.012f}, kMdGold, MAT_GOLD);
-        u += w + 0.028f;
+}
+
+// Le insegne: lettere dorate costruite a tratti (nessun marchio vero).
+void sign(Shape& s, const char* word) {
+    // Tratti su una griglia 2 x 4: quattro cifre per tratto (x0 y0 x1 y1).
+    auto glyph = [](char c) -> const char* {
+        switch (c) {
+        case 'A': return "0003 0314 1423 2320 0222";
+        case 'B': return "0004 0414 1423 2312 1202 1221 2110 1000";
+        case 'C': return "2414 1403 0301 0110 1020";
+        case 'E': return "0004 0424 0212 0020";
+        case 'F': return "0004 0424 0212";
+        case 'I': return "1014 0424 0020";
+        case 'L': return "0400 0020";
+        case 'N': return "0004 0420 2024";
+        case 'O': return "0103 0314 1423 2321 2110 1001";
+        case 'P': return "0004 0414 1423 2312 1202";
+        case 'R': return "0004 0414 1423 2312 1202 1220";
+        case 'S': return "2414 1403 0312 1221 2110 1000";
+        case 'T': return "0424 1410";
+        case 'V': return "0410 1024";
+        case 'M': return "0004 0412 1224 2420";
+        default: return "";
+        }
+    };
+    const float letter = 0.17f, gap = 0.075f, tall = 0.22f;
+    int count = 0;
+    while (word[count]) count++;
+    float x = -(count * letter + (count - 1) * gap) * 0.5f;
+    for (int i = 0; i < count; i++, x += letter + gap) {
+        for (const char* p = glyph(word[i]); *p;) {
+            const float x0 = x + (p[0] - '0') * letter * 0.5f, y0 = 3.11f + (p[1] - '0') * tall * 0.25f;
+            const float x1 = x + (p[2] - '0') * letter * 0.5f, y1 = 3.11f + (p[3] - '0') * tall * 0.25f;
+            const float dx = x1 - x0, dy = y1 - y0, l = std::sqrt(dx * dx + dy * dy);
+            s.box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0.084f}, {l + 0.022f, 0.028f, 0.012f}, kMdGold, MAT_GOLD, 0, 0, std::atan2(dy, dx));
+            p += 4;
+            while (*p == ' ') p++;
+        }
     }
 }
 
@@ -233,28 +289,67 @@ void cypress(Shape& s) {
     }
 }
 
-void car(Shape& s) {
-    const Vec3 white(1, 1, 1), dark(0.07f, 0.07f, 0.075f), chrome(0.75f, 0.77f, 0.80f), glass(0.14f, 0.18f, 0.25f);
-    auto block = [&](const Vec3& c, const Vec3& size, const Vec3& tint, int mat, float bevel, float pitch = 0) {
-        appendMesh(s.m, roundedBox(size, bevel), {1, 1, 1}, rotX(pitch) * translation(c), tint, mat, {0, 0, 0});
+// Un profilo laterale (z, y) estruso per tutta la larghezza, coi fianchi chiusi.
+void extrude(Shape& s, const std::vector<std::pair<float, float>>& profile, float half, float taper, const Vec3& tint, int mat) {
+    const uint32_t col = packColor(tint), m = (uint32_t)mat | ((uint32_t)mat << 8);
+    float cz = 0, cy = 0;
+    for (const auto& p : profile) cz += p.first / profile.size(), cy += p.second / profile.size();
+    // Piu si sale oltre il centro, piu i fianchi rientrano.
+    auto wide = [&](float y) { return half - maxf(0.0f, y - cy) * taper; };
+    auto vertex = [&](const Vec3& p, const Vec3& n) {
+        s.m.v.push_back({p, n, col, p, n, m});
+        return (uint32_t)s.m.v.size() - 1;
     };
-    block({0, 0.60f, 0}, {1.84f, 0.44f, 4.10f}, white, MAT_GLOSS, 0.17f);
-    block({0, 0.80f, 1.36f}, {1.76f, 0.14f, 1.32f}, white, MAT_GLOSS, 0.065f, 0.055f);
-    block({0, 0.83f, -1.58f}, {1.76f, 0.17f, 0.90f}, white, MAT_GLOSS, 0.08f, -0.04f);
-    block({0, 0.42f, 0}, {1.80f, 0.16f, 3.96f}, dark, MAT_LEATHER, 0.04f);
-    block({0, 1.07f, -0.34f}, {1.60f, 0.46f, 1.90f}, glass, MAT_GLOSS, 0.20f);
-    block({0, 1.34f, -0.40f}, {1.44f, 0.09f, 1.24f}, white, MAT_GLOSS, 0.035f);
-    for (float x : {-0.84f, 0.84f})
-        for (float z : {-1.32f, 1.32f}) {
-            const float out = x > 0 ? 1.0f : -1.0f;
-            s.part(MESH_CYL, {x + out * 0.08f, 0.34f, z}, {0.68f, 0.24f, 0.68f}, dark, MAT_LEATHER, 0, 0, PI * 0.5f);
-            s.part(MESH_CYL, {x + out * 0.205f, 0.34f, z}, {0.42f, 0.02f, 0.42f}, chrome, MAT_METAL, 0, 0, PI * 0.5f);
+    const size_t count = profile.size();
+    for (size_t i = 0; i < count; i++) {
+        const auto a = profile[i], c = profile[(i + 1) % count];
+        const Vec3 n = normalize(Vec3(0, -(c.first - a.first), c.second - a.second));
+        const Vec3 out = dot(n, Vec3(0, a.second - cy, a.first - cz)) < 0 ? -n : n;
+        const uint32_t v0 = vertex({-wide(a.second), a.second, a.first}, out), v1 = vertex({wide(a.second), a.second, a.first}, out);
+        const uint32_t v2 = vertex({wide(c.second), c.second, c.first}, out), v3 = vertex({-wide(c.second), c.second, c.first}, out);
+        for (uint32_t id : {v0, v1, v2, v0, v2, v3}) s.m.i.push_back(id);
+        for (float side : {-1.0f, 1.0f}) {
+            const Vec3 sn(side, 0, 0);
+            const uint32_t o = vertex({side * half, cy, cz}, sn), p = vertex({side * wide(a.second), a.second, a.first}, sn);
+            const uint32_t q = vertex({side * wide(c.second), c.second, c.first}, sn);
+            for (uint32_t id : {o, p, q}) s.m.i.push_back(id);
         }
-    for (float z : {2.07f, -2.07f}) block({0, 0.47f, z}, {1.86f, 0.17f, 0.14f}, dark, MAT_LEATHER, 0.05f);
-    for (float x : {-0.66f, 0.66f}) {
-        s.box({x, 0.72f, 2.055f}, {0.36f, 0.11f, 0.04f}, {0.9f, 0.92f, 1.0f}, MAT_GLOSS);
-        s.box({x, 0.73f, -2.055f}, {0.36f, 0.10f, 0.04f}, {0.6f, 0.05f, 0.03f}, MAT_GLOSS);
     }
+}
+
+void car(Shape& s) {
+    const Vec3 white(1, 1, 1), dark(0.05f, 0.05f, 0.055f), chrome(0.66f, 0.68f, 0.72f), glass(0.07f, 0.10f, 0.15f);
+    // Carrozzeria fino alla linea di cintura, con cofano e baule spioventi.
+    extrude(s, {{-2.02f, 0.34f}, {-2.10f, 0.56f}, {-2.08f, 0.80f}, {-1.96f, 0.93f}, {-1.45f, 0.98f}, {-1.05f, 0.99f},
+                {0.10f, 0.99f}, {1.05f, 0.97f}, {1.62f, 0.88f}, {1.98f, 0.76f}, {2.10f, 0.58f}, {2.06f, 0.34f}, {1.80f, 0.27f},
+                {-1.80f, 0.27f}},
+            0.90f, 0.10f, white, MAT_GLOSS);
+    // Abitacolo di vetro, tetto e montanti.
+    extrude(s, {{-1.32f, 0.97f}, {-0.86f, 1.39f}, {-0.55f, 1.44f}, {0.22f, 1.44f}, {0.48f, 1.39f}, {1.12f, 0.96f}}, 0.80f, 0.22f,
+            glass, MAT_GLOSS);
+    extrude(s, {{-0.92f, 1.385f}, {-0.58f, 1.47f}, {0.24f, 1.47f}, {0.52f, 1.385f}}, 0.71f, 0.25f, white, MAT_GLOSS);
+    for (float side : {-1.0f, 1.0f}) {
+        s.rod({side * 0.735f, 0.98f, 1.11f}, {side * 0.665f, 1.40f, 0.48f}, 0.032f, white, MAT_GLOSS);
+        s.rod({side * 0.735f, 0.98f, -0.20f}, {side * 0.665f, 1.43f, -0.24f}, 0.030f, white, MAT_GLOSS);
+        s.rod({side * 0.735f, 0.98f, -1.30f}, {side * 0.665f, 1.39f, -0.86f}, 0.045f, white, MAT_GLOSS);
+        s.box({side * 0.96f, 1.03f, 0.92f}, {0.16f, 0.11f, 0.09f}, white, MAT_GLOSS);   // specchietto
+        s.box({side * 0.906f, 0.86f, 0.05f}, {0.012f, 0.03f, 0.20f}, chrome, MAT_METAL);
+        s.box({side * 0.902f, 0.68f, 0.0f}, {0.008f, 0.62f, 0.014f}, dark, MAT_PLAIN);   // taglio della porta
+    }
+    for (float x : {-0.80f, 0.80f})
+        for (float z : {-1.34f, 1.34f}) {
+            const float out = x > 0 ? 1.0f : -1.0f;
+            s.part(MESH_CYL, {x + out * 0.04f, 0.42f, z}, {0.82f, 0.22f, 0.82f}, dark, MAT_PLAIN, 0, 0, PI * 0.5f);   // passaruota
+            s.part(MESH_CYL, {x + out * 0.09f, 0.33f, z}, {0.66f, 0.24f, 0.66f}, dark, MAT_LEATHER, 0, 0, PI * 0.5f);
+            s.part(MESH_CYL, {x + out * 0.215f, 0.33f, z}, {0.40f, 0.02f, 0.40f}, chrome, MAT_METAL, 0, 0, PI * 0.5f);
+            s.part(MESH_CYL, {x + out * 0.228f, 0.33f, z}, {0.13f, 0.02f, 0.13f}, dark, MAT_METAL, 0, 0, PI * 0.5f);
+        }
+    for (float x : {-0.62f, 0.62f}) {
+        s.box({x, 0.72f, 2.075f}, {0.36f, 0.11f, 0.05f}, {0.9f, 0.92f, 1.0f}, MAT_GLOSS);
+        s.box({x, 0.76f, -2.09f}, {0.36f, 0.10f, 0.05f}, {0.55f, 0.04f, 0.03f}, MAT_GLOSS);
+    }
+    s.box({0, 0.62f, 2.09f}, {0.70f, 0.13f, 0.04f}, dark, MAT_METAL);   // griglia
+    s.box({0, 0.58f, -2.10f}, {0.52f, 0.12f, 0.02f}, {0.75f, 0.76f, 0.78f}, MAT_PLASTER);   // targa senza numeri
 }
 
 }  // namespace
@@ -304,6 +399,14 @@ void buildModules(CityBuilder& b) {
         Shape s(b, 16);
         shop(s);
         add(MOD_SHOP, s.m, kNearRange);
+    }
+    {
+        const char* words[6] = {"PANE", "VINI", "LIBRI", "CAFFE", "SARTO", "FIORI"};
+        for (int i = 0; i < 6; i++) {
+            Shape s(b, 40 + i);
+            sign(s, words[i]);
+            add(MOD_SIGN + i, s.m, kNearRange, 0, false);
+        }
     }
     {
         Shape s(b, 17);

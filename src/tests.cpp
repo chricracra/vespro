@@ -1619,8 +1619,36 @@ int runCity(const std::wstring& dir, float every) {
         {L"alto_06_spina", {-360, 35, -10}, {-410, 4, -95}},     {L"alto_07_cittadella", {-800, 60, -150}, {-890, 0, -240}},
         {L"alto_08_citta", {260, 260, -330}, {-200, 0, 260}},    {L"alto_09_sanpaolo", {-610, 45, -270}, {-690, 5, -350}},
     };
+    // Solo i monumenti, da terra e da vicino (--monumenti).
+    if (every < 0) {
+        const struct {
+            const wchar_t* name;
+            Vec3 eye, target;
+        } close_[] = {
+            {L"01_duomo_facciata", {-575, 6, 800}, {-528, 17, 810}},   {L"02_duomo_tre_quarti", {-585, 22, 745}, {-495, 18, 810}},
+            {L"03_duomo_portali", {-545, 2.5f, 806}, {-530, 5, 810}},  {L"04_duomo_fianco", {-470, 3, 745}, {-495, 12, 795}},
+            {L"05_battistero", {-560, 6, 765}, {-603, 22, 808}},       {L"06_battistero_vicino", {-577, 3, 800}, {-603, 13, 808}},
+            {L"07_camposanto", {-545, 4, 835}, {-530, 8, 875}},        {L"08_miracoli_insieme", {-650, 35, 720}, {-500, 12, 820}},
+            {L"09_spina", {-432, 4, -62}, {-405, 7, -86}},             {L"10_spina_fiume", {-385, 10, -55}, {-405, 7, -88}},
+            {L"11_santostefano", {-125, 4, 345}, {-76, 12, 361}},      {L"12_sanmichele", {50, 3, 96}, {66, 10, 106}},
+            {L"13_sanpaolo", {-715, 5, -338}, {-680, 8, -349}},        {L"14_cupola", {-430, 55, 750}, {-468, 35, 810}},
+        };
+        // Se nella cartella c'e viste.txt (nome, occhio, bersaglio), si fotografano quelle.
+        if (FILE* list = _wfopen((dir + L"\\viste.txt").c_str(), L"r")) {
+            char name[64];
+            float e[3], t[3];
+            while (fscanf(list, "%63s %f %f %f %f %f %f", name, &e[0], &e[1], &e[2], &t[0], &t[1], &t[2]) == 7)
+                shot(std::wstring(name, name + strlen(name)), {e[0], e[1], e[2]}, {t[0], t[1], t[2]});
+            fclose(list);
+        } else {
+            for (const auto& v : close_) shot(v.name, v.eye, v.target);
+        }
+        r.shutdown();
+        window.destroy();
+        return 0;
+    }
     // Tempi alla risoluzione dello schermo, con la camera di gioco nei punti piu carichi.
-    if (every <= 0) {
+    if (every == 0) {
         const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
         r.resize(sw, sh);
         g.screenW = sw;

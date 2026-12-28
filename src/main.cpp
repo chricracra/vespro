@@ -173,7 +173,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool windowed = false;
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i];
-        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi" || a == L"--citta" || a == L"--tempi") && i + 1 < argc) {
+        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi" || a == L"--citta" || a == L"--tempi" || a == L"--monumenti") && i + 1 < argc) {
             mode = a;
             dir = argv[++i];
         } else if (a == L"--windowed") {
@@ -188,5 +188,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (mode == L"--personaggi") return runCharacters(dir);
     if (mode == L"--citta") return runCity(dir, 34.0f);
     if (mode == L"--tempi") return runCity(dir, 0.0f);
+    if (mode == L"--monumenti") return runCity(dir, -1.0f);
     return runGame(windowed);
 }

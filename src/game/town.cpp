@@ -49,7 +49,7 @@ struct Opening {
 struct Edge {
     P2 a, b, dir, n;   // n: verso l'esterno
     float len;
-    bool facing = false, lungarno = false, commercial = false, portico = false;
+    bool facing = false, lungarno = false, commercial = false, portico = false, yard = false;
     Vec3 at(float u, float y, float depth = 0) const { return (a + dir * u - n * depth).at(y); }
     float yaw() const { return std::atan2(n.x, n.z); }
 };
@@ -126,6 +126,13 @@ void classify(const Map& map, Edge& e) {
         if (!e.facing && map.inWater(p + e.n * 14.0f)) e.facing = e.lungarno = true;
         if (e.facing) return;
     }
+    // Un cortile o uno slargo senza strada: si vede lo stesso, e vuole finestre vere.
+    for (float t : {0.5f, 0.2f, 0.8f}) {
+        const P2 p = e.a + e.dir * (e.len * t);
+        for (float s = 0.9f; s < 8.0f; s += 1.0f)
+            if (map.buildingAt(p + e.n * s) >= 0) return;
+    }
+    e.facing = e.yard = true;
 }
 
 struct Town {
@@ -209,7 +216,7 @@ struct Town {
         if (bw < 1.35f) return;
         const bool house = m.kind == 0;
         const int balcony = e.facing && house && s.floors > 0 && r.f() < 0.35f ? r.irange(0, bays - 1) : -1;
-        const float shopChance = e.commercial ? 0.82f : (e.lungarno ? 0.22f : 0.14f);
+        const float shopChance = e.yard ? 0.0f : e.commercial ? 0.82f : (e.lungarno ? 0.22f : 0.14f);
         for (int i = 0; i < bays; i++) {
             const float uc = margin + (i + 0.5f) * bw;
             const int other = map.buildingAt(e.a + e.dir * uc + e.n * 0.45f);
@@ -219,7 +226,7 @@ struct Town {
                 if (v1 > s.height - 0.25f || width < 0.4f) return;
                 Opening o{uc - width * 0.5f, uc + width * 0.5f, v0, v1, type, row, false, false, false, false, false};
                 const float roll = r.f();
-                o.lit = roll < (type == OP_SHOP ? 0.45f : 0.11f);
+                o.lit = e.facing && roll < (type == OP_SHOP ? 0.45f : 0.11f);
                 o.closed = s.shutters && !o.lit && type == OP_WINDOW && r.f() < 0.24f;
                 o.open = s.shutters && !o.closed && type == OP_WINDOW && r.f() < 0.72f;
                 o.awning = type == OP_SHOP && r.f() < 0.4f;
@@ -386,6 +393,7 @@ struct Town {
             case OP_DOOR: b.copy(MOD_DOOR, sill, yaw, {wide / 1.4f, tall / 2.9f, 1}); break;
             case OP_SHOP:
                 b.copy(MOD_SHOP, sill, yaw, {wide / 2.2f, tall / 2.9f, 1});
+                b.copy((ModuleId)(MOD_SIGN + (int)(std::fabs(sill.x * 7.31f + sill.z * 3.17f)) % 6), sill, yaw, {wide / 2.2f, tall / 2.9f, 1});
                 if (o.awning && groundDepth == 0) b.copy(MOD_AWNING, sill, yaw, {wide / 2.2f, tall / 2.9f, 1}, s.awning);
                 if (o.lit) b.light(e.at(uc, 2.1f, depth - 1.1f), {1.6f, 0.95f, 0.45f}, 7.5f);
                 break;
@@ -724,6 +732,7 @@ struct Town {
                     if (e.lungarno) farLumini(e, list);
                     cornices(e, s);
                     if (m.kind != 2) eaves(e, s);
+                    if (m.kind == 1) churchRelief(b, e.a, e.b, s.height, s.wall, s.mat);
                     if (arcade) portico(e, s, gaps);
                     if (!arcade && m.kind == 0 && r.f() < 0.3f && s.ground_ > 3.4f) {
                         const float u = r.range(0.4f, maxf(0.41f, e.len - 0.4f));
@@ -1149,7 +1158,15 @@ struct Town {
 bool isLandmark(const MapBuilding& m) {
     if (m.name.empty()) return false;
     // Solo quelli che landmarks.cpp sa davvero costruire: gli altri restano edifici normali.
-    static const char* names[] = {"Torre di Pisa", "Logge dei Banchi"};
+    static const char* names[] = {"Torre di Pisa",
+                                  "Logge dei Banchi",
+                                  "Cattedrale di Santa Maria Assunta",
+                                  "Battistero di San Giovanni",
+                                  "Camposanto Monumentale",
+                                  "Santa Maria della Spina",
+                                  "Chiesa di Santo Stefano dei Cavalieri",
+                                  "Chiesa di San Michele in Borgo",
+                                  "Chiesa di San Paolo a Ripa d'Arno"};
     for (const char* n : names)
         if (m.name == n) return true;
     return false;

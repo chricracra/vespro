@@ -15,6 +15,7 @@
 #include "game/modules.cpp"
 #include "game/town.cpp"
 #include "game/landmarks.cpp"
+#include "game/monuments.cpp"
 #include "game/world.cpp"
 #include "game/story.cpp"
 #include "game/story_game.cpp"

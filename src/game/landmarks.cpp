@@ -286,6 +286,7 @@ void buildLandmarks(CityBuilder& b) {
     for (const MapBuilding& m : b.w.map.buildings) {
         if (!isLandmark(m)) continue;
         if (m.name == "Logge dei Banchi") logge(b, m);
+        else buildMonument(b, m);
     }
     leaningTower(b.w, 7.7f);
     b.w.addCircle(b.w.towerBase.x, b.w.towerBase.z, 8.4f, 60.0f, true);

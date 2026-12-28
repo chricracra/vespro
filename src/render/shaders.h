@@ -593,7 +593,9 @@ GOut psSkinTex(VSOut i) {
         N = normalize(N * m.z + (T * m.x - B * m.y) * scale * side);
     }
     float3 albedo = tex.rgb * i.col.rgb;
-    if (p1.w > 0) albedo = lerp(albedo, dot(albedo, float3(0.299, 0.587, 0.114)) * float3(0.90, 1.05, 0.93), p1.w);
+    if (p1.w > 1.0)   // capelli bianchi: la texture scura va anche schiarita, non solo sbiadita
+        albedo = lerp(albedo, saturate(0.24 + 3.0 * dot(tex.rgb, float3(0.299, 0.587, 0.114))) * float3(0.84, 0.83, 0.81), p1.w - 1.0);
+    else if (p1.w > 0) albedo = lerp(albedo, dot(albedo, float3(0.299, 0.587, 0.114)) * float3(0.90, 1.05, 0.93), p1.w);
     if (p2.x > 0) {   // macchie attaccate al corpo
         float n = noise3(i.tp * 8.0) * 0.45 + noise3(i.tp * 27.0) * 0.55;
         float stain = smoothstep(0.34, 0.66, n);

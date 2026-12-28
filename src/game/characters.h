@@ -10,7 +10,8 @@
 // Ordine delle ossa: le 13 di Skeleton, poi le 4 a meta di gomiti e ginocchia.
 void skeletonBones(const Skeleton& k, Mat4 out[kBones]);
 
-enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_CHILD, BUILD_COUNT };
+enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_CHILD,
+             BUILD_CIVIL_MAN, BUILD_CIVIL_OLD, BUILD_CIVIL_WOMAN, BUILD_COUNT };   // civili: in giacca le spalle da armatura gonfiano
 
 struct Worn {
     const wchar_t* name;           // cartella in assets\chars\clothes

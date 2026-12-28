@@ -556,7 +556,7 @@ struct BoneMap {
 };
 
 struct Poser {
-    float srcY[6] = {}, dstY[6] = {}, widen = 1, hipZ = 0;
+    float srcY[6] = {}, dstY[6] = {}, widen = 1, hipZ = 0, slope = 0;   // slope: quanto scendono le spalle (m)
     std::vector<BoneMap> bones;
 
     Vec3 trunk(const Vec3& p) const {   // tronco e testa: le altezze si rimappano, le spalle si allargano
@@ -564,7 +564,9 @@ struct Poser {
         while (k < 4 && p.y > srcY[k + 1]) k++;
         const float y = dstY[k] + (p.y - srcY[k]) * (dstY[k + 1] - dstY[k]) / maxf(srcY[k + 1] - srcY[k], 1e-3f);
         const float sh = smooth01((y - 1.05f) / 0.30f) * (1.0f - smooth01((y - 1.50f) / 0.12f));
-        return Vec3(p.x * lerpf(1.0f, widen, sh), y, (p.z - hipZ) * lerpf(1.0f, 1.08f, sh));
+        const float x = p.x * lerpf(1.0f, widen, sh);
+        const float drop = slope * smooth01((std::fabs(x) - 0.06f) / 0.13f) * smooth01((y - 1.30f) / 0.14f) * (1.0f - smooth01((y - 1.60f) / 0.08f));
+        return Vec3(x, y - drop, (p.z - hipZ) * lerpf(1.0f, 1.08f, sh));
     }
 
     Vec3 apply(const Vec3& p, const std::vector<Influence>& influences, Weights& game) const {
@@ -658,6 +660,9 @@ BodyData* CharacterLib::body(Build build) const {
         {L"caucasian-male-old", nullptr},
         {L"caucasian-female-young", nullptr},
         {L"caucasian-female-child", nullptr},
+        {L"caucasian-male-young", nullptr},
+        {L"caucasian-male-old", nullptr},
+        {L"caucasian-female-young", nullptr},
     };
     std::unique_ptr<BodyData> B(new BodyData);
     const std::vector<Vec3>& base = data->base.v;
@@ -699,13 +704,15 @@ BodyData* CharacterLib::body(Build build) const {
     };
 
     // ---- Posa di gioco (scheletro a riposo: anca 0,96; spalla 1,51; gomito 1,19; mano 0,89; ginocchio 0,50).
-    const bool woman = build == BUILD_WOMAN;
+    const bool woman = build == BUILD_WOMAN || build == BUILD_CIVIL_WOMAN;
+    // In abiti civili il tronco non va allargato alle misure dell'armatura.
+    const bool civil = build >= BUILD_CIVIL_MAN || build == BUILD_GAUNT;
     const bool strong = build == BUILD_STRONG;   // solo il corpo sotto l'armatura tiene le spalle larghe
     const bool child = build == BUILD_CHILD;
-    const float shoulderHalf = strong ? 0.235f : woman ? 0.212f : child ? 0.180f : 0.216f,
-                shoulderX = strong ? 0.245f : woman ? 0.228f : child ? 0.196f : 0.232f,
-                elbowX = strong ? 0.28f : woman ? 0.268f : child ? 0.226f : 0.272f,
-                wristX = strong ? 0.30f : woman ? 0.292f : child ? 0.246f : 0.295f;
+    const float shoulderHalf = strong ? 0.235f : child ? 0.180f : civil ? (woman ? 0.178f : 0.192f) : woman ? 0.212f : 0.216f,
+                shoulderX = strong ? 0.245f : child ? 0.196f : civil ? (woman ? 0.196f : 0.210f) : woman ? 0.228f : 0.232f,
+                elbowX = strong ? 0.28f : child ? 0.226f : civil ? (woman ? 0.238f : 0.252f) : woman ? 0.268f : 0.272f,
+                wristX = strong ? 0.30f : child ? 0.246f : civil ? (woman ? 0.264f : 0.276f) : woman ? 0.292f : 0.295f;
     Poser& P = B->poser;
     const Vec3 hip = joint("r-upper-leg"), shoulder = joint("r-shoulder"), neck = joint("neck"), headJ = joint("head");
     const float srcY[6] = {0.0f, hip.y, shoulder.y, neck.y, headJ.y, 1.87f};
@@ -715,6 +722,7 @@ BodyData* CharacterLib::body(Build build) const {
     std::copy(dstY, dstY + 6, P.dstY);
     P.widen = shoulderHalf / maxf(std::fabs(shoulder.x), 0.05f);
     P.hipZ = hip.z;
+    P.slope = civil ? 0.042f : 0.0f;
 
     P.bones.assign(data->boneNames.size(), BoneMap());
     std::map<std::string, BoneMap*> bone;
@@ -735,7 +743,7 @@ BodyData* CharacterLib::body(Build build) const {
         const std::string s = side ? "l" : "r", us = "_" + s;
         const float m = side ? -1.0f : 1.0f;
         const Vec3 sh = joint(s + "-shoulder"), el = joint(s + "-elbow"), wr = joint(s + "-hand");
-        const Vec3 tsh(m * shoulderX, 1.485f, 0), tel(m * elbowX, 1.19f, 0), twr(m * wristX, 0.955f, 0);
+        const Vec3 tsh(m * shoulderX, 1.485f - P.slope, 0), tel(m * elbowX, 1.19f, 0), twr(m * wristX, 0.955f, 0);
         auto place = [&](const std::string& name, const Xf& xf, int gameBone) {
             BoneMap& b = at(name);
             b.moves = true;
@@ -986,7 +994,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             p[i] = B->poser.apply(B->convert(at), mixed, w[i]);
         }
         addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
-                    piece.rough, piece.slot == TINT_HAIR ? spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f);
+                    piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f);
     }
     return out;
 }

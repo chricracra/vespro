@@ -1154,7 +1154,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
     // ---- La gente del laboratorio, com'era alle 21:16.
     PersonSpec elia;
-    elia.build = BUILD_MAN;
+    elia.build = BUILD_CIVIL_MAN;
     elia.skin = young;
     elia.wear = {{L"male_elegantsuit01", {0.75f, 0.80f, 1.0f}}, {L"shoes04"}};
     elia.hair = L"short02";
@@ -1162,10 +1162,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     elia.eyes = L"brown_eye";
     elia.hairTint = {0.55f, 0.40f, 0.28f};
     gSculpted.add(K_ELIA, upload(lib.person(elia)));
-    eyes(K_ELIA, BUILD_MAN);
+    eyes(K_ELIA, BUILD_CIVIL_MAN);
     {
         PersonSpec ghelardi;
-        ghelardi.build = BUILD_WOMAN;
+        ghelardi.build = BUILD_CIVIL_WOMAN;
         ghelardi.skin = female;
         ghelardi.skinTint = {0.93f, 0.82f, 0.74f};
         ghelardi.wear = {{L"female_elegantsuit01", {0.65f, 0.75f, 0.85f}}, {L"shoes04"}};
@@ -1175,9 +1175,9 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ghelardi.hairTint = {1.9f, 1.9f, 1.9f};
         ghelardi.hairPale = 1.0f;
         SkinnedMesh m = lib.person(ghelardi);
-        CharacterLib::append(m, lib.coat(BUILD_WOMAN, {1.55f, 1.58f, 1.60f}));
+        CharacterLib::append(m, lib.coat(BUILD_CIVIL_WOMAN, {1.55f, 1.58f, 1.60f}));
         gSculpted.add(K_GHELARDI, upload(m));
-        eyes(K_GHELARDI, BUILD_WOMAN);
+        eyes(K_GHELARDI, BUILD_CIVIL_WOMAN);
     }
 
     // ---- I ricordi del 2019 e la gente che si incontra.
@@ -1197,7 +1197,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         eyes(K_NINA, BUILD_CHILD);
 
         PersonSpec boy;   // Elia a quindici anni
-        boy.build = BUILD_MAN;
+        boy.build = BUILD_CIVIL_MAN;
         boy.skin = young;
         boy.wear = {{L"male_casualsuit05", {0.70f, 0.85f, 1.15f}}, {L"shoes04"}};
         boy.hair = L"short01";
@@ -1205,10 +1205,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         boy.brows = L"eyebrow001";
         boy.eyes = L"brown_eye";
         gSculpted.add(K_ELIA_BOY, upload(lib.person(boy)));
-        eyes(K_ELIA_BOY, BUILD_MAN);
+        eyes(K_ELIA_BOY, BUILD_CIVIL_MAN);
 
         PersonSpec bruno;   // il lumaio
-        bruno.build = BUILD_OLD;
+        bruno.build = BUILD_CIVIL_OLD;
         bruno.skin = old;
         bruno.wear = {{L"male_worksuit01", {0.80f, 0.72f, 0.60f}}, {L"shoes01", {0.5f, 0.4f, 0.3f}}};
         bruno.hair = L"short04";
@@ -1217,12 +1217,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         bruno.brows = L"eyebrow001";
         bruno.eyes = L"grey_eye";
         SkinnedMesh bm = lib.person(bruno);
-        CharacterLib::append(bm, lib.beard(BUILD_OLD, {0.62f, 0.61f, 0.58f}, 0.07f));
+        CharacterLib::append(bm, lib.beard(BUILD_CIVIL_OLD, {0.62f, 0.61f, 0.58f}, 0.07f));
         gSculpted.add(K_BRUNO, upload(bm));
-        eyes(K_BRUNO, BUILD_OLD);
+        eyes(K_BRUNO, BUILD_CIVIL_OLD);
 
         PersonSpec ada;   // la fornaia
-        ada.build = BUILD_WOMAN;
+        ada.build = BUILD_CIVIL_WOMAN;
         ada.skin = female;
         ada.skinTint = {0.92f, 0.80f, 0.70f};
         ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
@@ -1231,9 +1231,9 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ada.brows = L"eyebrow006";
         ada.eyes = L"brown_eye";
         SkinnedMesh am = lib.person(ada);
-        CharacterLib::append(am, lib.apron(BUILD_WOMAN, {0.82f, 0.80f, 0.74f}));
+        CharacterLib::append(am, lib.apron(BUILD_CIVIL_WOMAN, {0.82f, 0.80f, 0.74f}));
         gSculpted.add(K_ADA, upload(am));
-        eyes(K_ADA, BUILD_WOMAN);
+        eyes(K_ADA, BUILD_CIVIL_WOMAN);
 
         PersonSpec tommaso;   // suo figlio
         tommaso.build = BUILD_CHILD;
@@ -1247,7 +1247,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         eyes(K_TOMMASO, BUILD_CHILD);
 
         PersonSpec rosa;   // la moglie di Bruno, com'era nel 2019
-        rosa.build = BUILD_WOMAN;
+        rosa.build = BUILD_CIVIL_WOMAN;
         rosa.skin = female;
         rosa.skinTint = {0.90f, 0.78f, 0.70f};
         rosa.wear = {{L"female_elegantsuit01", {0.60f, 0.80f, 1.15f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
@@ -1257,32 +1257,32 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         rosa.brows = L"eyebrow006";
         rosa.eyes = L"green_eye";
         gSculpted.add(K_ROSA, upload(lib.person(rosa)));
-        eyes(K_ROSA, BUILD_WOMAN);
+        eyes(K_ROSA, BUILD_CIVIL_WOMAN);
 
         // La gente della Luminara, tre varianti.
         PersonSpec one;
-        one.build = BUILD_MAN;
+        one.build = BUILD_CIVIL_MAN;
         one.skin = middle;
         one.wear = {{L"male_casualsuit03", {0.90f, 0.95f, 1.10f}}, {L"shoes01"}};
         one.hair = L"short02";
         one.brows = L"eyebrow001";
         one.eyes = L"brown_eye";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = BUILD_WOMAN;
+        one.build = BUILD_CIVIL_WOMAN;
         one.skin = female;
         one.wear = {{L"female_elegantsuit01", {1.15f, 0.90f, 0.60f}}, {L"shoes04"}};
         one.hair = L"long01";
         one.hairTint = {0.50f, 0.32f, 0.20f};
         one.brows = L"eyebrow006";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = BUILD_MAN;
+        one.build = BUILD_CIVIL_MAN;
         one.skin = young;
         one.wear = {{L"male_casualsuit05", {1.10f, 0.60f, 0.55f}}, {L"shoes04"}};
         one.hair = L"short04";
         one.hairTint = {0.35f, 0.24f, 0.16f};
         one.brows = L"eyebrow001";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        eyes(K_CITIZEN, BUILD_MAN);    }
+        eyes(K_CITIZEN, BUILD_CIVIL_MAN);    }
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }
 

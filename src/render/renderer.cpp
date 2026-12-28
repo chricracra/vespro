@@ -1047,6 +1047,8 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.ambient[2] = cfg.wear ? 1.0f : 0.0f;
     f.ambient[3] = cfg.rooms ? 1.0f : 0.0f;
     f.options[0] = cfg.foliage ? 1.0f : 0.0f;
+    f.options[1] = cfg.cartoon ? 1.0f : 0.0f;
+    if (cfg.cartoon) f.sunColor[3] *= 0.6f;   // aria piu limpida: i contorni si leggono anche lontano
 
     for (int i = 0; i < lightCount; i++) {
         set4(f.lightPos[i], lights[i].pos, lights[i].radius);
@@ -1300,7 +1302,7 @@ void Renderer::render(const PostFx& fx) {
     timerMark("luce");
 
     // ---- 6. Fasci di luce nella nebbia
-    if (cfg.volumetric && cfg.fog && cfg.shadows > 0 && env.shafts > 0) {
+    if (cfg.volumetric && !cfg.cartoon && cfg.fog && cfg.shadows > 0 && env.shafts > 0) {
         ID3D11ShaderResourceView* a[5] = {depthSrv, nullptr, nullptr, nullptr, shadowSrv};
         float p[16] = {env.shafts * 0.028f};
         fullscreen(psShafts, shaftT.rtv, shaftT.w, shaftT.h, a, 5, p, bsOpaque);
@@ -1362,7 +1364,7 @@ void Renderer::render(const PostFx& fx) {
     }
 
     // ---- 10. Composizione e uscita
-    float c[16] = {cfg.bloom ? 0.10f : 0.0f, env.exposure, cfg.vignette ? 1.0f : 0.0f, env.time,
+    float c[16] = {cfg.bloom ? (cfg.cartoon ? 0.07f : 0.10f) : 0.0f, env.exposure, cfg.vignette ? 1.0f : 0.0f, env.time,
                    fx.fade, fx.damage, fx.lowHp, fx.saturation,
                    env.gradeGain.x, env.gradeGain.y, env.gradeGain.z, env.gradeSat,
                    cfg.taa ? 0.45f : 0.0f, 1.0f / hdr.w, 1.0f / hdr.h, 0};

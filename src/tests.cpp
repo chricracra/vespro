@@ -597,10 +597,12 @@ static void testTechniques(Report& rep, const std::wstring& dir) {
     g.saveDir = dir;
     g.persist = true;
     g.settings.difficulty = 3;
+    g.settings.gfx.cartoon = false;
     g.saveSettings();
     g.settings = Settings();
     g.loadSettings();
     rep.check(g.settings.difficulty == 3, "la difficolta scelta si salva con le impostazioni");
+    rep.check(!g.settings.gfx.cartoon, "anche lo stile grafico scelto si salva");
     if (FILE* f = _wfopen((dir + L"\\settings.txt").c_str(), L"wb")) {
         fputs("master=5\n", f);
         fclose(f);
@@ -608,6 +610,7 @@ static void testTechniques(Report& rep, const std::wstring& dir) {
     g.settings = Settings();
     g.loadSettings();
     rep.check(g.settings.master == 5 && g.settings.difficulty == kNormal, "senza quella riga si gioca a Normale");
+    rep.check(g.settings.gfx.cartoon, "di serie lo stile e a cartone");
     g.persist = false;
 }
 // Rinascendo a una lanterna nessuno deve aggredire il giocatore fermo.

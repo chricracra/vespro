@@ -38,7 +38,7 @@ cbuffer Frame : register(b0) {
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
     float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura, interni
-    float4 gOptions;           // foglie ritagliate
+    float4 gOptions;           // foglie ritagliate, stile a cartone
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -49,6 +49,7 @@ cbuffer Frame : register(b0) {
 cbuffer PassData : register(b1) { float4 p0, p1, p2, p3; };
 
 static const float PI = 3.14159265;
+static const float kNoLine = 0.495;   // nel canale w delle normali: foglie ed erba non hanno contorno
 
 float hash3(float3 p) {
     p = frac(p * 0.3183099 + 0.1);
@@ -372,9 +373,10 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
     float ao = 1, rough = A.w, metal = A.z;
     float3 glow = 0;
     bool recolor = B.y > 0.5;
+    const bool toon = gOptions.y > 0.5;
 
     [branch] if (A.x >= 0 && gFlags.y > 0.5) {
-        if (gFlags.z > 0.5 && B.z > 0 && ntp.y > 0.9) {
+        if (gFlags.z > 0.5 && !toon && B.z > 0 && ntp.y > 0.9) {
             float3 c2 = cross(dp2, Ng), c1 = cross(Ng, dp1);
             float det = dot(dp1, c2);
             if (abs(det) > 1e-14) {
@@ -387,21 +389,27 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
             }
         }
         float4 alb; float2 ra; float3 pert;
-        sampleMaterial(m, tp, ntp, dt1, dt2, alb, ra, pert);
+        // A cartone si leggono le forme grandi, non la grana; a terra resta un po' del disegno delle pietre.
+        const float blur = !toon ? 1.0 : (ntp.y > 0.9 ? 1.8 : 5.0);
+        float3 flatColor = C.rgb;
+        sampleMaterial(m, tp, ntp, dt1 * blur, dt2 * blur, alb, ra, pert);
         [branch] if (m2 != m && i.col.a > 0.004) {
             float4 alb2; float2 ra2; float3 pert2;
-            sampleMaterial(m2, tp, ntp, dt1, dt2, alb2, ra2, pert2);
+            sampleMaterial(m2, tp, ntp, dt1 * blur, dt2 * blur, alb2, ra2, pert2);
             float k = saturate(i.col.a * 1.6 - 0.3 + (alb2.a - alb.a) * 0.9 * saturate(i.col.a * (1 - i.col.a) * 4));
             alb = lerp(alb, alb2, k);
             ra = lerp(ra, ra2, k);
             pert = lerp(pert, pert2, k);
+            flatColor = lerp(flatColor, gMatC[m2].rgb, k);
         }
+        if (toon) alb.rgb = lerp(alb.rgb, flatColor, ntp.y > 0.9 ? 0.12 : 0.35);
         if (recolor)
             albedo = lum(alb.rgb) / max(lum(C.rgb), 0.01) * i.col.rgb * i.col.rgb;
         else
             albedo = alb.rgb * i.col.rgb;
         rough = saturate(ra.x * A.w + B.w);
-        ao = lerp(1.0, ra.y, 0.9);
+        if (toon) rough = max(rough, 0.75);
+        ao = lerp(1.0, ra.y, toon ? 0.35 : 0.9);
 
         // Pozze d'acqua sulle superfici che si bagnano.
         float wet = gFogColor.w * C.w * (m == MAT_SOIL && i.col.g > i.col.r * 1.5 ? 0.0 : 1.0);   // il prato non fa pozze
@@ -419,7 +427,7 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
             pert += float3(ripple.x, 0, ripple.y) * 0.035 * puddle;
         }
 
-        float3 d = pert * B.x;
+        float3 d = pert * B.x * (toon ? 0.25 : 1.0);
         d -= ntp * dot(d, ntp);
         float3 c2 = cross(dt2, ntp), c1 = cross(ntp, dt1);
         float det = dot(dt1, c2);
@@ -593,8 +601,8 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         }
         float low = saturate(1.0 - (w.y - 0.9) / 2.2);
         float streak = noise3(float3(u * 3.4, w.y * 0.32, 7.0)) * 0.75 + noise3(float3(u * 11.0, w.y * 0.9, 1.0)) * 0.25;
-        albedo *= 1.0 - 0.30 * smoothstep(0.52, 0.80, streak) - 0.34 * low * noise3(w * 3.0);
-        albedo *= 0.84 + 0.32 * noise3(w * 0.45);
+        if (!toon) albedo *= (1.0 - 0.30 * smoothstep(0.52, 0.80, streak) - 0.34 * low * noise3(w * 3.0)) * (0.84 + 0.32 * noise3(w * 0.45));
+        else albedo *= 1.0 - 0.16 * step(0.66, streak);   // colature disegnate, a macchie nette
         // Scrostature rare e quasi solo al piede: il bordo sbriciolato viene dal rumore fine.
         float patch = noise3(w * 0.55) * 0.60 + noise3(w * 2.4) * 0.28 + noise3(w * 7.5) * 0.12 + low * 0.11;
         float peel = m == MAT_PLASTER ? smoothstep(0.748, 0.762, patch) : 0.0;
@@ -605,7 +613,7 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         }
     }
 
-    [branch] if (gAmbient.z > 0.5) {
+    [branch] if (gAmbient.z > 0.5 && !toon) {
         // Il terreno non si ripete mai uguale: chiazze larghe, sporco, pietra grigia piu che mattone.
         if ((m == MAT_ABBEY_FLOOR || m == MAT_STREET || m == MAT_COURT_FLOOR || m == MAT_ASPHALT) && Ng.y > 0.7) {
             float big = noise3(float3(i.wp.x * 0.055, 3.0, i.wp.z * 0.055));
@@ -624,10 +632,25 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         if (m == MAT_PLASTER) albedo = lerp(albedo, lum(albedo).xxx, 0.14);
     }
 
+    if (toon) {   // colori pieni e puliti
+        float grey = lum(albedo);
+        albedo = pow(saturate(grey + (albedo - grey) * 1.2), 0.96);
+        // Lastricato disegnato: lastre sfalsate con la fuga a inchiostro, che si spegne in lontananza.
+        if ((m == MAT_STREET || m == MAT_ABBEY_FLOOR || m == MAT_COURT_FLOOR) && Ng.y > 0.8) {
+            const float2 slab = float2(0.78, 0.52);
+            float2 q = i.wp.xz / slab;
+            float2 width = max((abs(dp1.xz) + abs(dp2.xz)) / slab, 1e-4);   // quanto e grande un punto, in lastre
+            q.x += 0.5 * fmod(abs(floor(q.y)), 2.0);
+            float2 near = min(frac(q), 1 - frac(q)) / width;                // distanza dalla fuga, in punti
+            float joint = saturate(1.8 - min(near.x, near.y)) * saturate(1.5 - max(width.x, width.y) * 6.0);
+            albedo *= (0.90 + 0.20 * hash3(float3(floor(q), 3.0))) * (1.0 - 0.50 * joint);
+        }
+    }
     GOut o;
     o.albedo = float4(saturate(albedo), ao);
     // Il canale della metallicita porta anche il segno "oggetto in movimento" (per l'anti-aliasing temporale).
     o.normal = float4(octEncode(N), rough, saturate(metal) * 0.49 + (p0.y > 0.5 ? 0.51 : 0.0));
+    if (toon && m == MAT_LEAF) o.normal.w = kNoLine;
     o.emissive = float4(albedo * i.prm.x * gAmbient.y + glow, 1);
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
@@ -638,11 +661,14 @@ GOut psLeaf(VSOut i) { return shadeGeo(i, true); }
 
 // Pelle, stoffa, capelli e occhi dei personaggi. p1 = (rugosita, ritaglio, ha la mappa delle normali).
 GOut psSkinTex(VSOut i) {
+    const bool toon = gOptions.y > 0.5;
     float4 tex = gCharTex.Sample(sAniso, i.uv);
     if (p1.y > 0.5) clip(tex.a - 0.45);
+    if (toon) tex.rgb = gCharTex.SampleBias(sAniso, i.uv, 1.2).rgb;
     float3 N = normalize(i.n);
     float3 V = normalize(gCamPos.xyz - i.wp);
     if (dot(N, V) < -0.2) N = -N;
+    const float3 flatN = N;
     if (p1.z > 0.5) {
         float3 m = gCharNrm.Sample(sAniso, i.uv).xyz * 2 - 1;
         float3 dp1 = ddx(i.wp), dp2 = ddy(i.wp);
@@ -653,6 +679,7 @@ GOut psSkinTex(VSOut i) {
         float scale = rsqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
         // Le mappe sono in convenzione OpenGL e la v e capovolta: il verde va negato.
         N = normalize(N * m.z + (T * m.x - B * m.y) * scale * side);
+        if (toon) N = normalize(lerp(flatN, N, 0.3));
     }
     float3 albedo = tex.rgb * i.col.rgb;
     if (p1.w > 1.0)   // capelli bianchi: la texture scura va anche schiarita, non solo sbiadita
@@ -663,9 +690,13 @@ GOut psSkinTex(VSOut i) {
         float stain = smoothstep(0.34, 0.66, n);
         albedo = lerp(albedo, albedo * (0.55 + 0.45 * stain) * lerp(float3(0.90, 0.80, 0.68), float3(1, 1, 1), stain), p2.x);
     }
+    if (toon) {
+        float grey = lum(albedo);
+        albedo = saturate(grey + (albedo - grey) * 1.3);
+    }
     GOut o;
     o.albedo = float4(saturate(albedo), 1.0);
-    o.normal = float4(octEncode(N), p1.x, p0.y > 0.5 ? 0.51 : 0.0);
+    o.normal = float4(octEncode(N), toon ? max(p1.x, 0.6) : p1.x, p0.y > 0.5 ? 0.51 : 0.0);
     o.emissive = float4(albedo * i.prm.x, 1);
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
@@ -738,7 +769,7 @@ GOut psMain(GrassOut i) {
     albedo *= 0.82 + 0.36 * noise3(float3(i.wp.x * 0.8, 0, i.wp.z * 0.8));   // chiazze
     GOut o;
     o.albedo = float4(albedo, lerp(0.35, 1.0, i.h.x));
-    o.normal = float4(octEncode(n), 1.0, 0);
+    o.normal = float4(octEncode(n), 1.0, gOptions.y > 0.5 ? kNoLine : 0.0);
     float back = pow(saturate(dot(-V, gSunDir.xyz)), 4);
     o.emissive = float4(albedo * gSunColor.rgb * back * i.h.x * 0.35, 1);
     return o;
@@ -807,12 +838,122 @@ float2 envBrdf(float rough, float ndv) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
+// ---- Stile a cartone: cielo disegnato, luce a fasce nette, ombre colorate, contorni a inchiostro.
+float3 toonSky(float3 dir) {
+    float3 zenith = environment(float3(0, 1, 0), 0.85);
+    float3 horizon = environment(normalize(float3(dir.x, 0.15, dir.z)), 0.75);
+    float3 c = lerp(horizon, zenith, smoothstep(0.0, 0.55, dir.y));
+    c = max(lerp(lum(c).xxx, c, 1.45), 0);
+    // Nuvole a sagome piene, in due toni.
+    float2 q = dir.xz / (max(dir.y, 0.0) + 0.22) * 1.5 + float2(gCamPos.w * 0.006, 0);
+    float n = noise3(float3(q, 1.0)) * 0.55 + noise3(float3(q * 2.3, 5.0)) * 0.30 + noise3(float3(q * 5.1, 9.0)) * 0.15;
+    float vis = smoothstep(0.02, 0.22, dir.y);
+    float body = smoothstep(0.570, 0.582, n) * vis, crest = smoothstep(0.650, 0.662, n) * vis;
+    c = lerp(c, c * 1.30 + horizon * 0.30, body);
+    c = lerp(c, c * 1.22 + gSunColor.rgb * 0.02, crest);
+    if (gAmbient.y > 0.5) {   // di notte, le stelle
+        float3 cell = floor(dir * 230.0);
+        float h = hash3(cell);
+        c += step(0.9972, h) * smoothstep(0.10, 0.35, dir.y) * (1 - body) * (0.45 + 0.25 * sin(gCamPos.w * 2.0 + h * 90.0));
+    }
+    float thick = saturate(gSunColor.w * 80.0);
+    return lerp(c, gFogColor.rgb, saturate(1 - dir.y * 7.0) * 0.85 * thick);
+}
+
+// La luce diffusa sommata va a gradini (in scala di stop), una volta sola: niente anelli sovrapposti.
+float3 toonBand(float3 light) {
+    float l = max(lum(light), 1e-4);
+    float x = log2(l) * 1.35;
+    float q = (floor(x) + smoothstep(0.40, 0.60, frac(x))) / 1.35;
+    return light * (exp2(q) / l);
+}
+
+// 1/z e lineare sullo schermo per le superfici piane: la differenza seconda scatta solo sui bordi veri.
+float inkEdge(float2 uv, float d, float3 N, bool moving) {
+    float2 px = gScreen.zw * max(gScreen.y / 1440.0, 0.6) * (moving ? 2.2 : 1.4);
+    float2 off[4] = { float2(-px.x, 0), float2(px.x, 0), float2(0, -px.y), float2(0, px.y) };
+    float wc = (d - gProj._33) / gProj._43;
+    float w[4];
+    float crease = 0;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float nd = gDepth.SampleLevel(sPoint, uv + off[k], 0);
+        w[k] = (nd - gProj._33) / gProj._43;
+        float4 g = gG1.SampleLevel(sPoint, uv + off[k], 0);
+        if (abs(w[k] - wc) < wc * 0.03 && abs(g.w - kNoLine) > 0.002)
+            crease = max(crease, 1 - dot(N, octDecode(g.xy)));
+    }
+    float step2 = max(2 * wc - w[0] - w[1], 2 * wc - w[2] - w[3]) / wc;   // positiva solo sull'oggetto davanti
+    float edge = max(smoothstep(0.018, 0.040, step2), smoothstep(0.22, 0.45, crease) * 0.8);
+    return edge * saturate((95.0 - 1.0 / wc) / 55.0);
+}
+
+float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
+    float4 g0 = gG0.SampleLevel(sPoint, uv, 0);
+    float4 g1 = gG1.SampleLevel(sPoint, uv, 0);
+    float3 emissive = gG2.SampleLevel(sPoint, uv, 0).rgb;
+    float3 N = octDecode(g1.xy);
+    bool moving = g1.w > 0.505, noLine = abs(g1.w - kNoLine) < 0.002;
+    float metal = noLine ? 0.0 : saturate((g1.w - (moving ? 0.51 : 0.0)) / 0.49);
+    float rough = max(g1.z, 0.04);
+    float ndv = saturate(dot(N, Vd)) + 1e-4;
+    float ao = lerp(1.0, g0.a * gAoTex.SampleLevel(sLin, uv, 0), 0.6);
+    float3 base = g0.rgb;
+
+    // Ambiente quasi piatto e appena violaceo: le ombre restano leggibili e colorate.
+    float3 amb = lerp(irradiance(N), irradiance(float3(0, 1, 0)), 0.65) * gAmbient.x * float3(0.92, 0.90, 1.22) * 1.3;
+    float shadow = smoothstep(0.30, 0.70, shadowSoft(wp, N, ign(pixel + gFlags.w * 5.588)));
+    float3 light = amb * ao;
+    light += gSunColor.rgb * smoothstep(0.02, 0.14, dot(N, gSunDir.xyz)) * shadow * 0.75;
+    int count = (int)gFlags.x;
+    [loop] for (int k = 0; k < count; k++) {
+        float3 L = gLightPos[k].xyz - wp;
+        float dist = length(L);
+        float att = saturate(1 - dist / gLightPos[k].w);
+        if (att <= 0) continue;
+        L /= max(dist, 0.001);
+        light += gLightCol[k].rgb * att * att * 1.3 * (0.12 + 0.75 * smoothstep(-0.05, 0.25, dot(N, L)));
+    }
+    // Piu lampade addosso non devono bruciare i colori: sopra una certa luce si comprime.
+    float total = lum(light);
+    if (total > 1.6) light *= (1.6 + (total - 1.6) * 0.3) / total;
+    light = toonBand(light);
+
+    float3 c = base * light;
+    // Metalli alla maniera dei cartoni: tre toni netti secondo dove specchiano (terra, cielo, riflesso alto).
+    if (metal > 0.05) {
+        float3 r = reflect(-Vd, N);
+        float tone = 0.22 + 0.30 * smoothstep(-0.04, 0.04, r.y) + 0.40 * smoothstep(0.55, 0.62, r.y);
+        c = lerp(c, base * (light * 0.6 + environment(r, 0.6) * gAmbient.x * 0.45) * tone, metal);
+    }
+    // Riflessi netti del sole solo sulle superfici lisce.
+    float gloss = saturate(1 - rough * 1.7);
+    if (gloss > 0) {
+        float s = pow(saturate(dot(N, normalize(Vd + gSunDir.xyz))), lerp(16.0, 300.0, gloss));
+        c += gSunColor.rgb * smoothstep(0.45, 0.55, s) * shadow * gloss * lerp(float3(0.35, 0.35, 0.35), base, metal);
+    }
+    // Acqua e vetri continuano a specchiare.
+    if (rough < 0.2) {
+        float3 r = reflect(-Vd, N);
+        r.y = abs(r.y);
+        float3 env = toonSky(normalize(r));   // si specchia il cielo disegnato, non la fotografia
+        float4 ssr = gSsrTex.SampleLevel(sLin, uv, 0);
+        env = lerp(env, ssr.rgb, ssr.a);
+        c = lerp(c, env, saturate(0.08 + 0.92 * pow(1 - ndv, 4)) * (1 - rough * 4));
+    }
+    // Luce di taglio sul bordo di persone e oggetti: li stacca dallo sfondo.
+    if (moving) c += smoothstep(0.58, 0.68, 1 - ndv) * saturate(N.y + 0.6) * (amb * 0.7 + gSunColor.rgb * 0.18) * lerp(base, 1.0, 0.25);
+    c += emissive;
+    if (!noLine) c = lerp(c, c * float3(0.09, 0.07, 0.14), inkEdge(uv, d, N, moving));
+    return c;
+}
+
 float4 psMain(V i) : SV_Target {
     float d = gDepth.SampleLevel(sPoint, i.uv, 0);
     float3 wp = worldFromDepth(i.uv, min(d, 0.999999));
     float3 toCam = gCamPos.xyz - wp;
     float3 Vd = normalize(toCam);
-    if (d >= 1.0) return float4(sky(-Vd), 1);
+    if (d >= 1.0) return float4(gOptions.y > 0.5 ? toonSky(-Vd) : sky(-Vd), 1);
+    [branch] if (gOptions.y > 0.5) return float4(heightFog(toonLit(i.uv, i.pos.xy, d, wp, Vd), wp), 1);
 
     float4 g0 = gG0.SampleLevel(sPoint, i.uv, 0);
     float4 g1 = gG1.SampleLevel(sPoint, i.uv, 0);
@@ -1117,13 +1258,16 @@ float4 psComposite(V i) : SV_Target {
         c = max(c + clamp(detail, -c * 0.35, c * 0.35 + 0.02) * p3.x, 0);
     }
     c += gTex1.SampleLevel(sLin, i.uv, 0).rgb * p0.x;
-    c = aces(c * p2.rgb * p0.y);
+    const bool toon = gOptions.y > 0.5;
+    // A cartone la curva e piu morbida: le ombre non affogano nel nero.
+    if (toon) c = 1.0 - exp(-c * p2.rgb * p0.y * 0.90);
+    else c = aces(c * p2.rgb * p0.y);
     c = pow(c, 1.0 / 2.2);
     float l = dot(c, float3(0.299, 0.587, 0.114));
-    c = max(lerp(float3(l, l, l), c, p1.w * p2.w), 0);
+    c = max(lerp(float3(l, l, l), c, p1.w * p2.w * (toon ? 1.04 : 1.0)), 0);
     float2 q = i.uv * 2 - 1;
     float r = dot(q, q);
-    c *= 1 - p0.z * saturate(r * 0.34 - 0.06);
+    c *= 1 - p0.z * (toon ? 0.35 : 1.0) * saturate(r * 0.34 - 0.06);
     float edge = saturate(r * 0.7 - 0.2);
     c = lerp(c, float3(0.45, 0.0, 0.0), saturate(edge * (p1.y + p1.z * (0.55 + 0.25 * sin(p0.w * 5)))));
     c *= 1 - p1.x;

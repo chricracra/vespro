@@ -586,6 +586,7 @@ std::vector<std::string> Game::menuItems() const {
              "Sensibilità camera: " + std::to_string(settings.sensitivity),
              "Inverti asse Y: " + onOff(settings.invertY),
              std::string("Difficoltà: ") + difficulty().name,
+             std::string("Stile grafico: ") + (g.cartoon ? "Cartone" : "Realistico"),
              "Indietro"};
         break;
     }
@@ -767,6 +768,7 @@ void Game::menuAdjust(int i, int dir) {
         case 8: settings.sensitivity = step(settings.sensitivity, 1, 10); break;
         case 9: settings.invertY = !settings.invertY; break;
         case 10: cycleDifficulty(dir); break;
+        case 11: g.cartoon = !g.cartoon; break;
         default: return;
         }
     }
@@ -1140,10 +1142,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\ndifficulty=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\ndifficulty=%d\ncartoon=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage, settings.difficulty);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage, settings.difficulty, g.cartoon);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1170,6 +1172,7 @@ void Game::loadSettings() {
         else if (k == "wear") g.wear = v != 0;
         else if (k == "rooms") g.rooms = v != 0;
         else if (k == "foliage") g.foliage = v != 0;
+        else if (k == "cartoon") g.cartoon = v != 0;
         else if (k == "scale") g.renderScale = range(50, 150);
         else if (k == "vsync") g.vsync = v != 0;
         else if (k == "fullscreen") g.fullscreen = v != 0;

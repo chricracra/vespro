@@ -129,7 +129,7 @@ struct World {
     Vec3 towerBase;
 
     void build();
-    // La copia in memoria di muri e modelli e grossa: si libera quando sta sulla scheda video, o se non si disegna.
+    // La copia in memoria di muri e modelli pesa circa 1,6 GB: si libera quando sta sulla scheda video, o se non si disegna.
     void releaseGeometry();
     float ground(float x, float z) const;
     // 'feet': quota dei piedi; chi sta abbastanza in alto scavalca gli ostacoli bassi.

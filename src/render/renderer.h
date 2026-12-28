@@ -123,6 +123,7 @@ struct GraphicsSettings {
     bool wear = true;       // usura: chiazze e sporco a terra, coppi vecchi, intonaci spenti
     bool rooms = true;      // interni finti dietro i vetri delle finestre
     bool foliage = true;    // chiome a foglie ritagliate invece che a rombi
+    bool cartoon = true;    // stile a cartone: colori pieni, luce a fasce, contorni a inchiostro
 };
 
 struct PostFx {

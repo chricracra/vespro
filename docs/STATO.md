@@ -13,12 +13,25 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
    (`src/game/props.cpp`), illustrazioni facoltative in `assets\arte\` (`PROMPT_IMMAGINI.md`).
 5. **Inquadrature**: dialoghi, titolo, introduzione e finali ricomposti; `--scene` le fotografa.
 
+## Salto grafico: cinque tappe, una alla volta
+
+1. **Personaggi**: consegnata, in attesa del giudizio dell'utente. Foto prima e dopo in
+   `foto\tappa1\` (non versionate).
+2. Città (facciate, monumenti, gente per strada): da iniziare.
+3. Texture. 4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare).
+
+Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e
+`--chiusura` senza errori, foto prima e dopo, commit locale.
+
+Della tappa 1 restano: pestata, balzo, lancio in alto, passo indietro, riposo e ruggito animati a
+mano; nessuna armatura a piastre con licenza adatta, quindi i pezzi nuovi sono modellati da noi;
+scialle, mantelline e grembiule rigidi; volti un po' da bambola da vicino.
+
 ## Cosa resta
 
 - Prova a mano: difficoltà diverse da Normale, stile a cartone in movimento, passaggi accanto agli
   oggetti, audio, controller, ritmo della storia.
 - Le immagini di Gemini non ci sono ancora: il gioco funziona anche senza.
-- Possibili migliorie: animazioni registrate per attacchi e schivate, espressioni dei volti.
 - La geometria della città occupa circa 1,6 GB di memoria (vertici e indici).
 - `--shots`: alcune inquadrature dei luoghi sono ancora quelle del percorso a corridoio.
 

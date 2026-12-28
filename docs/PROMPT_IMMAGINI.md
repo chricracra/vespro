@@ -43,16 +43,16 @@ magenta puro #FF00FF piatto e uniforme, senza ombre sullo sfondo.
 
 | File (in `ritratti\`) | Prompt |
 | --- | --- |
-| `elia.png` | Elia, uomo di 27 anni, capelli castano scuro corti e spettinati, occhi marroni, viso stanco e gentile. Indossa un'armatura medievale color argento con bordi dorati, ammaccata, senza elmo, con un mantello azzurro petrolio logoro. Espressione malinconica ma decisa. |
+| `elia.png` | Elia, uomo di 27 anni, capelli castano scuro corti e spettinati, occhi marroni, viso stanco e gentile. Indossa un'armatura medievale color argento con bordi dorati, ammaccata, senza elmo, con la croce pisana bianca sul petto e un mantello azzurro petrolio logoro. Espressione malinconica ma decisa. |
 | `nina.png` | Nina, bambina di 8 anni, capelli castani lunghi, occhi marroni, vestito estivo giallo senape con colletto chiaro, scarpe rosse. Sorriso curioso, tiene un lumino acceso in un bicchiere di vetro. |
-| `marta.png` | La professoressa Marta Ghelardi, donna sui 60 anni, capelli bianchi raccolti in una coda, occhi verdi, camice da laboratorio bianco sopra abiti scuri, una radio portatile in mano. Intelligente e preoccupata. |
-| `galileo.png` | Galileo Galilei da giovane, 26 anni, capelli castano ramati folti, barba rossiccia curata, toga nera da professore del Cinquecento con colletto bianco. Sorriso brillante e un po' vanitoso. |
-| `kinzica.png` | Kinzica, giovane donna guerriera medievale, lunghi capelli castano ramati, occhi grigi, veste rosso mattone sopra una cotta di maglia, una spada al fianco. Fiera e leale. |
-| `ugolino.png` | Il Conte Ugolino, vecchio nobile medievale magrissimo e scavato, capelli e barba bianchi, occhi grigi infossati, veste rosso cupo e nera con bordi d'oro consunti. Tormentato e solenne. |
-| `ada.png` | Ada, fornaia sui 40 anni, capelli castano ramati raccolti in una coda, camicetta rossa a righe sottili, gonna marrone e grembiule bianco infarinato. Viso buono, occhi lucidi di chi cerca qualcuno. |
+| `marta.png` | La professoressa Marta Ghelardi, donna sui 60 anni, capelli grigio scuro raccolti in una coda, occhi verdi, camice da laboratorio bianco sopra abiti scuri, una radio portatile in mano. Intelligente e preoccupata. |
+| `galileo.png` | Galileo Galilei da giovane, 26 anni, capelli castano ramati folti, barba rossiccia curata, toga blu notte da professore del Cinquecento con una gorgiera bianca a pieghe. Sorriso brillante e un po' vanitoso. |
+| `kinzica.png` | Kinzica, giovane donna guerriera medievale, lunghi capelli castano ramati con una treccia sul petto e un cerchietto d'oro con una pietra rossa, occhi grigi, veste rosso mattone e mantelletta color crema bordata d'oro, una spada al fianco. Fiera e leale. |
+| `ugolino.png` | Il Conte Ugolino, vecchio nobile medievale magrissimo e scavato, capelli e barba bianchi, occhi grigi infossati, veste rosso cupo, mantelletta di pelliccia scura sulle spalle e una catena d'oro con medaglione. Tormentato e solenne. |
+| `ada.png` | Ada, fornaia sui 40 anni, capelli castano ramati raccolti in una coda, un fazzoletto blu in testa annodato sulla nuca, camicetta rossa a righe sottili, gonna marrone e grembiule bianco infarinato con le spalline. Viso buono, occhi lucidi di chi cerca qualcuno. |
 | `tommaso.png` | Tommaso, bambino di 10 anni, capelli castani corti, maglia verde a righe e jeans, aria sveglia e un po' spaventata. |
-| `bruno.png` | Bruno, vecchio lumaio pisano sui 75 anni, capelli e barba bianchi corti, salopette da lavoro azzurra sopra una maglietta bianca, tiene una lunga canna per accendere i lumini. Burbero e dolce. |
-| `rosa.png` | Rosa, donna sui 70 anni, capelli bianchi corti, occhi verdi, abito blu chiaro semplice. Sorriso sereno, luce morbida. |
+| `bruno.png` | Bruno, vecchio lumaio pisano sui 75 anni, capelli e barba bianchi corti, coppola marrone, giacca da lavoro verde scuro aperta sopra una salopette azzurra e una maglietta bianca, tiene una lunga canna per accendere i lumini. Burbero e dolce. |
+| `rosa.png` | Rosa, donna sui 70 anni, capelli bianchi lisci fino alle spalle, occhi verdi, camicetta viola a righe, gonna grigio azzurra e uno scialle color ocra annodato sul petto. Sorriso sereno, luce morbida. |
 
 ## Scene iniziali
 

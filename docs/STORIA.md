@@ -6,99 +6,68 @@
 
 ## Premessa
 
-Pisa, 16 giugno 2031, la sera della Luminara di San Ranieri: decine di migliaia di lumini accesi
-sui palazzi lungo l'Arno. Sotto la città la squadra della professoressa **Marta Ghelardi** prova il
-**Pendolo Isocrono**, una macchina costruita sull'intuizione di Galileo: un pendolo batte sempre lo
-stesso tempo, comunque lo spingi. Il Pendolo può tornare a un istante e tenerlo fermo.
-
-La prova prevede un salto di **−60 secondi**. Alle **21:17** qualcosa si rompe.
-
-Tu sei **Elia Bandini**, 27 anni, il tecnico della squadra. Ti risvegli accanto ai rottami, senza
-ricordi di quella sera. Tutti gli orologi segnano 21:17. I lumini non si consumano. Le epoche della
-città si sono rovesciate una dentro l'altra, e la gente è diventata **gli Scordati**: corpi a cui è
-stato tolto il tempo. Indossi un'armatura del Gioco del Ponte, presa non sai dove.
-
-## Le regole del mondo (e perché il gioco funziona così)
-
-| Nel gioco | Nella storia |
-|---|---|
-| Lanterne | lumini della Luminara che il Pendolo ha fissato: **àncore** |
-| Morire e rinascere | il Pendolo oscilla indietro fino all'ultima àncora |
-| I nemici che ritornano | torna indietro tutto, non solo tu |
-| Echi | pezzi del tuo tempo; restano dove sei caduto |
-| Slancio (barra dorata) | la spinta del pendolo che porti addosso; alimenta il **Rintocco** |
-| La Torre | l'ago del Pendolo: la sua pendenza misura quanto il tempo è storto |
+Pisa, 16 giugno 2031, sera della Luminara di San Ranieri. Sotto Palazzo Blu la squadra della
+professoressa **Marta Ghelardi** prova il **Pendolo Isocrono** (salto di −60 secondi). Alle **21:17**
+qualcosa si rompe: **Elia Bandini**, il tecnico, ha cambiato di nascosto la destinazione in
+**16 giugno 2019, 21:17**, l'istante in cui sua sorella **Nina** (8 anni) cadde in Arno dopo che lui,
+quindicenne, le lasciò la mano per guardare i fuochi. Elia si risveglia senza ricordi, in armatura
+del Gioco del Ponte. Tutti gli orologi segnano 21:17 e i pisani sono diventati **gli Scordati**.
 
 ## Personaggi
 
-- **Galileo** (eco del 1590): giovane professore dello Studio di Pisa, tagliente e affettuoso. Ti
-  guida alle àncore. Sa più di quanto dica.
-- **Kinzica de' Sismondi** (eco del 1004): difende la città da un assalto che non arriva mai, perché
-  il tempo è fermo. Deve suonare la campana di guardia.
-- **Il Campione del Ponte** (primo guardiano): le due fazioni del Gioco del Ponte, Mezzogiorno e
-  Tramontana, fuse in un gigante.
-- **Il Conte Ugolino** (secondo guardiano, eco del 1289): murato nella Torre della Muda, divorato da
-  una fame che non finisce.
-- **La bambina**: la vedi di lontano, ti precede verso nord. È **Nina**, tua sorella.
-- **Il Pendente** (guardiano finale): tu.
+| Chi | Ruolo | Perché ci si affeziona |
+|---|---|---|
+| **Nina** | la sorella, 8 anni | si vive con lei nei ricordi giocabili: conta i lumini, inventa nomi, chiede promesse |
+| **Marta Ghelardi** | voce alla radio per tutto il viaggio | scherza, guida, poi comincia a dimenticare: il suo nome, il tuo, quello di Nina |
+| **Galileo** (eco del 1590) | guida alle àncore | sarcastico e affettuoso; tiene il conto dei giri e te l'ha taciuto |
+| **Kinzica de' Sismondi** (eco del 1004) | vuole suonare la campana | alleata se la aiuti, nemica se la lasci |
+| **Bruno**, il lumaio (78 anni) | riaccende i lumini per sua moglie Rosa | ha paura di dimenticare la sua faccia |
+| **Ada**, la fornaia delle Vettovaglie | aspetta il figlio Tommaso, uscito a vedere i fuochi | il suo pane non cuoce mai: il tempo è fermo |
+| **Il Conte Ugolino** (eco del 1289) | guardiano | un padre che non ricorda più i nomi dei figli |
+| **Il Pendente** | guardiano finale | sei tu, trecento giri fa |
 
-## Trama e colpi di scena
+## La traccia (circa 40 minuti)
 
-**Atto I — I Lungarni.** Dal Corso verso l'Arno. Galileo ti spiega l'incidente. Kinzica chiede
-aiuto. Sul Ponte di Mezzo abbatti il Campione, e un terminale del laboratorio mostra il registro:
-*destinazione modificata, 16/06/2019 21:17. Accesso: BANDINI.E.* **La macchina non si è rotta: l'hai
-forzata tu.**
+| # | Momento | Luogo vero | Min | Cosa si fa |
+|---|---|---|---|---|
+| 0 | **Prologo: ricordo del 2019** | Lungarno Gambacorti | 3 | da quindicenne, con Nina: si compra un lumino, lo si posa sul parapetto, la promessa |
+| 1 | Introduzione e risveglio | Palazzo Blu, Lungarno | 3 | cinematica, Galileo, radio di Marta, primi Scordati, primo lumino |
+| 2 | Kinzica | Logge di Banchi | 3 | scelta: difenderla o tirare dritto |
+| 3 | **Il Campione del Ponte** | Ponte di Mezzo | 4 | boss. Poi il terminale: la destinazione l'hai cambiata tu |
+| 4 | Tre pesi (in ordine libero) | | 16 | Marta: per fermare il Pendolo servono i tre contrappesi dispersi |
+| 4a | Peso della Promessa | Santa Maria della Spina | 6 | **La Lavandaia** (boss). Ricordo: Nina e le guglie |
+| 4b | Peso del Ferro | Cittadella, Torre Guelfa | 6 | **Il Capitano di Mezzogiorno** (boss). Il verbale del 2019 |
+| 4c | Peso delle Voci | Piazza delle Vettovaglie, Giardino Scotto | 4 | Ada e Tommaso: scelta fra verità e bugia pietosa. Ricordo: il mercato |
+| 5 | **Il Conte Ugolino** | Piazza dei Cavalieri | 5 | boss, i nomi, scelta; le tacche: 311 giri |
+| 6 | Galileo e Marta | Via Santa Maria | 3 | la confessione; Marta dimentica: raccontarle chi è o lasciarla andare |
+| 7 | **Il Pendente** | Piazza dei Miracoli | 6 | ultimo ricordo (la caduta), boss, scelta finale |
 
-Dodici anni prima, durante la Luminara, Nina (8 anni) cadde in Arno alle 21:17. Tu avevi quindici
-anni e le avevi lasciato la mano per guardare i fuochi. Non fu mai trovata.
-
-**Atto II — Borgo e Piazza dei Cavalieri.** Portici, cavalieri di Santo Stefano svuotati, la Torre
-della Muda. Sui muri della cella, centinaia di tacche a gruppi di cinque, con la tua grafia: **311.
-Non è la prima volta.** Ogni giro hai provato a salvarla, hai fallito e il mondo si è guastato un
-po' di più. Galileo ha tenuto il conto e te l'ha taciuto: ogni volta che lo dicevi troppo presto, ti
-arrendevi.
-
-**Atto III — Piazza dei Miracoli.** Battistero, Duomo, Camposanto e, in fondo, la Torre. Ai suoi
-piedi ti aspetta il Pendente: **il primo Elia**, che dopo trecento giri ha smesso di provare a
-salvare Nina e ha scelto di tenere l'istante fermo, con lei viva e immobile, per sempre.
-
-**La verità finale.** Un verbale del 2019 dice che «un uomo con un'armatura del Gioco del Ponte» si
-tuffò dietro la bambina. Nessuno dei due riemerse. Quell'uomo eri tu, in uno dei giri: **il ferro ti
-ha portato a fondo**. Per salvarla devi toglierti l'armatura, tuffarti e restare là.
+Secondarie: **Bruno e i lumini** (quattro lumini spenti in giro per la città), documenti e targhe.
 
 ## Le scelte
 
-| Quando | Scelta | Effetti durante il gioco | Effetti sul finale |
+| Quando | Scelta | Durante il gioco | Nel finale |
 |---|---|---|---|
-| Lungarno | **Aiutare Kinzica** a raggiungere la campana | una fiala in più; le sue frecce ti sostengono contro i guardiani | richiesta per Il Dono |
-| | **Tirare dritto** | 600 echi subito; Kinzica diventa Scordata e ti aspetta in Borgo | niente Kinzica nel finale |
-| Torre della Muda | **Ricordare i nomi** dei figli del Conte (serve aver letto la lapide) | il Conte ti aiuterà una volta contro il Pendente | richiesta per Il Dono |
-| | **Prendere la sua fame** | danno +20%; nemici più resistenti e cielo rosso in Atto III | pesa verso La Pietra |
-| Dopo il Conte | **Ascoltare Galileo** | ti consegna il calcolo del salto | richiesta per Il Dono |
-| | **Spegnere la sua lampada** | resistenza +3; Galileo non parla più | pesa verso La Pietra |
-| Ai piedi della Torre | **Ferma il Pendolo** / **Fallo oscillare** / **Tuffati** | — | decide il finale |
+| Logge di Banchi | aiutare Kinzica / tirare dritto | fiala e frecce / 600 echi e Kinzica Scordata | richiesta per Il Dono |
+| Vettovaglie | dire ad Ada la verità / una bugia | +1 fiala / +600 echi | epilogo di Ada |
+| Città | riaccendere i lumini di Bruno | resistenza +2 | Bruno accende un lumino per voi |
+| Torre della Muda | ricordare i nomi / prendere la fame | il Conte ti aiuta / danni +20% | Dono / pesa verso La Pietra |
+| Via Santa Maria | ascoltare Galileo / spegnerlo | il calcolo del salto / tempra +3 | Dono / pesa verso La Pietra |
+| Via Santa Maria | tenere sveglia Marta / lasciarla andare | la radio resta / +1 Vigore e silenzio | epilogo di Marta |
+| Torre | fermare / oscillare / tuffarsi | — | decide il finale |
 
 ## I finali
 
-1. **La Memoria** — fermi il Pendolo. Il tempo riparte, la città torna. Nina resta perduta. Accendi un
-   lumino per lei.
-2. **La Pietra** — come sopra, ma dopo aver preso la fame e spento Galileo: non ti resta abbastanza
-   di umano. La città si salva; tu rimani di marmo ai piedi della Torre.
-3. **Il Ciclo** — fai oscillare ancora il Pendolo. Giro 313. Un giorno sarai tu ad aspettare qualcuno
-   ai piedi della Torre.
-4. **Il Dono** (vero finale) — richiede Kinzica aiutata, i nomi ricordati, Galileo ascoltato e il
-   verbale letto. Ti togli l'armatura e ti tuffi. La Torre per un istante si raddrizza. Nel 2031 un
-   uomo senza nome, seduto sul Lungarno, guarda un ragazzo e una ragazza accendere lumini insieme.
-   La Torre pende ancora. Va bene così.
+1. **La Memoria** — fermi il Pendolo. La città torna, Nina no. Accendi un lumino.
+2. **La Pietra** — come sopra dopo aver preso la fame e spento Galileo: resti una statua.
+3. **Il Ciclo** — giro 313.
+4. **Il Dono** (vero finale) — Kinzica aiutata, nomi ricordati, Galileo ascoltato, verbale letto
+   (è sul percorso principale, alla Cittadella). Ti togli l'armatura e ti tuffi.
 
-## Frammenti di memoria (da leggere nel mondo, raccolti nel Diario)
-
-Registro del laboratorio · Volantino della Luminara · Verbale del 16 giugno 2019 · Disegno di Nina ·
-Targa di Kinzica · Messaggio di Marta Ghelardi · Lapide della Muda (i nomi: Gaddo, Uguccione, Nino
-detto il Brigata, Anselmuccio) · Le tacche · Taccuino di Galileo · Lettera al prossimo me.
+Gli epiloghi di Kinzica, del Conte, di Bruno, di Ada e di Marta si aggiungono al finale.
 
 ## Nota storica
 
 Pisa, i monumenti, la Luminara, il Gioco del Ponte, la leggenda di Kinzica, la prigionia del conte
-Ugolino nella Torre della Muda e gli anni pisani di Galileo sono spunti reali, usati liberamente per
-una storia di fantasia. Laboratorio, squadra, macchina e famiglia Bandini sono inventati.
+Ugolino e gli anni pisani di Galileo sono spunti reali, usati liberamente. Laboratorio, squadra,
+persone del 2019 e del 2031 sono inventati.

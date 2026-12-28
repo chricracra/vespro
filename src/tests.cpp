@@ -470,7 +470,7 @@ static void testBossDeath(Report& rep) {
         rep.check(boss.alive() && boss.hp == boss.maxHp && boss.phase == 0 && !boss.aggro && distXZ(boss.pos, boss.home) < 0.5f,
                   "il boss torna integro, in fase 1, al suo posto");
         rep.check(g.hazards.empty() && g.rings.empty() && g.projectiles.empty(), "nessun incantesimo resta a terra");
-        rep.check(!g.world.colliders[ar.entryCol].enabled && g.world.colliders[ar.exitCol].enabled,
+        rep.check(!g.world.groupOn[ar.group],
                   "la nebbia d'ingresso si riapre, quella d'uscita resta");
     };
     auto recover = [&](int expected) {
@@ -503,12 +503,12 @@ static void testBossDeath(Report& rep) {
     recover(500);
 
     rep.check(bot.fight(g.bossActor[0], 300) && g.bossDead[0], "dopo le morte il boss si può ancora abbattere");
-    rep.check(!g.world.colliders[ar.exitCol].enabled, "la nebbia si dissolve");
+    rep.check(!g.world.groupOn[g.world.bridgeGroup], "la nebbia si dissolve");
     g.god = false;
     g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
     bot.idle(6.0f);
     bot.skipTalk();
-    rep.check(g.player().alive() && g.bossActor[0] < 0 && !g.world.colliders[ar.exitCol].enabled,
+    rep.check(g.player().alive() && g.bossActor[0] < 0 && !g.world.groupOn[g.world.bridgeGroup],
               "morendo dopo, il boss abbattuto non ritorna");
 }
 
@@ -751,21 +751,21 @@ static void testGame(Report& rep, const std::wstring& dir) {
         bot.skipTalk();
         rep.check(walked, "percorso fino all'arena del boss");
         rep.check(g.activeBoss == leg.boss, "lo scontro con il boss inizia");
-        rep.check(g.world.colliders[g.world.arenas[leg.boss].entryCol].enabled, "la nebbia chiude l'arena");
+        rep.check(g.world.groupOn[g.world.arenas[leg.boss].group] != 0, "la nebbia chiude l'arena");
         int boss = g.bossActor[leg.boss];
         int start = bot.ticks;
         bool killed = boss > 0 && bot.fight(boss, 300);
         rep.check(killed && g.bossDead[leg.boss], kindDef(g.world.arenas[leg.boss].boss).name);
         rep.line("       (bot invulnerabile: %.0f s, fase %d)", (bot.ticks - start) * kStep, boss > 0 ? g.actors[boss].phase + 1 : 0);
-        const Collider& exit = g.world.colliders[g.world.arenas[leg.boss].exitCol];
+        const uint8_t& exit = g.world.groupOn[g.world.arenas[leg.boss].group];
         if (leg.boss == 0) {
-            rep.check(!exit.enabled, "la nebbia si dissolve");
+            rep.check(!exit, "la nebbia si dissolve");
             bot.idle(5.0f);
             rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_SABOTAGE, "il registro rivela chi ha cambiato destinazione");
             bot.skipTalk();
         } else if (leg.boss == 1) {
             bot.idle(5.0f);
-            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT && exit.enabled, "il Conte pone la sua scelta: l'uscita resta chiusa");
+            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT && exit, "il Conte pone la sua scelta: l'uscita resta chiusa");
             bot.skipTalk();
             rep.check(!g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
             rep.check(bot.choose(2) && g.mode == M_PLAY && g.story.count == CT_NONE, "si puo prendere tempo");
@@ -780,9 +780,9 @@ static void testGame(Report& rep, const std::wstring& dir) {
             rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte aspetta ancora");
             rep.check(bot.choose(0) && g.story.count == CT_NAMES, "si dicono i quattro nomi");
             bot.skipTalk();
-            rep.check(!exit.enabled, "la nebbia si dissolve");
+            rep.check(!exit, "la nebbia si dissolve");
         } else {
-            rep.check(!exit.enabled, "la nebbia si dissolve");
+            rep.check(!exit, "la nebbia si dissolve");
         }
         bot.idle(1.0f);
         bot.skipTalk();
@@ -914,7 +914,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
     const bool loaded = g2.loadGame();
     g2.spawnActors();
     g2.setArenaWalls();
-    rep.check(loaded && g2.story.count == CT_NONE && g2.world.colliders[g2.world.arenas[1].exitCol].enabled &&
+    rep.check(loaded && g2.story.count == CT_NONE && !g2.bossDead[4] &&
                   g2.npcs().back().type == NPC_COUNT,
               "ricaricando, il Conte e ancora li e l'uscita e chiusa");
     g.curLantern = 3;
@@ -932,7 +932,7 @@ static void testStory(Report& rep, const std::wstring& dir) {
     rep.check(g.mode == M_DIALOG && g.story.count == CT_NONE, "Esc non sceglie al posto del giocatore");
     rep.check(bot.choose(1) && g.story.count == CT_HUNGER, "si puo prendere la sua fame");
     bot.skipTalk();
-    rep.check(std::fabs(g.damageScale() - 1.2f) < 0.01f && !g.world.colliders[g.world.arenas[1].exitCol].enabled,
+    rep.check(std::fabs(g.damageScale() - 1.2f) < 0.01f && !g.bossDead[4],
               "danni +20% e la via si apre");
 
     // La lampada di Galileo, spenta: piu stamina, niente piu Galileo
@@ -1073,8 +1073,7 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     g.init(false);
     g.god = true;
     loadCharacters(r, findAssets());
-    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
-    r.setGrass(g.world.grass);
+    uploadWorld(r, g.world);
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1280;
@@ -1432,6 +1431,162 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     return 0;
 }
 
+// La citta vera, strada per strada: fotografie ogni pochi metri nelle due direzioni, piu alcune vedute dall'alto.
+//   Vespro.exe --citta <cartella> [passo in metri]
+int runCity(const std::wstring& dir, float every) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\citta.log");
+    Window window;
+    if (!window.create(L"Vespro citta", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a);
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    uploadWorld(r, g.world);
+    r.applySettings(g.settings.gfx);
+    r.finish();
+    QueryPerformanceCounter(&b);
+    logf("Caricamento: %.1f s", (double)(b.QuadPart - a.QuadPart) / f.QuadPart);
+    g.screenW = 1280;
+    g.screenH = 720;
+    g.newGame();
+    g.mode = M_PLAY;
+    g.fade = 0;
+    g.story.markSeen(SEEN_AWAKE);
+    for (Actor& actor : g.actors) actor.active = false;
+    g.photoCam = true;
+
+    auto shot = [&](const std::wstring& name, const Vec3& eye, const Vec3& target) {
+        window.pump();
+        Actor& p = g.player();
+        p.pos = p.prevPos = {target.x, 0, target.z};
+        g.photoEye = eye;
+        g.photoTarget = target;
+        g.fade = g.barkTime = g.bannerTime = g.toastTime = 0;
+        g.mode = M_PLAY;
+        r.resetHistory();
+        for (int i = 0; i < 10; i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        drawFrame(g, r, 1.0f, kStep);
+        r.screenshot(dir + L"\\" + name + L".png");
+        r.present(false);
+    };
+    // Vedute dall'alto: controllano la pianta e che nessun edificio sia tagliato.
+    const struct {
+        const wchar_t* name;
+        Vec3 eye, target;
+    } views[] = {
+        {L"alto_00_ponte", {120, 70, -110}, {10, 0, -5}},        {L"alto_01_lungarno", {20, 55, 40}, {-150, 0, -40}},
+        {L"alto_02_borgo", {110, 60, 90}, {30, 0, 190}},         {L"alto_03_cavalieri", {-60, 75, 280}, {-120, 0, 390}},
+        {L"alto_04_miracoli", {-330, 110, 650}, {-500, 0, 830}}, {L"alto_05_torre", {-440, 30, 720}, {-408, 26, 779}},
+        {L"alto_06_spina", {-360, 35, -10}, {-410, 4, -95}},     {L"alto_07_cittadella", {-800, 60, -150}, {-890, 0, -240}},
+        {L"alto_08_citta", {260, 260, -330}, {-200, 0, 260}},    {L"alto_09_sanpaolo", {-610, 45, -270}, {-690, 5, -350}},
+    };
+    // Tempi alla risoluzione dello schermo, con la camera di gioco nei punti piu carichi.
+    if (every <= 0) {
+        const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+        r.resize(sw, sh);
+        g.screenW = sw;
+        g.screenH = sh;
+        const struct {
+            const char* name;
+            float x, z, yaw;
+        } spots[] = {
+            {"Lungarno Gambacorti", -200, -31, 1.5f}, {"Ponte di Mezzo", 8, -30, 0.44f},  {"Borgo Stretto", 50, 120, -0.1f},
+            {"Piazza dei Cavalieri", -96, 350, -0.7f}, {"Via Santa Maria", -400, 300, 0.0f}, {"Piazza dei Miracoli", -440, 715, 0.3f},
+            {"Lungarno verso ponente", -20, -46, -1.5f},
+        };
+        g.photoCam = false;
+        g.player().active = true;
+        for (const auto& s : spots) {
+            window.pump();
+            const Vec3 at = g.world.openSpot({s.x, s.z}, 0.5f, 20.0f);
+            Actor& p = g.player();
+            p.pos = p.prevPos = at;
+            p.yaw = p.prevYaw = g.camYaw = s.yaw;
+            g.camPitch = 0.12f;
+            g.camPivot = at + Vec3(0, 1.6f, 0);
+            g.fade = g.bannerTime = g.toastTime = 0;
+            r.resetHistory();
+            for (int i = 0; i < 90; i++) {
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+            }
+            r.finish();
+            LARGE_INTEGER t0, t1;
+            QueryPerformanceCounter(&t0);
+            for (int i = 0; i < 240; i++) {
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+            }
+            r.finish();
+            QueryPerformanceCounter(&t1);
+            logf("%s (%dx%d): %.2f ms per fotogramma", s.name, r.width(), r.height(), 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 240.0);
+            logf("    triangoli ombre %lld / %lld / %lld, scena %lld, pezzi ripetuti %lld", r.statTriangles[0], r.statTriangles[1],
+                 r.statTriangles[2], r.statTriangles[3], r.statTriangles[4]);
+            for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+            std::wstring shotName = L"tempi_" + std::to_wstring((int)(&s - spots));
+            drawFrame(g, r, 1.0f, kStep);
+            r.screenshot(dir + L"\\" + shotName + L".png");
+            r.present(false);
+        }
+        r.shutdown();
+        window.destroy();
+        return 0;
+    }
+    for (const auto& v : views) shot(v.name, v.eye, v.target);    // Ad altezza d'uomo lungo le strade principali.
+    const std::vector<P2> routes[] = {
+        {{-300, -36}, {-110, -24}, {-10, -52}},
+        {{1, -44}, {33, 24}},
+        {{42, 40}, {52, 126}, {40, 210}, {-30, 330}, {-92, 345}, {-120, 372}},
+        {{-140, 372}, {-300, 300}, {-386, 243}},
+        {{-386, 243}, {-365, 420}, {-380, 640}, {-440, 712}, {-420, 760}},
+        {{-20, 14}, {-200, 6}, {-330, 20}},
+        {{-30, -66}, {-200, -30}, {-378, -70}},
+        {{-10, -90}, {-70, -230}, {-85, -340}},
+        {{14, 96}, {-60, 150}},
+    };
+    int route = 0;
+    for (const auto& way : routes) {
+        std::vector<P2> line{way[0]};
+        for (size_t i = 0; i + 1 < way.size(); i++)
+            for (const P2& p : g.world.map.path(way[i], way[i + 1])) line.push_back(p);
+        float carry = 0;
+        int n = 0;
+        for (size_t i = 0; i + 1 < line.size(); i++) {
+            const float l = len2(line[i + 1] - line[i]);
+            if (l < 0.1f) continue;
+            const P2 d = norm2(line[i + 1] - line[i]);
+            for (; carry < l; carry += every, n++) {
+                const P2 p = line[i] + d * carry;
+                wchar_t name[48];
+                for (int back = 0; back < 2; back++) {
+                    const float s = back ? -1.0f : 1.0f;
+                    swprintf(name, 48, L"via_%d_%03d_%ls", route, n, back ? L"b" : L"a");
+                    shot(name, {p.x, 2.3f, p.z}, {p.x + d.x * s * 14.0f, 3.2f, p.z + d.z * s * 14.0f});
+                }
+            }
+            carry -= l;
+        }
+        route++;
+    }
+    r.shutdown();
+    window.destroy();
+    return 0;
+}
+
 // Fotogrammi catturati mentre si gioca, con lo stesso ciclo della partita a 160 Hz (passi fissi e interpolazione):
 // servono a controllare scie, mantelli e cadute, che da fermo non si vedono.
 int runMotion(const std::wstring& dir) {
@@ -1450,8 +1605,7 @@ int runMotion(const std::wstring& dir) {
     g.init(false);
     g.god = true;
     loadCharacters(r, findAssets());
-    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
-    r.setGrass(g.world.grass);
+    uploadWorld(r, g.world);
     r.applySettings(g.settings.gfx);
     Bot bot{g, {}};
     g.screenW = 1280;
@@ -1571,8 +1725,7 @@ int runCharacters(const std::wstring& dir) {
     g.init(false);
     g.god = true;
     loadCharacters(r, findAssets());
-    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
-    r.setGrass(g.world.grass);
+    uploadWorld(r, g.world);
     g.screenW = 1280;
     g.screenH = 720;
     Bot bot{g, {}};

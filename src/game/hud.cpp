@@ -143,9 +143,12 @@ static void playHud(Game& g, Renderer& r, float s) {
     if (p.alive() && g.activeBoss < 0 && g.mode == M_PLAY) {
         const char* goal = g.defending ? "Difendi Kinzica"
                            : !g.bossDead[0] ? "Raggiungi il Ponte di Mezzo"
-                           : !g.bossDead[1] ? "Raggiungi la Torre della Muda"
+                           : !g.bossDead[1] && !g.bossDead[2] ? "I pesi: Santa Maria della Spina e la Cittadella (a ponente)"
+                           : !g.bossDead[1] ? "Il peso della Promessa: San Paolo a Ripa"
+                           : !g.bossDead[2] ? "Il peso del Ferro: la Cittadella"
+                           : !g.bossDead[3] ? "Raggiungi la Torre della Muda, in Piazza dei Cavalieri"
                            : g.story.count == CT_NONE ? "Rispondi al Conte"
-                           : !g.bossDead[2] ? "Raggiungi la Torre Pendente"
+                           : !g.bossDead[4] ? "Raggiungi la Torre Pendente"
                                             : "Torna al Pendolo";
         r.text(W - 32 * s, 30 * s, 21 * s, goal, rgba(232, 214, 170, 0.92f), 2);
     }
@@ -153,10 +156,12 @@ static void playHud(Game& g, Renderer& r, float s) {
     // Suggerimenti iniziali
     if (g.region == 0 && !g.bossDead[0] && p.alive() && g.activeBoss < 0 && !g.defending) {
         const char* hint = nullptr;
-        if (p.pos.z < 14) hint = "WASD per muoverti, mouse per guardare. Premi E vicino a un lumino per fermarti.";
-        else if (p.pos.z < 27) hint = "Q aggancia il nemico.  Click sinistro: attacco.  F: colpo pesante, tienilo per caricarlo.";
-        else if (p.pos.z < 40) hint = "Spazio: schivata (all'ultimo istante rallenta il tempo).  Click destro: parata.  R: fiala.";
-        else if (p.pos.z < 56) hint = "Ctrl: accovacciati e colpisci alle spalle.  V: Rintocco.  Altre tecniche in Comandi.";
+        // I consigli si alternano man mano che ci si allontana dal primo lumino.
+        const float away = distXZ(p.pos, g.world.lanterns[0].pos);
+        if (away < 12) hint = "WASD per muoverti, mouse per guardare. Premi E vicino a un lumino per fermarti.";
+        else if (away < 26) hint = "Q aggancia il nemico.  Click sinistro: attacco.  F: colpo pesante, tienilo per caricarlo.";
+        else if (away < 40) hint = "Spazio: schivata (all'ultimo istante rallenta il tempo).  Click destro: parata.  R: fiala.";
+        else if (away < 56) hint = "Ctrl: accovacciati e colpisci alle spalle.  V: Rintocco.  Altre tecniche in Comandi.";
         if (hint) {
             float hw = r.textWidth(21 * s, hint) * 0.5f;
             r.rectGradient(W * 0.5f - hw - 90 * s, H - 154 * s, hw + 90 * s, 32 * s, rgba(0, 0, 0, 0.0f), rgba(0, 0, 0, 0.6f));
@@ -350,6 +355,7 @@ void drawHud(Game& g, Renderer& r) {
         r.text(W * 0.5f, H * 0.13f, 126 * s, "VESPRO", rgba(236, 200, 120), 1);
         ornament(r, W * 0.5f, H * 0.13f + 148 * s, 270 * s, s);
         r.text(W * 0.5f, H * 0.13f + 162 * s, 33 * s, "L'Ora Pendente", rgba(228, 220, 205), 1);
+        r.text(W - 24 * s, H - 34 * s, 17 * s, "Mappa di Pisa © OpenStreetMap contributors", rgba(200, 195, 185, 0.75f), 2);
         menu(g, r, s);
         break;
     case M_PLAY:

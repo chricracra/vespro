@@ -1,23 +1,44 @@
-// Il mondo: terreno, collisioni, lanterne, nemici, arene e geometria statica.
+// Il mondo: la mappa di Pisa, collisioni, lumini, nemici, arene e geometria statica.
 #pragma once
+#include <unordered_map>
+#include "map.h"
 #include "types.h"
+
+constexpr int kArenas = 5;
 
 struct Collider {
     float x, z, hx, hz, yaw, radius, height, bound;
     bool circle, enabled, camera;
 };
+// Un tratto di muro (facciate, parapetti, mura, nebbie). 'group' >= 0: si accende e si spegne.
+struct Wall {
+    P2 a, b;
+    float height;
+    int group;
+    bool camera;
+};
 struct Lantern {
     Vec3 pos;
     const char* name;
+    float yaw = 0;           // da che parte prosegue la strada
 };
 struct Spawn {
     Kind kind;
     float x, z;
+    float yaw = PI;
 };
 struct Arena {
-    float x, z, radius;
-    Kind boss;
-    int entryCol, exitCol;     // collisori dei muri di nebbia
+    float x = 0, z = 0, radius = 0;
+    Kind boss = K_HOLLOW;
+    int group = -1;              // muri di nebbia
+    float hx = 0, hz = 0, yaw = 0;   // arena rettangolare (se hx > 0), lunga lungo yaw
+    float bossX = 0, bossZ = 0, bossYaw = 0;
+    bool contains(const Vec3& p, float margin) const;
+    void clamp(Vec3& p, float margin) const;
+};
+struct FogWall {
+    P2 a, b;
+    int group;
 };
 struct StaticLight {
     Vec3 pos, color;
@@ -47,27 +68,58 @@ struct TowerPart {
 struct StaticChunk {
     MeshData mesh;
     Material mat;
-    bool detail = false;   // minuteria: non si disegna lontano
+    int lod = 0;              // 0 sempre, 1 da vicino, 2 da lontano
+    float cell[4] = {};
+};
+struct ModuleDef {
+    MeshData mesh;
+    float range, minRange;
+    bool shadow;
+};
+struct StaticCopy {
+    int module;
+    Mat4 world;
+    Vec3 tint;
+    float emissive;
+    float ax, az;             // centro della cella: decide la distanza insieme ai muri che la ospitano
+};
+// Un posto con un nome: serve ai cartelli a schermo, alla mappa e alla musica.
+struct Place {
+    const char* name;
+    P2 center;
+    float radius;
+    int region;               // 0 Lungarni, 1 Borgo e Cavalieri, 2 Miracoli, 3 Ponente
 };
 
 struct World {
-    std::vector<float> heights;
+    Map map;
     std::vector<Collider> colliders;
+    std::vector<Wall> walls;
+    std::vector<uint8_t> groupOn;        // muri attivabili
     std::vector<Lantern> lanterns;
     std::vector<Spawn> spawns;
-    Arena arenas[3];
+    Arena arenas[kArenas];
+    std::vector<FogWall> fog;
+    int bridgeGroup = -1;     // gli altri ponti, chiusi finche regna il Campione
     std::vector<StaticLight> lights;
     std::vector<StaticChunk> chunks;
+    std::vector<ModuleDef> modules;
+    std::vector<StaticCopy> copies;
     std::vector<GrassBlade> grass;
     std::vector<Banner> banners;
     std::vector<Prop> props;
+    std::vector<Place> places;
     Vec3 bellPos;             // il Pendolo ai piedi della Torre
     // Storia
     std::vector<NoteSpot> notes;
     Vec3 galileoSpot[3];
     Vec3 kinzicaSpot;
+    Vec3 adaSpot, brunoSpot, tommasoSpot;
+    Vec3 brunoLights[4];
     Vec3 ghostSpots[4];       // dove appare la bambina
     Vec3 wreck;               // i rottami del Pendolo alla partenza
+    Vec3 start;               // dove si risveglia Elia
+    float startYaw = 0;
     // La Torre si disegna a pezzi, per poterla inclinare o raddrizzare nel finale.
     std::vector<TowerPart> tower;
     std::vector<TowerPart> fallen;   // pezzi caduti del Pendolo: si vedono solo dopo l'esplosione
@@ -80,7 +132,24 @@ struct World {
     // Quota dell'appoggio piu alto sotto 'pos' (terreno o ostacolo basso).
     float support(const Vec3& pos, float feet) const;
     bool solidAt(const Vec3& p, float pad, bool forCamera) const;
+    // Vero se fra i due punti (in pianta) non c'e nessun muro.
+    bool clearLine(const P2& a, const P2& b) const;
+    // Vero se un cerchio di raggio r sta tutto fuori da case, muri e acqua.
+    bool freeAt(const P2& p, float r) const;
+    // Il punto libero piu vicino a quello voluto (entro 'reach').
+    Vec3 openSpot(const P2& want, float r, float reach = 40.0f) const;
+    const Place* placeAt(const Vec3& p) const;
+
+    int addWall(const P2& a, const P2& b, float height, bool camera, int group = -1);
+    int addCircle(float x, float z, float r, float height, bool camera);
+    int addBox(float x, float z, float hx, float hz, float yaw, float height, bool camera);
+    int newGroup(bool on);
+    void indexColliders();   // dopo la costruzione
+
+private:
+    static constexpr float kGrid = 8.0f;
+    std::unordered_map<long long, std::vector<int>> wallGrid, colliderGrid;
 };
 
-int regionAt(float z);
+int regionAt(const Vec3& p);
 const char* regionName(int r);

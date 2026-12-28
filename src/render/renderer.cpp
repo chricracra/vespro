@@ -62,6 +62,7 @@ static const MatDef kMats[MAT_COUNT] = {
     {-1, 1.0f, 1, 0.33f, 0, 0, 0, 0, 0},                       // STEEL (procedurale, senza giunzioni)
     {-1, 1.0f, 0.35f, 0.07f, 0, 0, 0, 0, 0},                   // GLOSS (vetri e vernici)
     {-1, 1.0f, 0, 0.92f, 0, 0, 0, 0, 0},                       // WOOL (tessuto procedurale, senza cuciture)
+    {14, 1 / 2.6f, 0, 1.0f, 1.1f, 1, 0, 0, 0},                 // BRICK (mattoni disegnati sopra i rilievi dell'intonaco)
 };
 
 struct GrassVert {
@@ -571,13 +572,51 @@ Renderer::GpuMesh Renderer::upload(const MeshData& m) {
 void Renderer::clearStatic() {
     for (auto& c : chunks) { release(c.mesh.vb); release(c.mesh.ib); }
     chunks.clear();
+    for (auto& m : modules) { release(m.mesh.vb); release(m.mesh.ib); }
+    modules.clear();
+    buckets.clear();
+    bucketIndex.clear();
+    moduleDraws.clear();
 }
 
-void Renderer::addStatic(const MeshData& mesh, const Material& mat, bool detail) {
+int Renderer::addModule(const MeshData& mesh, float range, bool castsShadow, float minRange) {
+    Module m{upload(mesh), range, minRange, castsShadow};
+    modules.push_back(m);
+    moduleDraws.resize(modules.size());
+    return (int)modules.size() - 1;
+}
+
+void Renderer::addStaticInstance(int module, const Mat4& world, const Vec3& tint, float emissive, float anchorX, float anchorZ) {
+    if (module < 0 || module >= (int)modules.size()) return;
+    const float size = 64.0f;
+    const Vec3 p(world.m[3][0], world.m[3][1], world.m[3][2]);
+    const int cx = (int)std::floor(anchorX / size), cz = (int)std::floor(anchorZ / size);
+    const int key = cz * 4096 + cx;
+    auto it = std::lower_bound(bucketIndex.begin(), bucketIndex.end(), std::make_pair(key, 0),
+                               [](const std::pair<int, int>& a, const std::pair<int, int>& b) { return a.first < b.first; });
+    if (it == bucketIndex.end() || it->first != key) {
+        buckets.push_back({cx * size, cz * size, (cx + 1) * size, (cz + 1) * size, p.y, p.y + 4.0f, {}});
+        it = bucketIndex.insert(it, {key, (int)buckets.size() - 1});
+    }
+    Bucket& b = buckets[it->second];
+    b.y0 = minf(b.y0, p.y - 2.0f);
+    b.y1 = maxf(b.y1, p.y + 14.0f);
+    Instance in;
+    in.world = world;
+    set4(in.color, tint, 1.0f);
+    in.params[0] = -1;
+    in.params[1] = emissive;
+    in.params[2] = in.params[3] = -1;
+    b.items.push_back({module, in});
+}
+
+void Renderer::addStatic(const MeshData& mesh, const Material& mat, int lod, const float* cell) {
     if (mesh.v.empty()) return;
     Chunk c;
     c.mat = mat;
-    c.detail = detail;
+    c.lod = cell ? lod : 0;
+    if (cell)
+        for (int k = 0; k < 4; k++) c.cell[k] = cell[k];
     c.lo = c.hi = mesh.v[0].p;
     for (const Vertex& v : mesh.v) {
         c.lo = {minf(c.lo.x, v.p.x), minf(c.lo.y, v.p.y), minf(c.lo.z, v.p.z)};
@@ -683,7 +722,7 @@ void Renderer::begin(const Camera& c, const Environment& e) {
     particles.clear();
     ui.clear();
     view = lookAtLH(cam.eye, cam.target, {0, 1, 0});
-    proj = perspectiveLH(cam.fovY, (float)backW / (float)std::max(backH, 1), 0.15f, 420.0f);
+    proj = perspectiveLH(cam.fovY, (float)backW / (float)std::max(backH, 1), 0.2f, 2200.0f);
     viewProj = view * proj;
     projJitter = proj;
     if (cfg.taa && hdr.w > 0) {
@@ -941,7 +980,7 @@ void Renderer::updateFrameConstants(int lightCount) {
     // Cascate: sfera che racchiude ogni fetta del volume di vista (stabile anche quando la camera ruota).
     float tanH = std::tan(cam.fovY * 0.5f), aspect = (float)backW / (float)std::max(backH, 1);
     float k2 = tanH * tanH * (1 + aspect * aspect);
-    const float splits[4] = {0.15f, 10.0f, 28.0f, cfg.shadows >= 3 ? 100.0f : 75.0f};
+    const float splits[4] = {0.15f, 10.0f, 32.0f, cfg.shadows >= 3 ? 170.0f : 120.0f};
     Vec3 fwd = normalize(cam.target - cam.eye);
     Mat4 lv = lookAtLH(env.sunDir * 150.0f, {0, 0, 0}, {0, 1, 0});
     for (int c = 0; c < kCascades; c++) {
@@ -1027,12 +1066,29 @@ void Renderer::render(const PostFx& fx) {
     ident.params[1] = 0;
     ident.params[2] = ident.params[3] = -1;
     all.push_back(ident);
-    // La minuteria sparisce oltre una certa distanza (dal bordo del blocco, non dal centro).
-    auto farAway = [&](const Chunk& c) {
-        const float dx = maxf(0.0f, maxf(c.lo.x - cam.eye.x, cam.eye.x - c.hi.x)), dz = maxf(0.0f, maxf(c.lo.z - cam.eye.z, cam.eye.z - c.hi.z));
-        return dx * dx + dz * dz > 75.0f * 75.0f;
+    // Ogni cella ha la versione da vicino e quella da lontano: se ne disegna sempre una sola.
+    auto rectDistance = [&](float x0, float z0, float x1, float z1) {
+        const float dx = maxf(0.0f, maxf(x0 - cam.eye.x, cam.eye.x - x1)), dz = maxf(0.0f, maxf(z0 - cam.eye.z, cam.eye.z - z1));
+        return std::sqrt(dx * dx + dz * dz);
+    };
+    const float nearLimit = 85.0f;
+    auto wanted = [&](const Chunk& c) {
+        if (c.lod == 0) return true;
+        const bool isNear = rectDistance(c.cell[0], c.cell[1], c.cell[2], c.cell[3]) < nearLimit;
+        return isNear == (c.lod == 1);
     };
     for (long long& s : statTriangles) s = 0;
+    // Pezzi ripetuti: solo le celle a portata; quelle vicine anche se fuori vista, perche fanno ombra.
+    for (auto& v : moduleDraws) v.clear();
+    float farthest = 0;
+    for (const Module& m : modules) farthest = maxf(farthest, m.range);
+    for (const Bucket& b : buckets) {
+        const float d = rectDistance(b.x0, b.z0, b.x1, b.z1);
+        if (d > farthest) continue;
+        if (d > 45.0f && !visible({b.x0 - 2, b.y0, b.z0 - 2}, {b.x1 + 2, b.y1, b.z1 + 2}, viewProj)) continue;
+        for (const auto& item : b.items)
+            if (d < modules[item.first].range && d >= modules[item.first].minRange) moduleDraws[item.first].push_back(item.second);
+    }
     std::vector<UINT> chunkInst(chunks.size());
     for (size_t i = 0; i < chunks.size(); i++) {
         Instance in = ident;
@@ -1048,7 +1104,11 @@ void Renderer::render(const PostFx& fx) {
         count = (UINT)std::min<size_t>(v.size(), (size_t)kMaxInstances - all.size());
         all.insert(all.end(), v.begin(), v.begin() + count);
     };
+    static std::vector<UINT> modFirst, modCount;
+    modFirst.assign(modules.size(), 0);
+    modCount.assign(modules.size(), 0);
     for (int i = 0; i < MESH_COUNT; i++) append(opaque[i], opFirst[i], opCount[i]);
+    for (size_t i = 0; i < modules.size(); i++) append(moduleDraws[i], modFirst[i], modCount[i]);
     for (int i = 0; i < MESH_COUNT; i++) append(glows[i], glFirst[i], glCount[i]);
     UINT veilFirst, veilCount;
     append(veils, veilFirst, veilCount);
@@ -1104,10 +1164,13 @@ void Renderer::render(const PostFx& fx) {
             ctx->IASetInputLayout(ilGeo);
             ctx->VSSetShader(vsShadow, nullptr, 0);
             for (size_t i = 0; i < chunks.size(); i++)
-                if (!(chunks[i].detail && (c == kCascades - 1 || farAway(chunks[i]))) && visible(chunks[i].lo, chunks[i].hi, shadowVP[c], false)) {
+                if (wanted(chunks[i]) && visible(chunks[i].lo, chunks[i].hi, shadowVP[c], false)) {
                     drawMesh(chunks[i].mesh, 1, chunkInst[i]);
                     statTriangles[c] += chunks[i].mesh.count / 3;
                 }
+            if (c < kCascades - 1)
+                for (size_t i = 0; i < modules.size(); i++)
+                    if (modules[i].shadow) drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
             for (int i = 0; i < MESH_COUNT; i++)
                 if (i != MESH_RING && i != MESH_DISC) drawMesh(prims[i], opCount[i], opFirst[i]);
             drawDynamic();
@@ -1134,13 +1197,13 @@ void Renderer::render(const PostFx& fx) {
     pass[1] = 0;   // geometria ferma
     upload_(ctx, cbPass, pass, sizeof(pass));
     for (size_t i = 0; i < chunks.size(); i++) {
-        if (!visible(chunks[i].lo, chunks[i].hi, viewProj)) continue;
-        if (chunks[i].detail && farAway(chunks[i])) {
-            statTriangles[4] += chunks[i].mesh.count / 3;
-            continue;
-        }
+        if (!wanted(chunks[i]) || !visible(chunks[i].lo, chunks[i].hi, viewProj)) continue;
         drawMesh(chunks[i].mesh, 1, chunkInst[i]);
         statTriangles[3] += chunks[i].mesh.count / 3;
+    }
+    for (size_t i = 0; i < modules.size(); i++) {
+        drawMesh(modules[i].mesh, modCount[i], modFirst[i]);
+        statTriangles[4] += (long long)modules[i].mesh.count / 3 * modCount[i];
     }
     pass[1] = 1;   // personaggi, oggetti e stoffe
     upload_(ctx, cbPass, pass, sizeof(pass));

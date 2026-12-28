@@ -69,7 +69,7 @@ public:
 
     // Progressione (salvata)
     int echoes = 0, vigor = 10, endurance = 10, strength = 10;
-    bool bossDead[3] = {false, false, false};
+    bool bossDead[kArenas] = {};      // nell'ordine delle arene (world.h)
     uint32_t lanternMask = 1;
     int curLantern = 0, deaths = 0;
     double playTime = 0;
@@ -102,7 +102,7 @@ public:
     int menuSel = 0;
     bool confirmNew = false, quit = false;
     bool inSession = false;             // vero solo a partita caricata: protegge il salvataggio
-    int activeBoss = -1, region = 0, bossActor[3] = {-1, -1, -1};
+    int activeBoss = -1, region = 0, bossActor[kArenas] = {-1, -1, -1, -1, -1};
     float time = 0, bannerTime = 0, victoryTime = 0, deathTime = 0, fade = 1, hitstop = 0, shake = 0, hurtFlash = 0,
           dawn = 0, endTime = 0, toastTime = 0;
     std::string banner, victory, toast;
@@ -157,6 +157,7 @@ public:
     void finishStory(int choice);
     void startIntro();
     void setArenaWalls();
+    bool arenaOpen(int arena) const;   // il guardiano si mostra gia
 
     // Menu
     // Sfondo del titolo (anche mentre si sfogliano le opzioni aperte dal titolo).

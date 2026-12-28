@@ -1,0 +1,964 @@
+// La citta generica, dalla mappa: suolo e strade, Arno, ponti, mura, edifici, alberi e arredo urbano.
+#include <algorithm>
+#include <unordered_set>
+#include "city.h"
+
+namespace {
+
+// Intonaci e persiane dei palazzi pisani.
+const Vec3 kTwPlaster[9] = {{0.82f, 0.62f, 0.34f}, {0.80f, 0.46f, 0.36f}, {0.88f, 0.78f, 0.57f}, {0.70f, 0.33f, 0.21f},
+                          {0.86f, 0.70f, 0.38f}, {0.74f, 0.72f, 0.62f}, {0.86f, 0.58f, 0.38f}, {0.90f, 0.84f, 0.70f},
+                          {0.76f, 0.52f, 0.30f}};
+const Vec3 kTwShutter[4] = {{0.19f, 0.34f, 0.22f}, {0.40f, 0.24f, 0.13f}, {0.14f, 0.24f, 0.18f}, {0.43f, 0.45f, 0.44f}};
+const Vec3 kTwAwning[4] = {{0.58f, 0.12f, 0.09f}, {0.11f, 0.29f, 0.20f}, {0.76f, 0.66f, 0.44f}, {0.13f, 0.17f, 0.31f}};
+const Vec3 kTwMarble(0.86f, 0.83f, 0.76f), kTwStone(0.72f, 0.68f, 0.61f), kTwGlass(0.17f, 0.21f, 0.28f), kTwFarGlass(0.13f, 0.14f, 0.18f);
+const Vec3 kTwWarm(1.0f, 0.60f, 0.26f), kTwCandle(1.0f, 0.66f, 0.28f), kTwRoofTint(0.92f, 0.82f, 0.74f);
+
+constexpr float kWater = -3.2f;
+constexpr float kGround = 3.9f;   // altezza del pianterreno
+constexpr float kPortico = 2.2f;
+
+float buildingHeight(const MapBuilding& b, int index) {
+    Rng r((uint32_t)index * 2654435761u + 17u);
+    r.f();
+    if (b.height > 2.0f) return clampf(b.height, 3.0f, 58.0f);
+    if (b.levels >= 1.0f) return 4.35f + (b.levels - 1.0f) * 3.3f;
+    if (b.kind == 3) return r.range(2.8f, 3.5f);
+    if (b.kind == 1) return r.range(10.5f, 15.0f);
+    if (b.kind == 2) return r.range(18.0f, 28.0f);
+    if (std::fabs(ringArea(b.ring)) < 45.0f) return r.range(3.8f, 7.6f);
+    const float p = r.f();
+    return (p < 0.18f ? 7.65f : p < 0.66f ? 10.95f : p < 0.93f ? 14.25f : 17.55f) + r.range(-0.3f, 0.45f);
+}
+
+struct Style {
+    int mat = MAT_PLASTER, groundMat = MAT_PLASTER;
+    Vec3 wall, ground, shutter, awning;
+    float height = 10, ground_ = kGround, floorH = 3.3f, bay = 2.7f;
+    int floors = 2;
+    bool arched = false, shutters = true;
+};
+
+enum OpeningType { OP_WINDOW, OP_FRENCH, OP_DOOR, OP_SHOP, OP_SMALL, OP_TALL, OP_SLIT };
+struct Opening {
+    float u0, u1, v0, v1;
+    int type, row;
+    bool lit, closed, open, awning, lantern;
+};
+
+struct Edge {
+    P2 a, b, dir, n;   // n: verso l'esterno
+    float len;
+    bool facing = false, lungarno = false, commercial = false, portico = false;
+    Vec3 at(float u, float y, float depth = 0) const { return (a + dir * u - n * depth).at(y); }
+    float yaw() const { return std::atan2(n.x, n.z); }
+};
+
+Edge makeEdge(const P2& a, const P2& b) {
+    Edge e;
+    e.a = a;
+    e.b = b;
+    e.len = len2(b - a);
+    e.dir = norm2(b - a);
+    e.n = {e.dir.z, -e.dir.x};
+    return e;
+}
+
+// Che cosa guarda un lato: una via, il fiume, una piazza, oppure un cortile o il muro del vicino.
+void classify(const Map& map, Edge& e) {
+    if (e.len < 1.8f) return;
+    for (float t : {0.5f, 0.2f, 0.8f}) {
+        const P2 p = e.a + e.dir * (e.len * t) + e.n * 0.9f;
+        if (map.buildingAt(p) >= 0) continue;
+        const P2 q = p + e.n * 1.0f;
+        P2 near_;
+        const MapRoad* road = nullptr;
+        const float d = map.roadDistance(q, &near_, &road);
+        if (d < 28.0f && road) {
+            // La strada deve stare davanti, non dietro l'angolo ne oltre un'altra casa.
+            bool open = dot2(near_ - p, e.n) > -1.0f;
+            for (float s = 2.0f; open && s < d - 1.0f; s += 2.0f) open = map.buildingAt(q + norm2(near_ - q) * s) < 0;
+            if (open) {
+                e.facing = true;
+                if (road->name.find("Lungarno") != std::string::npos) e.lungarno = true;
+                if (road->name == "Borgo Stretto" || road->name == "Corso Italia" || road->name == "Borgo Largo") e.commercial = true;
+                if (road->name == "Borgo Stretto" && e.len > 3.0f && std::fabs(dot2(e.dir, norm2(road->pts.back() - road->pts.front()))) > 0.75f)
+                    e.portico = true;
+            }
+        }
+        if (!e.facing)
+            for (const MapPoly& s : map.squares)
+                if (s.contains(q)) e.facing = true;
+        if (!e.facing && map.inWater(p + e.n * 14.0f)) e.facing = e.lungarno = true;
+        if (e.facing) return;
+    }
+}
+
+struct Town {
+    CityBuilder& b;
+    World& w;
+    const Map& map;
+    std::vector<float> height;
+    std::unordered_set<long long> lampCells;
+
+    explicit Town(CityBuilder& builder) : b(builder), w(builder.w), map(builder.w.map) {
+        height.resize(map.buildings.size());
+        for (size_t i = 0; i < height.size(); i++) height[i] = buildingHeight(map.buildings[i], (int)i);
+    }
+
+    // ------------------------------------------------------------ Edifici
+    Style style(const MapBuilding& m, int index, Rng& r) const {
+        Style s;
+        s.height = height[index];
+        s.wall = kTwPlaster[r.irange(0, 8)] * r.range(0.90f, 1.07f);
+        s.shutter = kTwShutter[r.irange(0, 3)];
+        s.awning = kTwAwning[r.irange(0, 3)];
+        s.bay = r.range(2.55f, 3.15f);
+        s.arched = r.f() < 0.22f;
+        const float pick = r.f();
+        if (pick < 0.07f) {   // casa di mattoni a vista
+            s.mat = MAT_BRICK;
+            s.wall = Vec3(1.0f, 0.97f, 0.93f) * r.range(0.9f, 1.1f);
+        } else if (pick < 0.11f) {
+            s.mat = MAT_COURT_WALL;
+            s.wall = {0.82f, 0.76f, 0.66f};
+        }
+        s.groundMat = s.mat;
+        s.ground = s.wall * 0.93f;
+        if (r.f() < 0.30f) {   // pianterreno di pietra
+            s.groundMat = MAT_RUIN;
+            s.ground = {0.84f, 0.80f, 0.72f};
+        }
+        if (m.kind == 1) {
+            s.mat = s.groundMat = r.f() < 0.5f ? MAT_MARBLE : MAT_BRICK;
+            s.wall = s.mat == MAT_MARBLE ? Vec3(0.74f, 0.70f, 0.62f) : Vec3(1, 0.96f, 0.9f);
+            s.ground = s.wall;
+            s.shutters = false;
+            s.bay = 4.2f;
+        } else if (m.kind == 2) {
+            s.mat = s.groundMat = r.f() < 0.6f ? MAT_BRICK : MAT_COURT_WALL;
+            s.wall = s.ground = s.mat == MAT_BRICK ? Vec3(0.95f, 0.9f, 0.86f) : Vec3(0.8f, 0.74f, 0.64f);
+            s.shutters = false;
+        } else if (m.kind == 3) {
+            s.shutters = false;
+        }
+        const float H = s.height;
+        s.ground_ = minf(kGround, H - 0.45f);
+        s.floors = std::max(0, (int)std::floor((H - kGround - 0.45f) / 3.3f + 0.5f));
+        if (s.floors > 0) {
+            s.floorH = (H - kGround - 0.45f) / s.floors;
+            if (s.floorH < 2.75f && s.floors > 1) s.floorH = (H - kGround - 0.45f) / --s.floors;
+            if (s.floorH < 2.4f) s.floors = 0, s.ground_ = minf(kGround, H - 0.45f);
+        }
+        // Chiese e torri sono un corpo unico: niente filari di piani.
+        if (m.kind == 1 || m.kind == 2) s.floors = 0, s.ground_ = minf(kGround, H - 0.45f);
+        // Il Palazzo Blu, sul Lungarno Gambacorti.
+        if (m.contains({-128.0f, -31.0f}) || m.contains({-128.0f, -37.0f})) {
+            s.mat = s.groundMat = MAT_PLASTER;
+            s.wall = {0.54f, 0.66f, 0.78f};
+            s.ground = s.wall * 0.9f;
+            s.shutter = kTwShutter[3];
+        }
+        return s;
+    }
+
+    // Quali vani ha un lato. Le stesse aperture servono alla versione vicina e a quella lontana.
+    void openings(const Edge& e, const MapBuilding& m, int index, const Style& s, Rng& r, bool& needDoor,
+                  std::vector<Opening>& out) const {
+        out.clear();
+        if (e.len < 1.7f) return;
+        const float margin = 0.35f;
+        int bays = (int)((e.len - 2 * margin) / s.bay);
+        if (bays < 1) bays = 1;
+        const float bw = (e.len - 2 * margin) / bays;
+        if (bw < 1.35f) return;
+        const bool house = m.kind == 0;
+        const int balcony = e.facing && house && s.floors > 0 && r.f() < 0.35f ? r.irange(0, bays - 1) : -1;
+        const float shopChance = e.commercial ? 0.82f : (e.lungarno ? 0.22f : 0.14f);
+        for (int i = 0; i < bays; i++) {
+            const float uc = margin + (i + 0.5f) * bw;
+            const int other = map.buildingAt(e.a + e.dir * uc + e.n * 0.45f);
+            const float hidden = other >= 0 && other != index ? height[other] : -1.0f;
+            auto add = [&](int type, int row, float width, float v0, float v1) {
+                if (hidden > v0 + 0.4f) return;
+                if (v1 > s.height - 0.25f || width < 0.4f) return;
+                Opening o{uc - width * 0.5f, uc + width * 0.5f, v0, v1, type, row, false, false, false, false, false};
+                const float roll = r.f();
+                o.lit = roll < (type == OP_SHOP ? 0.45f : 0.11f);
+                o.closed = s.shutters && !o.lit && type == OP_WINDOW && r.f() < 0.24f;
+                o.open = s.shutters && !o.closed && type == OP_WINDOW && r.f() < 0.72f;
+                o.awning = type == OP_SHOP && r.f() < 0.4f;
+                out.push_back(o);
+            };
+            if (m.kind == 1) {   // chiese: finestre alte e strette
+                if (e.facing && i % 2 == (bays > 2 ? 1 : 0) && s.height > 7)
+                    add(OP_TALL, 0, minf(1.0f, bw * 0.4f), s.height * 0.42f, minf(s.height - 1.2f, s.height * 0.78f));
+                if (e.facing && needDoor && i == bays / 2 && bw > 2.0f) {
+                    add(OP_DOOR, 0, 1.6f, 0.0f, 3.2f);
+                    needDoor = false;
+                }
+                continue;
+            }
+            if (m.kind == 2) {   // torri: feritoie
+                if (i % 2 == 0)
+                    for (float y = 3.0f; y + 2.0f < s.height; y += 3.4f) add(OP_SLIT, 0, 0.62f, y, y + 1.15f);
+                continue;
+            }
+            // Pianterreno.
+            const float top = minf(2.9f, s.ground_ - 0.35f);
+            if (e.facing) {
+                const float pick = r.f();
+                if ((needDoor || pick < 0.13f) && bw > 1.9f && top > 2.4f) {
+                    add(OP_DOOR, 0, 1.4f, 0.0f, top);
+                    needDoor = false;
+                } else if (m.kind == 0 && pick < 0.13f + shopChance && bw > 2.3f && top > 2.4f) {
+                    add(OP_SHOP, 0, minf(2.2f, bw - 0.35f), 0.0f, top);
+                } else if (s.ground_ > 3.0f && pick < 0.96f) {
+                    add(OP_SMALL, 0, minf(1.0f, bw * 0.5f), 1.15f, 2.45f);
+                }
+            } else if (r.f() < 0.3f && s.ground_ > 3.0f && m.kind == 0) {
+                add(OP_SMALL, 0, 0.8f, 1.3f, 2.3f);
+            }
+            // Piani alti.
+            const float ww = minf(1.1f, bw * 0.5f);
+            for (int f = 0; f < s.floors; f++) {
+                const float yb = s.ground_ + f * s.floorH;
+                const bool attic = s.floors >= 3 && f == s.floors - 1;
+                const float tall = minf(attic ? 1.35f : 1.75f, s.floorH - 1.25f);
+                if (!e.facing && r.f() < 0.2f) continue;
+                if (f == 0 && i == balcony && s.floorH > 2.9f) add(OP_FRENCH, f + 1, ww, yb + 0.03f, yb + 2.55f);
+                else add(OP_WINDOW, f + 1, ww, yb + 0.85f, yb + 0.85f + tall);
+            }
+        }
+    }
+
+    // Muro di un lato, con i vani. 'recess' > 0: vani veri, con spalle; 0: tamponati a filo (versione lontana).
+    void facadeWall(const Edge& e, const Style& s, const std::vector<Opening>& list, float recess, float groundDepth, Lod lod) {
+        const float H = s.height;
+        std::vector<float> rows = {-0.1f};
+        if (s.floors > 0) rows.push_back(s.ground_);
+        for (int f = 1; f < s.floors; f++) rows.push_back(s.ground_ + f * s.floorH);
+        rows.push_back(H);
+        std::vector<const Opening*> line;
+        for (size_t row = 0; row + 1 < rows.size(); row++) {
+            const float yb = rows[row], yt = rows[row + 1];
+            const float depth = row == 0 ? groundDepth : 0.0f;
+            const int mat = row == 0 ? s.groundMat : s.mat;
+            const Vec3 tint = row == 0 ? s.ground : s.wall;
+            auto strip = [&](float u0, float u1, float v0, float v1) {
+                if (u1 - u0 < 0.005f || v1 - v0 < 0.005f) return;
+                b.quad(e.at(u0, v0, depth), e.at(u1, v0, depth), e.at(u1, v1, depth), e.at(u0, v1, depth), {e.n.x, 0, e.n.z}, tint,
+                       mat, lod);
+            };
+            line.clear();
+            for (const Opening& o : list)
+                if (o.v0 >= yb - 0.2f && o.v0 < yt - 0.05f) line.push_back(&o);
+            std::sort(line.begin(), line.end(),
+                      [](const Opening* x, const Opening* y) { return x->u0 != y->u0 ? x->u0 < y->u0 : x->v0 < y->v0; });
+            float pen = 0;
+            for (const Opening* o : line) {
+                if (o->u0 < pen - 0.001f) continue;   // torri: piu feritoie sovrapposte, gestite sotto
+                // Nella stessa campata possono stare piu vani uno sopra l'altro.
+                float low = yb;
+                strip(pen, o->u0, yb, yt);
+                for (const Opening* q : line) {
+                    if (std::fabs(q->u0 - o->u0) > 0.001f) continue;
+                    strip(q->u0, q->u1, low, q->v0);
+                    opening(e, s, *q, depth, recess, mat, tint, lod);
+                    low = minf(q->v1, yt);
+                }
+                strip(o->u0, o->u1, low, yt);
+                pen = o->u1;
+            }
+            strip(pen, e.len, yb, yt);
+        }
+    }
+
+    void opening(const Edge& e, const Style& s, const Opening& o, float depth, float recess, int mat, const Vec3& tint, Lod lod) {
+        const Vec3 n(e.n.x, 0, e.n.z), along(e.dir.x, 0, e.dir.z);
+        const float d1 = depth + recess, v0 = maxf(o.v0, -0.1f);
+        if (recess > 0) {
+            const Vec3 dim = tint * 0.90f;
+            b.quad(e.at(o.u0, v0, depth), e.at(o.u0, v0, d1), e.at(o.u0, o.v1, d1), e.at(o.u0, o.v1, depth), along, dim, mat, lod);
+            b.quad(e.at(o.u1, v0, depth), e.at(o.u1, v0, d1), e.at(o.u1, o.v1, d1), e.at(o.u1, o.v1, depth), -along, dim, mat, lod);
+            b.quad(e.at(o.u0, o.v1, depth), e.at(o.u1, o.v1, depth), e.at(o.u1, o.v1, d1), e.at(o.u0, o.v1, d1), {0, -1, 0}, dim, mat,
+                   lod);
+            b.quad(e.at(o.u0, v0, depth), e.at(o.u1, v0, depth), e.at(o.u1, v0, d1), e.at(o.u0, v0, d1), {0, 1, 0}, kTwStone, MAT_MARBLE,
+                   lod);
+        }
+        // Il fondo del vano: vetro, legno o luce.
+        Vec3 fill = recess > 0 ? kTwGlass : kTwFarGlass;
+        int fillMat = recess > 0 ? MAT_GLOSS : MAT_PLAIN;
+        Layer layer = L_SOLID;
+        if (o.lit) {
+            fill = kTwWarm * (0.55f + 0.3f * std::fmod(o.u0 * 7.31f + o.v0, 1.0f));
+            fillMat = MAT_PLAIN;
+            layer = L_WINDOW;
+        } else if (o.type == OP_DOOR) {
+            fill = {0.20f, 0.13f, 0.08f};
+            fillMat = MAT_WOOD;
+        } else if (o.type == OP_SLIT) {
+            fill = {0.03f, 0.03f, 0.03f};
+            fillMat = MAT_PLAIN;
+        } else if (o.closed && recess == 0) {
+            fill = s.shutter;
+            fillMat = MAT_WOOD;
+        } else if (o.type == OP_SHOP) {
+            fill = {0.10f, 0.11f, 0.13f};
+        }
+        b.quad(e.at(o.u0, v0, d1), e.at(o.u1, v0, d1), e.at(o.u1, o.v1, d1), e.at(o.u0, o.v1, d1), n, fill, fillMat, lod, layer);
+    }
+
+    // Cornici, persiane, porte e lumini: i pezzi ripetuti dei vani (si vedono solo da vicino).
+    void fittings(const Edge& e, const Style& s, const std::vector<Opening>& list, float groundDepth) {
+        const float yaw = e.yaw();
+        for (const Opening& o : list) {
+            const float uc = (o.u0 + o.u1) * 0.5f, wide = o.u1 - o.u0, tall = o.v1 - o.v0;
+            const float depth = o.row == 0 ? groundDepth : 0.0f;
+            const Vec3 sill = e.at(uc, o.v0, depth);
+            switch (o.type) {
+            case OP_WINDOW:
+            case OP_FRENCH: {
+                const Vec3 scale(wide / 1.1f, tall / 1.7f, 1);
+                b.copy(s.arched && o.row == 1 ? MOD_FRAME_ARCH : MOD_FRAME, sill, yaw, scale);
+                if (o.type == OP_FRENCH) b.copy(MOD_BALCONY, e.at(uc, o.v0 - 0.02f, depth), yaw, {1, 1, 1});
+                else if (o.closed) b.copy(MOD_SHUTTER_CLOSED, sill, yaw, scale, s.shutter);
+                else if (o.open) b.copy(MOD_SHUTTER_OPEN, sill, yaw, scale, s.shutter);
+                if (e.lungarno && o.type == OP_WINDOW) {
+                    b.copy(MOD_LUMINARIA, sill, yaw, {scale.x, scale.y, 1});
+                    b.copy(MOD_LUMINARIA_LIGHTS, sill, yaw, {scale.x, scale.y, 1}, {1, 1, 1}, 6.0f);
+                }
+                break;
+            }
+            case OP_TALL: b.copy(MOD_FRAME_ARCH, sill, yaw, {wide / 1.1f, tall / 1.7f, 1}); break;
+            case OP_SLIT: b.copy(MOD_FRAME, sill, yaw, {wide / 1.1f, tall / 1.7f, 1}, {0.85f, 0.8f, 0.75f}); break;
+            case OP_SMALL: b.copy(MOD_FRAME_SMALL, sill, yaw, {wide / 1.0f, tall / 1.3f, 1}); break;
+            case OP_DOOR: b.copy(MOD_DOOR, sill, yaw, {wide / 1.4f, tall / 2.9f, 1}); break;
+            case OP_SHOP:
+                b.copy(MOD_SHOP, sill, yaw, {wide / 2.2f, tall / 2.9f, 1});
+                if (o.awning && groundDepth == 0) b.copy(MOD_AWNING, sill, yaw, {wide / 2.2f, tall / 2.9f, 1}, s.awning);
+                if (o.lit) b.light(e.at(uc, 2.1f, depth - 1.1f), {1.6f, 0.95f, 0.45f}, 7.5f);
+                break;
+            }
+        }
+    }
+
+    // I lumini visti da lontano (dall'altra riva): punti di luce attorno alle finestre.
+    void farLumini(const Edge& e, const std::vector<Opening>& list) {
+        const Vec3 n(e.n.x, 0, e.n.z);
+        auto spot = [&](float u, float y) {
+            b.quad(e.at(u - 0.045f, y - 0.055f, -0.09f), e.at(u + 0.045f, y - 0.055f, -0.09f), e.at(u + 0.045f, y + 0.055f, -0.09f),
+                   e.at(u - 0.045f, y + 0.055f, -0.09f), n, kTwCandle, MAT_PLAIN, LOD_FAR, L_LUMINI);
+        };
+        for (const Opening& o : list) {
+            if (o.type != OP_WINDOW) continue;
+            for (float y = o.v0; y < o.v1 + 0.3f; y += 0.55f) {
+                spot(o.u0 - 0.25f, y);
+                spot(o.u1 + 0.25f, y);
+            }
+            spot((o.u0 + o.u1) * 0.5f, o.v1 + 0.62f);
+        }
+    }
+
+    void cornices(const Edge& e, const Style& s) {
+        const float yaw = std::atan2(-e.dir.z, e.dir.x);
+        const Vec3 tint = s.mat == MAT_MARBLE ? kTwMarble : Vec3(0.83f, 0.79f, 0.70f);
+        b.block(e.at(e.len * 0.5f, s.height - 0.14f, -0.06f), {e.len + 0.16f, 0.22f, 0.24f}, tint, MAT_MARBLE, yaw, 0.05f);
+        if (s.floors > 0)
+            b.block(e.at(e.len * 0.5f, s.ground_, -0.03f), {e.len + 0.04f, 0.13f, 0.13f}, tint, MAT_MARBLE, yaw, 0.03f, 0, 0, LOD_NEAR);
+        // Pluviale all'inizio della facciata.
+        b.put(MESH_CYL, e.at(0.11f, s.height * 0.5f, -0.085f), {0.09f, s.height - 0.3f, 0.09f}, {0.34f, 0.25f, 0.19f}, MAT_METAL, 0,
+              0, 0, LOD_NEAR);
+    }
+
+    void eaves(const Edge& e, const Style& s) {
+        const int count = (int)(e.len / 1.2f + 0.5f);
+        if (count < 1) return;
+        const float step = e.len / count;
+        for (int i = 0; i < count; i++)
+            b.copy(MOD_EAVE_TILES, e.at((i + 0.5f) * step, s.height + 0.04f, -0.36f), e.yaw(), {step / 1.2f, 1, 1}, {1, 1, 1});
+    }
+
+    // Il portico di Borgo Stretto: pianterreno arretrato, colonne e archi sul filo della strada.
+    void portico(const Edge& e, const Style& s) {
+        const Vec3 along(e.dir.x, 0, e.dir.z);
+        const float G = s.ground_;
+        const int bays = std::max(1, (int)(e.len / 2.9f + 0.5f));
+        const float bw = e.len / bays;
+        for (float u : {0.0f, e.len})
+            b.quad(e.at(u, -0.1f, 0), e.at(u, -0.1f, kPortico), e.at(u, G, kPortico), e.at(u, G, 0), u == 0.0f ? along : -along,
+                   s.ground, s.groundMat);
+        b.quad(e.at(0, G - 0.02f, 0), e.at(e.len, G - 0.02f, 0), e.at(e.len, G - 0.02f, kPortico), e.at(0, G - 0.02f, kPortico),
+               {0, -1, 0}, {0.70f, 0.62f, 0.50f}, MAT_PLASTER);
+        const float spring = G - 1.05f, rise = 0.68f;
+        for (int i = 0; i <= bays; i++) {
+            const Vec3 p = e.at(clampf(i * bw, 0.22f, e.len - 0.22f), 0, 0.2f);
+            b.column(p, spring, 0.17f, kTwMarble, MAT_MARBLE);
+            b.solidCircle(p, 0.24f, spring);
+        }
+        for (int i = 0; i < bays; i++) {
+            const float u0 = i * bw, uc = u0 + bw * 0.5f, rx = bw * 0.5f - 0.2f;
+            b.arch(e.at(uc, spring, 0.2f), along, rx, rise, 0.16f, 0.42f, kTwMarble, kTwStone, MAT_MARBLE, 11);
+            // Pennacchi sopra l'arco.
+            const int parts = 10;
+            for (int k = 0; k < parts; k++) {
+                auto curve = [&](int q) {
+                    const float x = -bw * 0.5f + bw * q / parts;
+                    const float c = clampf(1.0f - (x / (rx + 0.1f)) * (x / (rx + 0.1f)), 0.0f, 1.0f);
+                    return std::make_pair(uc + x, spring + (rise + 0.1f) * std::sqrt(c));
+                };
+                const auto a = curve(k), c = curve(k + 1);
+                b.quad(e.at(a.first, a.second, 0), e.at(c.first, c.second, 0), e.at(c.first, G, 0), e.at(a.first, G, 0),
+                       {e.n.x, 0, e.n.z}, s.ground, s.groundMat);
+            }
+            if (i % 2 == 0) {
+                b.copy(MOD_WALL_LANTERN, e.at(uc, G - 0.55f, kPortico), e.yaw(), {1, 1, 1});
+                b.copy(MOD_LANTERN_GLASS, e.at(uc, G - 0.55f, kPortico), e.yaw(), {1, 1, 1}, {1, 1, 1}, 6.0f);
+                b.light(e.at(uc, G - 0.8f, 1.1f), {1.5f, 0.95f, 0.48f}, 7.0f);
+            }
+        }
+    }
+
+    // Tetto a padiglione (se la pianta lo permette) o terrazza col parapetto.
+    void roof(const MapBuilding& m, const Style& s) {
+        const float H = s.height;
+        float perimeter = 0;
+        for (size_t i = 0; i < m.ring.size(); i++) perimeter += len2(m.ring[(i + 1) % m.ring.size()] - m.ring[i]);
+        const float area = ringArea(m.ring), width = 2.0f * area / maxf(perimeter, 1.0f);
+        const Vec3 tint = b.shade(kTwRoofTint, 0.14f);
+        if (m.holes.empty() && m.kind != 2 && width > 1.6f && m.ring.size() <= 24) {
+            float d = clampf(width * 0.85f, 1.0f, 3.4f);
+            for (int attempt = 0; attempt < 4; attempt++, d *= 0.66f) {
+                const std::vector<P2> inner = offsetRing(m.ring, -d);
+                if (!validInset(m.ring, inner)) continue;
+                const float overhang = 0.42f, top = H + d * 0.44f;
+                const std::vector<P2> eave = offsetRing(m.ring, overhang);
+                const size_t n = m.ring.size();
+                for (size_t i = 0; i < n; i++) {
+                    const size_t j = (i + 1) % n;
+                    const Vec3 p0 = eave[i].at(H - 0.04f), p1 = eave[j].at(H - 0.04f), p2 = inner[j].at(top), p3 = inner[i].at(top);
+                    Vec3 normal = normalize(cross(p1 - p0, p3 - p0));
+                    if (normal.y < 0) normal = -normal;
+                    b.quad(p0, p1, p2, p3, normal, tint, MAT_ROOF);
+                    // Il sotto della gronda, con i travicelli in ombra.
+                    b.quad(p0, p1, m.ring[j].at(H - 0.05f), m.ring[i].at(H - 0.05f), {0, -1, 0}, {0.42f, 0.30f, 0.20f}, MAT_WOOD);
+                }
+                b.floor(inner, {}, top, tint * 0.95f, MAT_ROOF);
+                chimneys(m, inner, top);
+                return;
+            }
+        }
+        b.floor(m.ring, m.holes, H - 0.03f, tint * 0.8f, MAT_ROOF);
+        const float rim = m.kind == 2 ? 0.9f : 0.55f;
+        auto parapet = [&](const std::vector<P2>& ring) {
+            for (size_t i = 0; i < ring.size(); i++) {
+                const Edge e = makeEdge(ring[i], ring[(i + 1) % ring.size()]);
+                b.wall(e.a, e.b, H, H + rim, e.n, s.wall, s.mat);
+                if (m.kind == 2)
+                    for (float u = 0.6f; u < e.len - 0.3f; u += 1.6f) b.copy(MOD_MERLON, e.at(u, H + rim, 0.25f), e.yaw(), {1, 0.8f, 1}, s.wall);
+            }
+        };
+        parapet(m.ring);
+        for (const auto& h : m.holes) parapet(h);
+    }
+
+    static bool validInset(const std::vector<P2>& ring, const std::vector<P2>& inner) {
+        const float a0 = ringArea(ring), a1 = ringArea(inner);
+        if (a1 < a0 * 0.04f || a1 > a0) return false;
+        const size_t n = ring.size();
+        for (size_t i = 0; i < n; i++)
+            if (dot2(inner[(i + 1) % n] - inner[i], ring[(i + 1) % n] - ring[i]) <= 0) return false;
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 2; j < n; j++) {
+                if (i == 0 && j == n - 1) continue;
+                const P2 a = inner[i], c = inner[i + 1], p = inner[j], q = inner[(j + 1) % n];
+                if (cross2(c - a, p - a) * cross2(c - a, q - a) < 0 && cross2(q - p, a - p) * cross2(q - p, c - p) < 0) return false;
+            }
+        return true;
+    }
+
+    void chimneys(const MapBuilding& m, const std::vector<P2>& inner, float top) {
+        const int count = b.rng.irange(0, 2) + (ringArea(m.ring) > 220 ? 1 : 0);
+        P2 lo = inner[0], hi = inner[0];
+        for (const P2& p : inner) {
+            lo = {minf(lo.x, p.x), minf(lo.z, p.z)};
+            hi = {maxf(hi.x, p.x), maxf(hi.z, p.z)};
+        }
+        for (int k = 0, tries = 0; k < count && tries < 12; tries++) {
+            const P2 p(b.rng.range(lo.x, hi.x), b.rng.range(lo.z, hi.z));
+            if (!inRing(p, inner)) continue;
+            b.copy(MOD_CHIMNEY, p.at(top - 0.15f), b.rng.range(0, TAU), {1, b.rng.range(0.8f, 1.35f), 1}, {1, 1, 1});
+            k++;
+        }
+    }
+
+    void building(int index) {
+        const MapBuilding& m = map.buildings[index];
+        if (isLandmark(m)) return;
+        const P2 c = m.center();
+        b.place(c);
+        Rng r((uint32_t)index * 747796405u + 2891336453u);
+        r.f();
+        const Style s = style(m, index, r);
+        const bool near_ = !b.current->distant;
+        bool needDoor = true;
+        std::vector<Opening> list;
+        auto ring = [&](const std::vector<P2>& points) {
+            for (size_t i = 0; i < points.size(); i++) {
+                Edge e = makeEdge(points[i], points[(i + 1) % points.size()]);
+                if (e.len < 0.05f) continue;
+                if (near_) classify(map, e);
+                openings(e, m, index, s, r, needDoor, list);
+                if (s.floors == 0 && m.kind == 3) list.clear();
+                const bool arcade = e.portico && s.floors > 0 && m.kind == 0;
+                if (e.facing && near_) {
+                    // Due versioni: forata e con i pezzi da vicino, piatta da lontano.
+                    if (arcade) {
+                        for (Opening& o : list)
+                            if (o.row == 0) o.awning = false;
+                    }
+                    facadeWall(e, s, list, 0.17f, arcade ? kPortico : 0.0f, LOD_NEAR);
+                    facadeWall(e, s, list, 0.0f, arcade ? kPortico : 0.0f, LOD_FAR);
+                    fittings(e, s, list, arcade ? kPortico : 0.0f);
+                    if (e.lungarno) farLumini(e, list);
+                    cornices(e, s);
+                    if (m.kind != 2) eaves(e, s);
+                    if (arcade) portico(e, s);
+                    if (!arcade && m.kind == 0 && r.f() < 0.3f && s.ground_ > 3.4f) {
+                        const float u = r.range(0.4f, maxf(0.41f, e.len - 0.4f));
+                        const Vec3 p = e.at(u, 3.25f);
+                        b.copy(MOD_WALL_LANTERN, p, e.yaw(), {1, 1, 1});
+                        b.copy(MOD_LANTERN_GLASS, p, e.yaw(), {1, 1, 1}, {1, 1, 1}, 6.0f);
+                        b.light(p + Vec3(e.n.x, -0.2f, e.n.z) * 0.7f, {1.5f, 0.95f, 0.45f}, 6.5f);
+                    }
+                    if (e.lungarno)   // filare di lumini sul cornicione e luce calda sulla via
+                        for (float u = 0.25f; u < e.len; u += 0.5f)
+                            b.quad(e.at(u - 0.035f, s.height + 0.05f, -0.2f), e.at(u + 0.035f, s.height + 0.05f, -0.2f),
+                                   e.at(u + 0.035f, s.height + 0.15f, -0.2f), e.at(u - 0.035f, s.height + 0.15f, -0.2f),
+                                   {e.n.x, 0, e.n.z}, kTwCandle, MAT_PLAIN, LOD_ALL, L_LUMINI);
+                    if (e.lungarno && e.len > 4.0f) b.light(e.at(e.len * 0.5f, 5.5f, -2.0f), {1.9f, 1.1f, 0.46f}, 11.0f);
+                } else {
+                    facadeWall(e, s, list, 0.0f, 0.0f, LOD_ALL);
+                }
+                if (near_) {
+                    if (e.facing && arcade) {
+                        b.solidLine(e.at(0, 0, kPortico), e.at(e.len, 0, kPortico), s.height);
+                        b.solidLine(e.at(0, 0, 0.0f), e.at(0, 0, kPortico), s.height);
+                        b.solidLine(e.at(e.len, 0, 0.0f), e.at(e.len, 0, kPortico), s.height);
+                    } else {
+                        b.solidLine(e.a, e.b, s.height);
+                    }
+                }
+            }
+        };
+        ring(m.ring);
+        for (const auto& h : m.holes) ring(h);
+        roof(m, s);
+    }
+
+    // ------------------------------------------------------------ Suolo, acqua, ponti
+    bool dry(const P2& p) const { return !map.inWater(p); }
+
+    void ground() {
+        const float T = 8.0f;
+        const Vec3 tint(0.86f, 0.83f, 0.78f);
+        auto slab = [&](float x0, float z0, float x1, float z1) {
+            b.quad({x0, -0.08f, z0}, {x1, -0.08f, z0}, {x1, -0.08f, z1}, {x0, -0.08f, z1}, {0, 1, 0}, tint, MAT_PATH);
+        };
+        for (float z = std::floor(map.lo.z / T) * T; z < map.hi.z; z += T)
+            for (float x = std::floor(map.lo.x / T) * T; x < map.hi.x; x += T) {
+                int wet = 0;
+                for (int j = 0; j < 3; j++)
+                    for (int i = 0; i < 3; i++) wet += dry({x + i * T * 0.5f, z + j * T * 0.5f}) ? 0 : 1;
+                b.place({x + T * 0.5f, z + T * 0.5f});
+                if (wet == 0) {
+                    slab(x, z, x + T, z + T);
+                    continue;
+                }
+                if (wet == 9) continue;
+                for (int j = 0; j < 8; j++) {
+                    int from = -1;
+                    for (int i = 0; i <= 8; i++) {
+                        const float cx = x + i, cz = z + j;
+                        const bool keep = i < 8 && dry({cx, cz}) && dry({cx + 1, cz}) && dry({cx, cz + 1}) && dry({cx + 1, cz + 1});
+                        if (keep && from < 0) from = i;
+                        if (!keep && from >= 0) {
+                            slab(x + from, z + j, x + i, z + j + 1);
+                            from = -1;
+                        }
+                    }
+                }
+            }
+        // L'Arno: un unico specchio sotto a tutto, visibile dove il suolo manca.
+        const float W = CityBuilder::kFarCell;
+        for (float z = std::floor(map.lo.z / W) * W; z < map.hi.z; z += W)
+            for (float x = std::floor(map.lo.x / W) * W; x < map.hi.x; x += W) {
+                b.place({x + W * 0.5f, z + W * 0.5f});
+                b.quad({x, kWater, z}, {x + W, kWater, z}, {x + W, kWater, z + W}, {x, kWater, z + W}, {0, 1, 0},
+                       {0.14f, 0.21f, 0.24f}, MAT_WATER);
+            }
+    }
+
+    void quays() {
+        for (const MapPoly& water : map.water) {
+            auto ring = [&](const std::vector<P2>& points) {
+                const std::vector<P2> back = offsetRing(points, 2.2f), lip = offsetRing(points, 0.45f);
+                for (size_t i = 0; i < points.size(); i++) {
+                    const size_t j = (i + 1) % points.size();
+                    const Edge e = makeEdge(points[i], points[j]);
+                    if (e.len < 0.05f) continue;
+                    const int parts = std::max(1, (int)std::ceil(e.len / 4.0f));
+                    for (int k = 0; k < parts; k++) {
+                        const float t0 = (float)k / parts, t1 = (float)(k + 1) / parts;
+                        const P2 p0 = e.a + (e.b - e.a) * t0, p1 = e.a + (e.b - e.a) * t1;
+                        const P2 q0 = back[i] + (back[j] - back[i]) * t0, q1 = back[i] + (back[j] - back[i]) * t1;
+                        const P2 l0 = lip[i] + (lip[j] - lip[i]) * t0, l1 = lip[i] + (lip[j] - lip[i]) * t1;
+                        const P2 mid = (p0 + p1) * 0.5f;
+                        const P2 land = e.n;   // verso terra
+                        b.place(mid);
+                        if (dry((q0 + q1) * 0.5f))
+                            b.quad(p0.at(-0.045f), p1.at(-0.045f), q1.at(-0.045f), q0.at(-0.045f), {0, 1, 0}, {0.84f, 0.81f, 0.76f},
+                                   MAT_ABBEY_FLOOR);
+                        b.wall(p0, p1, -5.0f, -0.04f, land * -1.0f, {0.86f, 0.78f, 0.68f}, MAT_BRICK);
+                        if (map.onBridge(mid + land * 0.4f, 0.4f)) continue;
+                        const Vec3 brick(0.96f, 0.92f, 0.86f);
+                        b.wall(p0, p1, -0.04f, 0.94f, land * -1.0f, brick, MAT_BRICK);
+                        b.wall(l0, l1, -0.04f, 0.94f, land, brick, MAT_BRICK);
+                        const P2 c = (p0 + p1 + l0 + l1) * 0.25f;
+                        const P2 d = l1 - l0;
+                        b.block(c.at(1.0f), {len2(d) + 0.06f, 0.13f, 0.62f}, kTwMarble, MAT_MARBLE, std::atan2(-d.z, d.x), 0.04f);
+                        if (b.playable(mid, 10)) b.solidLine((p0 + l0) * 0.5f, (p1 + l1) * 0.5f, 30.0f, false);
+                    }
+                }
+            };
+            ring(water.ring);
+            for (const auto& h : water.holes) ring(h);
+        }
+    }
+
+    void bridges() {
+        for (const MapRoad& road : map.roads) {
+            if (!road.bridge) continue;
+            // Il tratto bagnato: li servono impalcato, parapetti e arcate.
+            float first = -1, last = -1, s = 0;
+            std::vector<float> start;
+            for (size_t i = 0; i + 1 < road.pts.size(); i++) {
+                start.push_back(s);
+                const float l = len2(road.pts[i + 1] - road.pts[i]);
+                for (float u = 0; u <= l; u += 2.0f)
+                    if (map.inWater(road.pts[i] + norm2(road.pts[i + 1] - road.pts[i]) * u)) {
+                        if (first < 0) first = s + u;
+                        last = s + u;
+                    }
+                s += l;
+            }
+            if (first < 0 || last - first < 6.0f) continue;
+            auto point = [&](float at_, P2& dir) {
+                size_t i = 0;
+                while (i + 1 < start.size() && start[i + 1] <= at_) i++;
+                dir = norm2(road.pts[i + 1] - road.pts[i]);
+                return road.pts[i] + dir * (at_ - start[i]);
+            };
+            const float half = road.width * 0.5f;
+            const Vec3 stone(0.90f, 0.86f, 0.78f);
+            for (float u = first - 1.5f; u < last + 1.5f; u += 3.0f) {
+                const float len = minf(3.0f, last + 1.5f - u);
+                P2 dir;
+                const P2 mid = point(u + len * 0.5f, dir);
+                const P2 side(dir.z, -dir.x);
+                const float yaw = std::atan2(-dir.z, dir.x);
+                b.place(mid);
+                b.block(mid.at(-0.62f), {len + 0.06f, 1.12f, road.width}, stone, MAT_MARBLE, yaw, 0.03f);
+                for (float k : {-1.0f, 1.0f}) {
+                    const P2 p = mid + side * (k * (half - 0.22f));
+                    b.block(p.at(0.48f), {len + 0.04f, 0.96f, 0.34f}, stone, MAT_MARBLE, yaw, 0.04f);
+                    b.block(p.at(1.03f), {len + 0.06f, 0.14f, 0.50f}, kTwMarble, MAT_MARBLE, yaw, 0.05f);
+                    if (b.playable(p, 10)) b.solidLine(p - dir * (len * 0.5f), p + dir * (len * 0.5f), 30.0f, false);
+                }
+            }
+            const int arches = road.name.find("Ponte di Mezzo") != std::string::npos ? 1 : 3;
+            const float span = (last - first) / arches;
+            const float spring = kWater - 0.15f, under = -1.18f;
+            for (int k = 0; k < arches; k++) {
+                const float s0 = first + span * k, s1 = s0 + span;
+                P2 dir;
+                const P2 c = point((s0 + s1) * 0.5f, dir);
+                const P2 side(dir.z, -dir.x);
+                const float rx = span * 0.5f - 1.0f, ry = under - spring - 0.3f;
+                b.place(c);
+                for (float face : {-1.0f, 1.0f}) {
+                    const P2 o = c + side * (face * (half - 0.28f));
+                    b.arch(o.at(spring), {dir.x, 0, dir.z}, rx, ry, 0.34f, 0.60f, kTwMarble, kTwStone, MAT_MARBLE, arches == 1 ? 33 : 17);
+                    const int parts = 16;
+                    for (int q = 0; q < parts; q++) {
+                        auto curve = [&](int i) {
+                            const float x = -span * 0.5f + span * i / parts;
+                            const float t = clampf(1.0f - (x / (rx + 0.3f)) * (x / (rx + 0.3f)), 0.0f, 1.0f);
+                            return std::make_pair(x, spring + (ry + 0.28f) * std::sqrt(t));
+                        };
+                        const auto a = curve(q), z = curve(q + 1);
+                        const P2 pa = c + dir * a.first + side * (face * half), pz = c + dir * z.first + side * (face * half);
+                        b.quad(pa.at(a.second), pz.at(z.second), pz.at(under), pa.at(under), {side.x * face, 0, side.z * face}, stone,
+                               MAT_MARBLE);
+                        // L'intradosso dell'arcata.
+                        if (face < 0) {
+                            const P2 qa = c + dir * a.first + side * half, qz = c + dir * z.first + side * half;
+                            b.quad(pa.at(a.second), pz.at(z.second), qz.at(z.second), qa.at(a.second), {0, -1, 0}, kTwStone, MAT_MARBLE);
+                        }
+                    }
+                }
+                for (float end : {s0, s1}) {
+                    P2 d2;
+                    const P2 p = point(end, d2);
+                    b.block(p.at(-3.1f), {2.4f, 3.9f, road.width + 1.0f}, kTwStone, MAT_MARBLE, std::atan2(-d2.z, d2.x), 0.35f);
+                }
+            }
+        }
+    }
+
+    // Una striscia di strada, ritagliata dove finirebbe in acqua.
+    void ribbon(const MapRoad& road) {
+        const float y = road.cls == 4 ? 0.004f : road.cls == 2 ? -0.004f : road.cls == 3 ? -0.014f : -0.024f;
+        const int mat = road.cls == 4 ? MAT_ASPHALT : road.cls == 2 ? MAT_ABBEY_FLOOR : road.cls == 3 ? MAT_STREET : MAT_COURT_FLOOR;
+        const Vec3 tint = road.cls == 4 ? Vec3(0.92f, 0.90f, 0.88f) : Vec3(0.88f, 0.85f, 0.80f);
+        const float half = road.width * 0.5f;
+        auto rim = [&](const P2& c, const P2& edge) {
+            if (road.bridge || dry(edge)) return edge;
+            for (int k = 7; k >= 1; k--) {
+                const P2 q = c + (edge - c) * (k / 8.0f);
+                if (dry(q)) return q;
+            }
+            return c;
+        };
+        for (size_t i = 0; i + 1 < road.pts.size(); i++) {
+            const P2 a = road.pts[i], z = road.pts[i + 1], dir = norm2(z - a), side(dir.z, -dir.x);
+            const float l = len2(z - a);
+            const int parts = std::max(1, (int)std::ceil(l / 4.0f));
+            P2 pl = rim(a, a + side * half), pr = rim(a, a - side * half);
+            for (int k = 1; k <= parts; k++) {
+                const P2 c = a + (z - a) * ((float)k / parts);
+                const P2 nl = rim(c, c + side * half), nr = rim(c, c - side * half);
+                b.place(c);
+                b.quad(pl.at(y), pr.at(y), nr.at(y), nl.at(y), {0, 1, 0}, tint, mat);
+                pl = nl;
+                pr = nr;
+            }
+        }
+        for (const P2& p : road.pts) {   // giunti arrotondati
+            b.place(p);
+            std::vector<P2> disc;
+            for (int k = 0; k < 12; k++) {
+                const float ang = TAU * k / 12;
+                disc.push_back(rim(p, p + P2(std::cos(ang) * half, std::sin(ang) * half)));
+            }
+            b.floor(disc, {}, y, tint, mat);
+        }
+    }
+
+    void areas() {
+        for (const MapPoly& s : map.squares) {
+            b.place(s.center());
+            b.floor(s.ring, s.holes, -0.032f, {0.90f, 0.87f, 0.81f}, MAT_ABBEY_FLOOR);
+        }
+        for (const MapPoly& g : map.green) {
+            b.place(g.center());
+            b.floor(g.ring, g.holes, -0.052f, {0.45f, 0.70f, 0.30f}, MAT_SOIL);
+        }
+    }
+
+    void grass() {
+        w.grass.clear();
+        Rng r(31);
+        for (const MapPoly& g : map.green) {
+            if (!b.playable(g.center(), 120)) continue;
+            const float area = std::fabs(ringArea(g.ring));
+            const int count = (int)minf(area * 2.3f, 60000.0f);
+            for (int i = 0; i < count && w.grass.size() < 260000; i++) {
+                const P2 p(r.range(g.lo.x, g.hi.x), r.range(g.lo.z, g.hi.z));
+                if (!g.contains(p) || !dry(p) || map.buildingAt(p) >= 0) continue;
+                const MapRoad* road = nullptr;
+                const float d = map.roadDistance(p, nullptr, &road);
+                if (road && d < road->width * 0.5f + 0.25f) continue;
+                const float noise = fbm(p.x * 0.21f + 5.3f, p.z * 0.21f + 1.9f, 3);
+                w.grass.push_back({p.at(-0.05f), clampf(0.20f + (noise - 0.42f) * 0.42f, 0.13f, 0.30f) * r.range(0.85f, 1.15f),
+                                   r.range(0, TAU), saturate(fbm(p.x * 0.31f, p.z * 0.31f, 2) * 1.8f - 0.3f)});
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Mura e confini
+    void cityWalls() {
+        const Vec3 tint(0.86f, 0.78f, 0.64f);
+        for (const auto& line : map.walls) {
+            for (size_t i = 0; i + 1 < line.size(); i++) {
+                const Edge e = makeEdge(line[i], line[i + 1]);
+                const int parts = std::max(1, (int)std::ceil(e.len / 3.0f));
+                const float step = e.len / parts;
+                for (int k = 0; k < parts; k++) {
+                    const P2 p0 = e.a + e.dir * (step * k), p1 = e.a + e.dir * (step * (k + 1)), mid = (p0 + p1) * 0.5f;
+                    if (!dry(mid)) continue;
+                    const MapRoad* road = nullptr;
+                    const float d = map.roadDistance(mid, nullptr, &road);
+                    const bool gate = road && d < road->width * 0.5f + 0.8f;
+                    b.place(mid);
+                    const float base = gate ? 4.6f : -0.1f;
+                    for (float side : {-0.9f, 0.9f})
+                        b.wall(p0 + e.n * side, p1 + e.n * side, base, 10.4f, e.n * (side > 0 ? 1.0f : -1.0f), tint, MAT_COURT_WALL);
+                    b.quad((p0 + e.n * 0.9f).at(10.4f), (p1 + e.n * 0.9f).at(10.4f), (p1 - e.n * 0.9f).at(10.4f),
+                           (p0 - e.n * 0.9f).at(10.4f), {0, 1, 0}, tint, MAT_COURT_WALL);
+                    if (gate)
+                        b.quad((p0 + e.n * 0.9f).at(base), (p1 + e.n * 0.9f).at(base), (p1 - e.n * 0.9f).at(base),
+                               (p0 - e.n * 0.9f).at(base), {0, -1, 0}, tint, MAT_COURT_WALL);
+                    b.copy(MOD_MERLON, (mid + e.n * 0.62f).at(10.4f), e.yaw(), {1.4f, 1.2f, 1}, tint);
+                    if (!gate && b.playable(mid, 10)) {
+                        b.solidLine(p0 + e.n * 0.9f, p1 + e.n * 0.9f, 10.4f);
+                        b.solidLine(p0 - e.n * 0.9f, p1 - e.n * 0.9f, 10.4f);
+                    }
+                }
+            }
+        }
+    }
+
+    // Il confine della zona giocabile: un muro invisibile e, sulle strade, una barricata di macerie.
+    void bounds() {
+        const P2 c[4] = {{b.area[0], b.area[1]}, {b.area[2], b.area[1]}, {b.area[2], b.area[3]}, {b.area[0], b.area[3]}};
+        for (int i = 0; i < 4; i++) b.solidLine(c[i], c[(i + 1) % 4], 30.0f, false);
+        for (const MapRoad& road : map.roads) {
+            for (size_t i = 0; i + 1 < road.pts.size(); i++) {
+                const bool a = b.playable(road.pts[i]), z = b.playable(road.pts[i + 1]);
+                if (a == z) continue;
+                P2 in = a ? road.pts[i] : road.pts[i + 1], out = a ? road.pts[i + 1] : road.pts[i];
+                for (int k = 0; k < 12; k++) {
+                    const P2 mid = (in + out) * 0.5f;
+                    (b.playable(mid) ? in : out) = mid;
+                }
+                const P2 dir = norm2(road.pts[i + 1] - road.pts[i]), side(dir.z, -dir.x);
+                const P2 at_ = in - norm2(out - in) * 0.8f;
+                if (!dry(at_) || map.buildingAt(at_) >= 0) continue;
+                b.place(at_);
+                for (float u = -road.width * 0.5f; u < road.width * 0.5f; u += 0.9f) {
+                    const P2 p = at_ + side * (u + 0.45f) + dir * b.rng.range(-0.3f, 0.3f);
+                    const float tall = b.rng.range(0.4f, 1.3f);
+                    b.put(MESH_ROCK2, p.at(tall * 0.35f), {1.2f, tall, 1.2f}, {0.72f, 0.66f, 0.58f}, MAT_RUIN, b.rng.range(0, TAU));
+                    if (b.rng.f() < 0.4f)
+                        b.block(p.at(tall * 0.75f), {1.6f, 0.14f, 0.18f}, {0.55f, 0.40f, 0.28f}, MAT_WOOD, b.rng.range(0, TAU), 0.02f, 0,
+                                b.rng.range(-0.5f, 0.5f));
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Alberi e arredo
+    bool freeSpot(const P2& p, float clear) const {
+        if (!dry(p) || map.buildingAt(p) >= 0) return false;
+        for (const P2 d : {P2(clear, 0), P2(-clear, 0), P2(0, clear), P2(0, -clear)})
+            if (map.buildingAt(p + d) >= 0 || !dry(p + d)) return false;
+        return true;
+    }
+
+    static bool openLawn(const P2& p) {   // il prato dei Miracoli e Piazza dei Cavalieri restano sgombri
+        return (p.x > -660 && p.x < -370 && p.z > 735 && p.z < 920) || (p.x > -165 && p.x < -70 && p.z > 345 && p.z < 420);
+    }
+
+    void tree(const P2& p, int kind) {
+        const ModuleId id = kind == 2 ? MOD_CYPRESS : kind == 1 ? MOD_PINE : MOD_PLANE_TREE;
+        b.place(p);
+        const float size = b.rng.range(0.80f, 1.18f), turn = b.rng.range(0, TAU);
+        const Vec3 tint = Vec3(1, 1, 1) * b.rng.range(0.85f, 1.12f);
+        b.copy(id, p.at(-0.06f), turn, {size, size, size}, tint);
+        b.copy(MOD_TREE_FAR, p.at(-0.06f), turn, {size * (kind == 2 ? 0.35f : 1.0f), size * (kind == 1 ? 1.25f : 1.0f), size * (kind == 2 ? 0.35f : 1.0f)}, tint);
+        if (b.playable(p, 5)) b.solidCircle(p, 0.32f * size, 6.0f);
+    }
+
+    void vegetation() {
+        for (const P2& p : map.trees)
+            if (!openLawn(p) && freeSpot(p, 0.8f)) tree(p, b.rng.f() < 0.6f ? 0 : 1);
+        for (const auto& row : map.treeRows)
+            for (size_t i = 0; i + 1 < row.size(); i++) {
+                const Edge e = makeEdge(row[i], row[i + 1]);
+                for (float u = 3.0f; u < e.len; u += 8.0f) {
+                    const P2 p = e.a + e.dir * u;
+                    if (!openLawn(p) && freeSpot(p, 0.8f)) tree(p, 0);
+                }
+            }
+        Rng r(77);
+        for (const MapPoly& g : map.green) {
+            const float area = std::fabs(ringArea(g.ring));
+            if (area < 150) continue;
+            const int count = (int)minf(area / 190.0f, 160.0f);
+            for (int i = 0; i < count; i++) {
+                const P2 p(r.range(g.lo.x, g.hi.x), r.range(g.lo.z, g.hi.z));
+                if (!g.contains(p) || openLawn(p) || !freeSpot(p, 1.6f)) continue;
+                const MapRoad* road = nullptr;
+                const float d = map.roadDistance(p, nullptr, &road);
+                if (road && d < road->width * 0.5f + 2.0f) continue;
+                const float pick = r.f();
+                tree(p, pick < 0.55f ? 0 : pick < 0.82f ? 1 : 2);
+            }
+        }
+    }
+
+    void furniture() {
+        Rng r(123);
+        for (const MapRoad& road : map.roads) {
+            if (road.cls < 2 || road.bridge) continue;
+            const bool wide = road.cls == 4;
+            float nextLamp = r.range(3, 14), nextCar = r.range(10, 60), side = 1, run = 0;
+            for (size_t i = 0; i + 1 < road.pts.size(); i++) {
+                const Edge e = makeEdge(road.pts[i], road.pts[i + 1]);
+                const float from = run;
+                run += e.len;
+                for (; nextLamp < run; nextLamp += 21.0f, side = -side) {
+                    const float u = nextLamp - from;
+                    const P2 p = e.a + e.dir * u + e.n * (side * (road.width * 0.5f - 0.35f));
+                    if (!b.playable(p) || !freeSpot(p, 0.45f)) continue;
+                    const long long key = (long long)std::floor(p.x / 11.0f) * 100000LL + (long long)std::floor(p.z / 11.0f);
+                    if (!lampCells.insert(key).second) continue;
+                    b.place(p);
+                    const bool lit = r.f() < 0.72f;
+                    b.copy(MOD_STREET_LAMP, p.at(-0.02f), 0, {1, 1, 1});
+                    b.copy(MOD_LAMP_GLASS, p.at(-0.02f), 0, {1, 1, 1}, lit ? Vec3(1, 1, 1) : Vec3(0.12f, 0.14f, 0.2f), lit ? 6.0f : 0.0f);
+                    b.solidCircle(p, 0.2f, 5.0f);
+                    if (lit) b.light(p.at(4.4f), {2.6f, 1.7f, 0.8f}, 13.0f);
+                }
+                for (; wide && nextCar < run; nextCar += 57.0f) {
+                    if (r.f() > 0.45f) continue;
+                    const float s = r.f() < 0.5f ? 1.0f : -1.0f;
+                    const P2 p = e.a + e.dir * (nextCar - from) + e.n * (s * (road.width * 0.5f - 1.35f));
+                    if (!b.playable(p) || !freeSpot(p, 1.4f) || map.onBridge(p, 3.0f)) continue;
+                    const float yaw = std::atan2(e.dir.x, e.dir.z) + (s > 0 ? 0.0f : PI) + r.range(-0.08f, 0.08f);
+                    static const Vec3 paint[5] = {{0.55f, 0.06f, 0.05f}, {0.80f, 0.80f, 0.82f}, {0.07f, 0.09f, 0.14f}, {0.30f, 0.33f, 0.36f}, {0.10f, 0.22f, 0.38f}};
+                    b.place(p);
+                    b.copy(MOD_CAR, p.at(0), yaw, {1, 1, 1}, paint[r.irange(0, 4)]);
+                    w.addBox(p.x, p.z, 0.98f, 2.12f, yaw, 1.45f, false);
+                }
+            }
+        }
+    }
+};
+
+}  // namespace
+
+bool isLandmark(const MapBuilding& m) {
+    if (m.name.empty()) return false;
+    // Solo quelli che landmarks.cpp sa davvero costruire: gli altri restano edifici normali.
+    static const char* names[] = {"Torre di Pisa", "Logge dei Banchi"};
+    for (const char* n : names)
+        if (m.name == n) return true;
+    return false;
+}
+
+void buildCity(CityBuilder& b) {
+    Town t(b);
+    t.ground();
+    t.areas();
+    for (const MapRoad& road : b.w.map.roads) t.ribbon(road);
+    t.quays();
+    t.bridges();
+    for (int i = 0; i < (int)b.w.map.buildings.size(); i++) t.building(i);
+    t.cityWalls();
+    t.bounds();
+    t.vegetation();
+    t.furniture();
+    t.grass();
+}

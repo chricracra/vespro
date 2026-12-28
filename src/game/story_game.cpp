@@ -15,8 +15,8 @@ std::vector<Npc> Game::npcs() const {
     if (story.galileo != GL_SNUFF)
         for (int i = 0; i < 3; i++) add(NPC_GALILEO, world.galileoSpot[i], PI * 0.8f);
     if (story.kinzica == KZ_NONE && !bossDead[0]) add(NPC_KINZICA, world.kinzicaSpot, -PI * 0.5f);
-    if (bossDead[1] && story.count == CT_NONE) {
-        const Arena& a = world.arenas[1];
+    if (bossDead[3] && story.count == CT_NONE) {
+        const Arena& a = world.arenas[3];
         add(NPC_COUNT, {a.x, world.ground(a.x, a.z + 4), a.z + 4}, PI);
     }
     return v;
@@ -29,7 +29,7 @@ void Game::talkTo(const Npc& n) {
     } else if (n.type == NPC_COUNT) {
         openDialog(DLG_COUNT, &focus);
     } else {
-        const bool confession = story.galileo == GL_NONE && story.count != CT_NONE && regionAt(n.pos.z) == 2;
+        const bool confession = story.galileo == GL_NONE && story.count != CT_NONE && regionAt(n.pos) == 2;
         openDialog(confession ? DLG_CONFESS : DLG_GALILEO, &focus);
     }
 }
@@ -50,6 +50,16 @@ void Game::bark(const char* who, const char* text, float seconds) {
 }
 
 // ---------------------------------------------------------------- Dialoghi
+
+// Una camera di lato rispetto a chi parla, che non finisca dentro una casa.
+static Vec3 sideView(const World& world, const Vec3& mid, float yaw) {
+    for (float away : {3.6f, 2.6f, 1.8f})
+        for (float turn : {1.45f, -1.45f, 2.3f, -2.3f, 0.8f, -0.8f}) {
+            const Vec3 eye = mid + yawDir(yaw + turn) * away + Vec3(0, 1.75f, 0);
+            if (!world.solidAt(eye, 0.3f, true) && world.clearLine(P2(mid), P2(eye))) return eye;
+        }
+    return mid + Vec3(0, 3.2f, 0) - yawDir(yaw) * 1.5f;
+}
 
 void Game::openDialog(int id, const Vec3* focus) {
     dialog = makeDialog(id, story, region);
@@ -75,10 +85,8 @@ void Game::openDialog(int id, const Vec3* focus) {
         line.y = 0;
         if (length(line) < 0.3f) line = {0, 0, 1};
         line = normalize(line);
-        const Vec3 side(line.z, 0, -line.x);
         dialogTarget = mid + Vec3(0, 1.25f, 0);
-        dialogEye = mid + side * 3.6f - line * 0.6f + Vec3(0, 1.75f, 0);
-        if (world.solidAt(dialogEye, 0.3f, true)) dialogEye = mid - side * 3.6f - line * 0.6f + Vec3(0, 1.75f, 0);
+        dialogEye = sideView(world, mid, yawOf(line));
         p.yaw = p.prevYaw = yawOf(line);
     }
 }
@@ -206,7 +214,7 @@ void Game::closeDialog() {
         break;
     case DLG_PENDENTE:
         story.markSeen(SEEN_PENDENTE);
-        if (bossActor[2] >= 0) actors[bossActor[2]].cooldown = 1.0f;
+        if (bossActor[4] >= 0) actors[bossActor[4]].cooldown = 1.0f;
         saveGame();
         break;
     case DLG_KINZICA_HELP:
@@ -243,7 +251,7 @@ void Game::startDefense() {
 }
 
 void Game::spawnKinzicaLost() {
-    Vec3 at(-9.0f, 0, 190.0f);
+    Vec3 at = world.openSpot({46.0f, 186.0f}, 0.8f);   // in mezzo a Borgo Stretto
     at.y = world.ground(at.x, at.z);
     actors.push_back(makeActor(K_KINZICA_LOST, at, PI));
 }
@@ -272,8 +280,8 @@ void Game::updateStory(float dt) {
 
     // Momenti che seguono un guardiano abbattuto (riproposti anche dopo aver chiuso il gioco).
     const bool sabotage = bossDead[0] && !story.hasSeen(SEEN_SABOTAGE);
-    const bool countWaits = bossDead[1] && story.count == CT_NONE && !countOffered;
-    if (sabotage || (countWaits && regionAt(p.pos.z) == 1)) {
+    const bool countWaits = bossDead[3] && story.count == CT_NONE && !countOffered;
+    if (sabotage || (countWaits && distXZ(p.pos, {world.arenas[3].x, 0, world.arenas[3].z}) < 40.0f)) {
         pendingTimer += dt;
         if (pendingTimer > 4.0f && activeBoss < 0) {
             pendingTimer = 0;
@@ -281,7 +289,7 @@ void Game::updateStory(float dt) {
                 openDialog(DLG_SABOTAGE);
             } else {
                 countOffered = true;
-                const Arena& a = world.arenas[1];
+                const Arena& a = world.arenas[3];
                 const Vec3 focus(a.x, world.ground(a.x, a.z + 4), a.z + 4);
                 openDialog(DLG_COUNT, &focus);
             }
@@ -329,7 +337,7 @@ void Game::updateStory(float dt) {
     }
 
     // Il Conte trattiene il Pendente, una sola volta.
-    if (activeBoss == 2 && story.count == CT_NAMES && !countUsed && boss.hp < boss.maxHp * 0.5f && boss.state != ST_ROAR) {
+    if (activeBoss == 4 && story.count == CT_NAMES && !countUsed && boss.hp < boss.maxHp * 0.5f && boss.state != ST_ROAR) {
         countUsed = true;
         boss.state = ST_STAGGER;
         boss.t = 0;
@@ -351,7 +359,7 @@ void Game::startIntro() {
     Actor& p = actors[0];
     p.state = ST_REST;
     p.t = 0;
-    p.yaw = p.prevYaw = PI * 0.25f;
+    p.yaw = p.prevYaw = world.startYaw;
 }
 
 void Game::updateIntro(const GameInput& in, float dt) {
@@ -379,7 +387,7 @@ void Game::updateIntro(const GameInput& in, float dt) {
         const Vec3 mid = (g + me) * 0.5f;
         dialogCam = true;
         dialogTarget = mid + Vec3(0, 1.1f, 0);
-        dialogEye = mid + Vec3(1.2f, 1.7f, -4.2f);
+        dialogEye = sideView(world, mid, yawOf({g.x - me.x, 0, g.z - me.z}));
     }
 }
 

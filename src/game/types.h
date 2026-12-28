@@ -5,6 +5,7 @@ enum PlayerAttack {
     PA_LIGHT1, PA_LIGHT2, PA_LIGHT3, PA_HEAVY, PA_RIPOSTE, PA_CHARGED, PA_SPRINT, PA_ROLL, PA_AIR, PA_PLUNGE,
     PA_GUARD, PA_BACKSTAB, PA_ART
 };
+#include <bitset>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -16,7 +17,7 @@ enum PlayerAttack {
 constexpr float kStep = 1.0f / 60.0f;   // passo fisso della simulazione
 
 // Dopo i guardiani: Kinzica perduta (nemica), poi i personaggi con cui si parla.
-enum Kind { K_PLAYER, K_HOLLOW, K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_KINZICA_LOST, K_GALILEO, K_KINZICA, K_UGOLINO, K_ELIA, K_GHELARDI, K_COUNT };
+enum Kind { K_PLAYER, K_HOLLOW, K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_LAVANDAIA, K_CAPITANO, K_KINZICA_LOST, K_GALILEO, K_KINZICA, K_UGOLINO, K_ELIA, K_GHELARDI, K_COUNT };
 enum State { ST_IDLE, ST_ATTACK, ST_ROLL, ST_BACKSTEP, ST_JUMP, ST_HEAL, ST_HURT, ST_STAGGER, ST_DEAD, ST_REST, ST_ROAR };
 enum AnimId { AN_SLASH_R, AN_SLASH_L, AN_OVERHEAD, AN_THRUST, AN_SWEEP, AN_CAST, AN_CAST_UP, AN_STOMP, AN_LEAP, AN_COUNT };
 enum AtkType {
@@ -88,7 +89,7 @@ struct Actor {
     State state = ST_IDLE;
     float t = 0, dur = 0;             // tempo nello stato corrente
     int attack = -1;
-    uint64_t hitMask = 0;             // un solo colpo per bersaglio a fendente
+    std::bitset<512> hitMask;          // un solo colpo per bersaglio a fendente
     bool fired = false, fired2 = false, sweeping = false;
     Vec3 prevBase, prevTip;
     Vec3 moveDir, leapFrom, leapTo;
@@ -114,7 +115,7 @@ struct Projectile {
     int owner;
     bool wave;
     Vec3 color;
-    uint64_t hitMask = 0;             // bersagli gia colpiti (onde del giocatore)
+    std::bitset<512> hitMask;          // bersagli gia colpiti (onde del giocatore)
     int style = 0;                    // 1 = Rintocco, 2 = freccia di Kinzica
 };
 struct Hazard {

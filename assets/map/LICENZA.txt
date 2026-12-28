@@ -1,0 +1,4 @@
+﻿pisa.txt: estratto del centro di Pisa.
+(c) OpenStreetMap contributors. Dati disponibili sotto la Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/  -  https://www.openstreetmap.org/copyright
+Si rigenera con tools\fetch-map.ps1.

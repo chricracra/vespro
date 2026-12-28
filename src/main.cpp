@@ -8,6 +8,7 @@
 
 int runTests(const std::wstring& dir);
 int runShots(const std::wstring& dir, bool onlyTechniques);
+int runCity(const std::wstring& dir, float every);
 int runCharacters(const std::wstring& dir);
 
 namespace {
@@ -59,8 +60,12 @@ static int runGame(bool forceWindowed) {
 
     static Game game;
     game.init(true);
-    for (const StaticChunk& c : game.world.chunks) renderer.addStatic(c.mesh, c.mat, c.detail);
-    renderer.setGrass(game.world.grass);
+    uploadWorld(renderer, game.world);
+    // La copia in memoria dei muri non serve piu: sta gia sulla scheda video.
+    for (StaticChunk& c : game.world.chunks) c.mesh = MeshData();
+    for (ModuleDef& m : game.world.modules) m.mesh = MeshData();
+    game.world.copies = std::vector<StaticCopy>();
+    game.world.grass = std::vector<GrassBlade>();
     audio::init();
 
     InputMapper mapper;
@@ -168,7 +173,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool windowed = false;
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i];
-        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi") && i + 1 < argc) {
+        if ((a == L"--test" || a == L"--shots" || a == L"--tecniche" || a == L"--motion" || a == L"--personaggi" || a == L"--citta" || a == L"--tempi") && i + 1 < argc) {
             mode = a;
             dir = argv[++i];
         } else if (a == L"--windowed") {
@@ -181,5 +186,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     if (mode == L"--tecniche") return runShots(dir, true);
     if (mode == L"--motion") return runMotion(dir);
     if (mode == L"--personaggi") return runCharacters(dir);
+    if (mode == L"--citta") return runCity(dir, 34.0f);
+    if (mode == L"--tempi") return runCity(dir, 0.0f);
     return runGame(windowed);
 }

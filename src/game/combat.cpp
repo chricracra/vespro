@@ -38,13 +38,28 @@ void Game::startAttack(int i, int attack) {
     a.t = 0;
     const Attack& k = d.attacks[attack];
     a.dur = k.windup + k.active + k.recover;
-    a.hitMask = 0;
+    a.hitMask.reset();
     a.fired = a.fired2 = a.sweeping = false;
     a.blocking = false;
     a.speed = 0;
     if (k.type == AT_NOVA) sound(SFX_CAST, a.pos, 0.8f, 0.6f);
     if (k.type == AT_LEAP) sound(SFX_ROAR, a.pos, 0.6f, 1.2f);
     if (k.type == AT_VOLLEY || k.type == AT_GROUND || k.type == AT_RING) sound(SFX_CAST, a.pos, 0.8f, 1.0f);
+}
+
+// Il colore degli incantesimi e degli urti di ogni creatura.
+static Vec3 magicColor(Kind kind, int phase) {
+    switch (kind) {
+    case K_MONK: return {0.25f, 1.0f, 0.75f};
+    case K_PENDENTE: return phase ? Vec3(1.0f, 0.4f, 0.08f) : Vec3(1.0f, 0.6f, 0.2f);
+    case K_LAVANDAIA: return {0.30f, 0.65f, 1.0f};
+    case K_CAPITANO: return {1.0f, 0.75f, 0.25f};
+    default: return {0.65f, 0.35f, 1.0f};
+    }
+}
+static Vec3 impactColor(Kind kind, int phase) {
+    if (kind == K_LAVANDAIA || kind == K_CAPITANO || (kind == K_PENDENTE && phase)) return magicColor(kind, phase);
+    return {0.8f, 0.65f, 0.45f};
 }
 
 static float segDistXZ(const Vec3& p, const Vec3& a, const Vec3& b) {
@@ -73,15 +88,15 @@ void Game::sweepHits(int ai, const Attack& k) {
         Vec3 b = lerp3(a.prevBase, base, u), e = lerp3(a.prevTip, tip, u);
         float lo = minf(b.y, e.y) - 0.7f * d.scale, hi = maxf(b.y, e.y) + 0.7f * d.scale;
         if (ai == 0) breakProps(a.pos, e, width);
-        for (int j = 0; j < (int)actors.size() && j < 64; j++) {
+        for (int j = 0; j < (int)actors.size() && j < 512; j++) {
             if ((j == 0) == (ai == 0)) continue;   // niente fuoco amico
             Actor& v = actors[j];
-            if (!v.alive() || (a.hitMask & (1ull << j))) continue;
+            if (!v.alive() || a.hitMask.test(j)) continue;
             if (v.pos.y > hi || v.pos.y + v.height() < lo) continue;
             float reach = kindDef(v.kind).radius + width;
             // Vale anche il tratto dal corpo alla punta: un bersaglio a ridosso viene colpito.
             if (segDistXZ(v.pos, a.pos, e) > reach) continue;
-            a.hitMask |= 1ull << j;
+            a.hitMask.set(j);
             int flags = DF_MELEE;
             if (k.flags & AF_UNPARRYABLE) flags |= DF_UNPARRYABLE;
             if (k.flags & AF_HEAVY) flags |= DF_HEAVY;
@@ -145,7 +160,7 @@ void Game::updateAttack(int i, float dt) {
                 float yw = yawOf(aim) + off;
                 float flat = lengthXZ(aim);
                 Vec3 dir(std::sin(yw) * flat, aim.y + (n > 1 ? rng.range(0.0f, 0.22f) : 0.0f), std::cos(yw) * flat);
-                Vec3 color = a.kind == K_MONK ? Vec3(0.25f, 1.0f, 0.75f) : Vec3(0.7f, 0.4f, 1.0f);
+                Vec3 color = magicColor(a.kind, a.phase);
                 projectiles.push_back({from, normalize(dir) * (a.kind == K_MONK ? 11.0f : 10.0f + j * 0.5f), 4.5f, 0.28f, k.damage,
                                        k.poise, a.kind == K_MONK ? 1.1f : 1.8f, i, false, color});
             }
@@ -154,7 +169,7 @@ void Game::updateAttack(int i, float dt) {
         case AT_GROUND: {
             int n = a.phase ? 8 : 4;
             const Arena* ar = a.arena >= 0 ? &world.arenas[a.arena] : nullptr;
-            Vec3 color = a.kind == K_PENDENTE ? Vec3(1.0f, 0.42f, 0.1f) : Vec3(0.65f, 0.35f, 1.0f);
+            Vec3 color = magicColor(a.kind, a.phase);
             for (int j = 0; j < n; j++) {
                 Vec3 at = p.pos;
                 if (j > 0) at += Vec3(rng.range(-7, 7), 0, rng.range(-7, 7));
@@ -162,8 +177,8 @@ void Game::updateAttack(int i, float dt) {
                     Vec3 c(ar->x, 0, ar->z);
                     Vec3 off = at - c;
                     off.y = 0;
-                    if (length(off) > ar->radius - 1.5f) off = normalize(off) * (ar->radius - 1.5f);
                     at = c + off;
+                    ar->clamp(at, 1.5f);
                 }
                 at.y = world.ground(at.x, at.z);
                 hazards.push_back({at, k.radius, 1.0f + j * 0.14f, 0, k.damage, false, color, i});
@@ -171,13 +186,13 @@ void Game::updateAttack(int i, float dt) {
             break;
         }
         case AT_NOVA: {
-            Vec3 color = a.kind == K_CONTE ? Vec3(0.65f, 0.35f, 1.0f) : Vec3(0.9f, 0.6f, 0.3f);
+            Vec3 color = magicColor(a.kind, a.phase);
             hazards.push_back({a.pos, k.radius, 0.0f, 0, k.damage, false, color, i});
             shake = maxf(shake, 0.4f);
             break;
         }
         case AT_RING: {
-            Vec3 color = a.kind == K_CONTE ? Vec3(0.65f, 0.35f, 1.0f) : Vec3(1.0f, 0.45f, 0.1f);
+            Vec3 color = magicColor(a.kind, a.phase);
             rings.push_back({a.pos, 1.0f, 9.5f, k.radius, k.damage, false, color, i});
             rings.push_back({a.pos, -4.0f, 9.5f, k.radius, k.damage, false, color, i});
             sound(SFX_BOOM, a.pos, 0.8f, 1.2f);
@@ -189,7 +204,7 @@ void Game::updateAttack(int i, float dt) {
                 Vec3 dir = yawDir(a.yaw + (j - (n - 1) * 0.5f) * 0.45f);
                 Vec3 from = a.pos + dir * 1.8f + Vec3(0, 0.6f, 0);
                 projectiles.push_back({from, dir * 13.0f, 2.2f, 1.0f, k.damage, k.poise, 0, i, true,
-                                       a.phase ? Vec3(1.0f, 0.4f, 0.08f) : Vec3(1.0f, 0.8f, 0.3f)});
+                                       a.kind == K_LAVANDAIA ? magicColor(a.kind, a.phase) : a.phase ? Vec3(1.0f, 0.4f, 0.08f) : Vec3(1.0f, 0.8f, 0.3f)});
             }
             break;
         }
@@ -198,9 +213,10 @@ void Game::updateAttack(int i, float dt) {
             const Arena* ar = a.arena >= 0 ? &world.arenas[a.arena] : nullptr;
             Vec3 best = a.pos;
             for (int tries = 0; tries < 12; tries++) {
-                float ang = rng.range(0, TAU), r = ar ? rng.range(2.0f, ar->radius - 3.0f) : 8.0f;
+                float ang = rng.range(0, TAU), r = ar ? rng.range(2.0f, maxf(2.5f, ar->radius - 3.0f)) : 8.0f;
                 Vec3 c = ar ? Vec3(ar->x, 0, ar->z) : a.pos;
                 Vec3 cand = c + yawDir(ang) * r;
+                if (ar) ar->clamp(cand, 2.0f);
                 best = cand;
                 if (distXZ(cand, p.pos) > 8.0f) break;
             }
@@ -261,7 +277,7 @@ void Game::updateAttack(int i, float dt) {
                 a.air = 0;
                 Vec3 at = a.pos + yawDir(a.yaw) * (1.2f * d.scale);
                 at.y = world.ground(at.x, at.z);
-                Vec3 color = a.phase && a.kind == K_PENDENTE ? Vec3(1.0f, 0.4f, 0.08f) : Vec3(0.8f, 0.65f, 0.45f);
+                Vec3 color = impactColor(a.kind, a.phase);
                 hazards.push_back({at, k.radius, 0.0f, 0, k.damage, false, color, i});
                 rings.push_back({at, k.radius * 0.7f, 11.0f, k.radius + (a.phase ? 8.0f : 4.5f), k.damage * 0.5f, false, color, i});
                 sound(SFX_BOOM, at, 1.0f, 0.9f);
@@ -279,7 +295,7 @@ void Game::updateAttack(int i, float dt) {
         Vec3 base, tip;
         weaponSegment(a, end, time, base, tip);
         Vec3 at(tip.x, world.ground(tip.x, tip.z), tip.z);
-        Vec3 color = a.kind == K_PENDENTE && a.phase ? Vec3(1.0f, 0.4f, 0.08f) : Vec3(0.8f, 0.65f, 0.45f);
+        Vec3 color = impactColor(a.kind, a.phase);
         rings.push_back({at, 0.6f, 9.0f, k.radius, k.damage * 0.55f, false, color, i});
         burst(at + Vec3(0, 0.2f, 0), {0.45f, 0.38f, 0.30f}, 30, 6.0f, 0.5f, 0.8f, false, 6.0f);
         sound(SFX_BOOM, at, 0.9f, 1.1f);
@@ -457,14 +473,14 @@ void Game::kill(int i) {
     if (d.boss && v.arena >= 0) {
         bossDead[v.arena] = true;
         activeBoss = -1;
-        victory = v.arena == 2 ? "IL PENDENTE È CADUTO" : "GUARDIANO ABBATTUTO";
+        victory = v.arena == 4 ? "IL PENDENTE È CADUTO" : "GUARDIANO ABBATTUTO";
         victoryTime = 5.0f;
         audio::play(SFX_VICTORY);
         hazards.clear();
         rings.clear();
         projectiles.clear();
         setArenaWalls();
-        if (v.arena == 2) showToast("Il Pendolo oscilla ai piedi della Torre");
+        if (v.arena == 4) showToast("Il Pendolo oscilla ai piedi della Torre");
         saveGame();
     }
     if (lockTarget == i) lockTarget = findLockTarget(0);
@@ -529,11 +545,11 @@ void Game::updateProjectiles(float dt) {
         bool gone = s.life <= 0 || (!s.wave && s.pos.y < g - 0.1f) || world.solidAt(s.pos, 0.1f, false);
         if (s.owner == 0) {   // l'onda del Vespro attraversa i nemici
             breakProps(s.pos - s.vel * dt, s.pos, s.radius);
-            for (int j = 1; !gone && j < (int)actors.size() && j < 64; j++) {
+            for (int j = 1; !gone && j < (int)actors.size() && j < 512; j++) {
                 const Actor& e = actors[j];
-                if (!e.alive() || (s.hitMask & (1ull << j)) || (e.arena >= 0 && e.arena != activeBoss)) continue;
+                if (!e.alive() || s.hitMask.test(j) || (e.arena >= 0 && e.arena != activeBoss)) continue;
                 if (distXZ(s.pos, e.pos) > s.radius + kindDef(e.kind).radius) continue;
-                s.hitMask |= 1ull << j;
+                s.hitMask.set(j);
                 damage(j, s.damage, s.poise, s.pos - s.vel * 0.1f, DF_MAGIC | DF_HEAVY, 0);
                 if (projectiles.empty()) return;   // un guardiano caduto cancella tutti gli incantesimi
             }
@@ -603,7 +619,7 @@ void Game::updateParticles(float dt) {
     }
     // Atmosfera: cenere nella brughiera, pulviscolo nell'abbazia, braci nella cittadella.
     if (actors.empty() || particles.size() > 2800) return;
-    int reg = regionAt(player().pos.z);
+    int reg = regionAt(player().pos);
     for (int k = 0; k < 2; k++) {
         Particle q;
         q.pos = player().pos + Vec3(rng.range(-18, 18), rng.range(0.2f, 7.0f), rng.range(-14, 24));

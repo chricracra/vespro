@@ -44,11 +44,22 @@ Actor makeActor(Kind kind, const Vec3& pos, float yaw) {
     return a;
 }
 
-void Game::setArenaWalls() {
-    for (int k = 0; k < 3; k++) {
-        world.colliders[world.arenas[k].entryCol].enabled = activeBoss == k;
-        world.colliders[world.arenas[k].exitCol].enabled = !bossDead[k] || (k == 1 && story.count == CT_NONE);
+// Arene, in ordine: il Ponte, la Spina (San Paolo), la Cittadella, i Cavalieri, i Miracoli.
+bool Game::arenaOpen(int k) const {
+    switch (k) {
+    case 0: return true;
+    case 1:
+    case 2: return bossDead[0];
+    case 3: return bossDead[1] && bossDead[2];
+    default: return bossDead[3];
     }
+}
+
+// La nebbia chiude l'arena in cui si combatte; finche il Campione e in piedi, l'Arno non si passa.
+void Game::setArenaWalls() {
+    for (int k = 0; k < kArenas; k++)
+        if (world.arenas[k].group >= 0) world.groupOn[world.arenas[k].group] = activeBoss == k;
+    if (world.bridgeGroup >= 0) world.groupOn[world.bridgeGroup] = !bossDead[0];
 }
 
 // Ricrea giocatore e nemici: usato a inizio partita, al riposo e alla morte.
@@ -65,22 +76,25 @@ void Game::spawnActors() {
     for (const Prop& prop : world.props) world.colliders[prop.collider].enabled = true;
 
     int k = curLantern >= 0 && curLantern < (int)world.lanterns.size() ? curLantern : 0;
-    // Si nasce accanto alla lanterna, non davanti: il sentiero resta libero.
-    Vec3 pos = world.lanterns[k].pos + Vec3(world.lanterns[k].pos.x > 0 ? -1.8f : 1.8f, 0, 0.3f);
+    // Si nasce accanto alla lanterna, rivolti dove porta la strada.
+    const Vec3 at0 = world.lanterns[k].pos;
+    const Vec3 beside = world.openSpot({at0.x + 1.8f, at0.z + 0.3f}, 0.5f, 8.0f);
+    Vec3 pos(beside.x, 0, beside.z);
     pos.y = world.ground(pos.x, pos.z);
-    actors.push_back(makeActor(K_PLAYER, pos, 0));
+    const float facing = world.lanterns[k].yaw;
+    actors.push_back(makeActor(K_PLAYER, pos, facing));
 
     for (const Spawn& s : world.spawns) {
         Vec3 at(s.x, world.ground(s.x, s.z), s.z);
-        actors.push_back(makeActor(s.kind, at, PI));
+        actors.push_back(makeActor(s.kind, at, s.yaw));
         // La fame del Conte, presa, rende piu feroce cio che aspetta ai Miracoli.
-        if (story.count == CT_HUNGER && regionAt(s.z) == 2) actors.back().hp = actors.back().maxHp = actors.back().maxHp * 1.3f;
+        if (story.count == CT_HUNGER && regionAt(at) == 2) actors.back().hp = actors.back().maxHp = actors.back().maxHp * 1.3f;
     }
-    for (int b = 0; b < 3; b++) {
+    for (int b = 0; b < kArenas; b++) {
         bossActor[b] = -1;
-        if (bossDead[b]) continue;
+        if (bossDead[b] || !arenaOpen(b)) continue;
         const Arena& ar = world.arenas[b];
-        Actor e = makeActor(ar.boss, {ar.x, 0, ar.z + 5.0f}, PI);
+        Actor e = makeActor(ar.boss, {ar.bossX, 0, ar.bossZ}, ar.bossYaw);
         e.pos.y = e.prevPos.y = e.home.y = world.ground(e.pos.x, e.pos.z);
         e.arena = b;
         bossActor[b] = (int)actors.size();
@@ -104,11 +118,11 @@ void Game::spawnActors() {
     attackBoost = 1;
     bufferTime = parryTime = staminaDelay = 0;
     hitstop = shake = hurtFlash = deathTime = 0;
-    camYaw = 0;
+    camYaw = facing;
     camPitch = 0.22f;
     camPivot = pos + Vec3(0, 1.6f, 0);
     lastSafe = pos;
-    region = regionAt(pos.z);
+    region = regionAt(pos);
     refreshStats(true);
     setArenaWalls();
 }
@@ -183,7 +197,9 @@ void Game::toTitle() {
     // Lo sfondo del titolo mostra sempre il Vegliante seduto alla prima lanterna.
     Actor& p = actors[0];
     p.state = ST_REST;
-    p.pos = world.lanterns[0].pos + Vec3(0, 0, -1.8f);
+    const Vec3 first = world.lanterns[0].pos;
+    const Vec3 seat = world.openSpot({first.x, first.z - 1.8f}, 0.5f, 8.0f);
+    p.pos = {seat.x, 0, seat.z};
     p.pos.y = world.ground(p.pos.x, p.pos.z);
     p.prevPos = p.pos;
     mode = M_TITLE;
@@ -220,7 +236,7 @@ Interact Game::interactTarget(int* index) const {
             if (index) *index = i;
             return IA_NOTE;
         }
-    if (bossDead[2] && distXZ(p.pos, world.bellPos) < 5.5f) return IA_TOWER;
+    if (bossDead[4] && distXZ(p.pos, world.bellPos) < 5.5f) return IA_TOWER;
     return IA_NONE;
 }
 
@@ -326,16 +342,8 @@ void Game::sim(const GameInput& in, float dt) {
         if (a.state != ST_DEAD) {
             const bool isPlayer = &a == &actors[0];
             world.collide(a.pos, kindDef(a.kind).radius, isPlayer ? world.ground(a.pos.x, a.pos.z) + a.air : -1e9f);
-            if (a.arena >= 0) {   // i boss restano nella loro arena
-                const Arena& ar = world.arenas[a.arena];
-                Vec3 off(a.pos.x - ar.x, 0, a.pos.z - ar.z);
-                float limit = ar.radius - kindDef(a.kind).radius - 0.8f;
-                if (length(off) > limit) {
-                    off = normalize(off) * limit;
-                    a.pos.x = ar.x + off.x;
-                    a.pos.z = ar.z + off.z;
-                }
-            }
+            if (a.arena >= 0)   // i boss restano nella loro arena
+                world.arenas[a.arena].clamp(a.pos, kindDef(a.kind).radius + 0.8f);
         }
         a.pos.y = world.ground(a.pos.x, a.pos.z) + a.air;
     }
@@ -374,11 +382,10 @@ void Game::sim(const GameInput& in, float dt) {
 void Game::updateTriggers(float dt) {
     Actor& p = actors[0];
     if (activeBoss < 0 && p.alive()) {
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < kArenas; k++) {
             if (bossDead[k] || bossActor[k] < 0) continue;
             const Arena& a = world.arenas[k];
-            float dx = p.pos.x - a.x, dz = p.pos.z - a.z;
-            if (std::sqrt(dx * dx + dz * dz) < a.radius - 2.0f && p.pos.z > a.z - a.radius + 1.8f) {
+            if (a.contains(p.pos, 1.8f)) {
                 activeBoss = k;
                 setArenaWalls();
                 Actor& boss = actors[bossActor[k]];
@@ -388,8 +395,10 @@ void Game::updateTriggers(float dt) {
                 sound(SFX_ROAR, boss.pos, 1.1f, 0.85f);
                 shake = maxf(shake, 0.35f);
                 if (k == 0) bark("Il Campione", "«Mezzogiorno! Tramontana! IL PONTE È MIO!»", 4.0f);
-                if (k == 1) bark("Il Conte", "«Ho fame... ho tanta fame.»", 4.0f);
-                if (k == 2 && !story.hasSeen(SEEN_PENDENTE)) {
+                if (k == 1) bark("La Lavandaia", "«Non si asciuga... non si asciuga mai.»", 4.0f);
+                if (k == 2) bark("Il Capitano", "«Indietro! Il fiume è chiuso, per ordine del Gioco!»", 4.0f);
+                if (k == 3) bark("Il Conte", "«Ho fame... ho tanta fame.»", 4.0f);
+                if (k == 4 && !story.hasSeen(SEEN_PENDENTE)) {
                     const Vec3 focus = boss.pos;
                     openDialog(DLG_PENDENTE, &focus);
                 }
@@ -397,14 +406,13 @@ void Game::updateTriggers(float dt) {
             }
         }
     }
-    int r = regionAt(p.pos.z);
+    int r = regionAt(p.pos);
     if (r != region) {
-        const bool onward = r > region;
         region = r;
         banner = regionName(r);
         bannerTime = 4.0f;
-        if (onward && story.galileo != GL_SNUFF)
-            bark("Galileo", r == 1 ? "«Piazza dei Cavalieri. Guarda quella torre: ha una brutta storia.»"
+        if (story.galileo != GL_SNUFF && (r == 1 || r == 2))
+            bark("Galileo", r == 1 ? "«Borgo Stretto: di là si sale ai Cavalieri. Guarda bene le torri.»"
                                    : "«La Piazza dei Miracoli. Stasera il nome è una promessa che non mantiene.»", 5.0f);
     }
     if (p.state == ST_IDLE && p.air <= 0) lastSafe = p.pos;
@@ -438,8 +446,8 @@ void Game::updateMusic() {
     else if (mode == M_ENDING) m = story.ending == END_CYCLE ? MUS_TITLE : MUS_DAWN;
     else if (mode == M_INTRO) m = introShot < kIntroBlast ? MUS_TITLE : MUS_NONE;
     else if (!actors[0].alive()) m = MUS_NONE;
-    else if (activeBoss >= 0) m = activeBoss == 2 ? MUS_FINAL : MUS_BOSS;
-    else m = (Music)(MUS_MOOR + region);
+    else if (activeBoss >= 0) m = activeBoss == 4 ? MUS_FINAL : MUS_BOSS;
+    else m = (Music)(MUS_MOOR + (region > 2 ? 0 : region));
     audio::music(m);
     audio::setVolumes(settings.master / 10.0f, settings.music / 10.0f, settings.sfx / 10.0f);
 }
@@ -737,7 +745,7 @@ void Game::menuActivate(int i) {
             if ((lanternMask & (1u << k)) && seen++ == i) {
                 restAt(k);
                 fade = 1;
-                region = regionAt(actors[0].pos.z);
+                region = regionAt(actors[0].pos);
                 return;
             }
         menuBack();
@@ -807,8 +815,12 @@ Camera Game::makeCamera(float alpha, float dt) {
     if (mode == M_INTRO) {
         const IntroShot& s = introShots()[introShot];
         const float k = smooth01(introTime / s.duration);
-        c.eye = lerp3(s.eyeA, s.eyeB, k);
-        c.target = lerp3(s.targetA, s.targetB, k);
+        const Vec3 base = s.anchor == INTRO_TOWER ? world.towerBase
+                          : s.anchor == INTRO_LAB ? world.wreck
+                          : s.anchor == INTRO_ELIA ? actors[0].pos
+                                                   : Vec3();
+        c.eye = base + lerp3(s.eyeA, s.eyeB, k);
+        c.target = base + lerp3(s.targetA, s.targetB, k);
         if (shake > 0) {
             const float a = shake * shake * 0.6f;
             c.eye += Vec3(std::sin(time * 71.0f) * a, std::sin(time * 93.0f) * a, std::sin(time * 57.0f) * a);
@@ -822,10 +834,11 @@ Camera Game::makeCamera(float alpha, float dt) {
         return c;
     }
     if (mode == M_ENDING) {
-        // La camera sale davanti alla Torre.
+        // La camera sale davanti alla Torre, guardandola da sud.
         float k = smooth01(endTime / 16.0f);
-        c.eye = {std::sin(endTime * 0.1f) * 6.0f - 6.0f, lerpf(3.0f, 20.0f, k), lerpf(398.0f, 368.0f, k)};
-        c.target = {0, lerpf(9.0f, 20.0f, k), 428.0f};
+        const Vec3 base = world.towerBase;
+        c.eye = base + Vec3(std::sin(endTime * 0.1f) * 6.0f - 30.0f, lerpf(3.0f, 26.0f, k), lerpf(-46.0f, -76.0f, k));
+        c.target = base + Vec3(0, lerpf(10.0f, 27.0f, k), 0);
         return c;
     }
     const Actor& p = actors[0];
@@ -887,26 +900,28 @@ static std::vector<std::pair<std::string, std::string>> readPairs(const std::wst
     return out;
 }
 
+// La citta vera ha il suo file: quelli delle versioni precedenti (save.txt, save_pisa.txt) restano intatti.
+static const wchar_t* kSaveName = L"\\save_citta.txt";
+
 bool Game::hasSave() const {
-    return persist && GetFileAttributesW((saveDir + L"\\save_pisa.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+    return persist && GetFileAttributesW((saveDir + kSaveName).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 void Game::saveGame() {
     if (!persist) return;
     char buf[1024];
     snprintf(buf, sizeof(buf),
-             "version=2\nechoes=%d\nvigor=%d\nendurance=%d\nstrength=%d\nboss0=%d\nboss1=%d\nboss2=%d\nlanterns=%u\n"
+             "version=3\nechoes=%d\nvigor=%d\nendurance=%d\nstrength=%d\nboss0=%d\nboss1=%d\nboss2=%d\nboss3=%d\nboss4=%d\nlanterns=%u\n"
              "lantern=%d\ndrop=%d\ndropx=%.3f\ndropy=%.3f\ndropz=%.3f\ndropamount=%d\ndeaths=%d\ntime=%.1f\nfinished=%d\n"
              "kinzica=%d\ncount=%d\ngalileo=%d\nending=%d\nnotes=%u\nseen=%u\n",
-             echoes, vigor, endurance, strength, bossDead[0], bossDead[1], bossDead[2], lanternMask, curLantern, dropActive,
+             echoes, vigor, endurance, strength, bossDead[0], bossDead[1], bossDead[2], bossDead[3], bossDead[4], lanternMask, curLantern, dropActive,
              dropPos.x, dropPos.y, dropPos.z, dropAmount, deaths, playTime, finished, story.kinzica, story.count,
              story.galileo, story.ending, story.notes, story.seen);
-    // La versione precedente del gioco ha il suo file (save.txt), che resta intatto.
-    if (!writeAtomic(saveDir + L"\\save_pisa.txt", buf)) logf("Salvataggio fallito");
+    if (!writeAtomic(saveDir + kSaveName, buf)) logf("Salvataggio fallito");
 }
 
 bool Game::loadGame() {
-    auto kv = readPairs(saveDir + L"\\save_pisa.txt");
+    auto kv = readPairs(saveDir + kSaveName);
     if (kv.empty()) return false;
     story = StoryState();
     for (const auto& e : kv) {
@@ -920,6 +935,8 @@ bool Game::loadGame() {
         else if (k == "boss0") bossDead[0] = v != 0;
         else if (k == "boss1") bossDead[1] = v != 0;
         else if (k == "boss2") bossDead[2] = v != 0;
+        else if (k == "boss3") bossDead[3] = v != 0;
+        else if (k == "boss4") bossDead[4] = v != 0;
         else if (k == "lanterns") lanternMask = (uint32_t)v | 1u;
         else if (k == "lantern") curLantern = std::max(0, std::min(v, (int)world.lanterns.size() - 1));
         else if (k == "drop") dropActive = v != 0;

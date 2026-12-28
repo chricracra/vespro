@@ -103,6 +103,32 @@ static std::vector<KindDef> buildKinds() {
             {AN_CAST_UP, AT_GROUND, 0.85f, 0.20f, 0.80f, 30, 40, 0, 3, 0, 40, 2, -1, AF_UNPARRYABLE, 1, 2.3f, 0},
             {AN_SWEEP, AT_RING, 0.95f, 0.30f, 0.90f, 28, 40, 0, 2, 0, 12, 2, -1, AF_UNPARRYABLE, 1, 16.0f, 0},
         }};
+    // La Lavandaia: lava da dodici anni lo stesso vestito di bambina, e non si asciuga mai.
+    k[K_LAVANDAIA] = {"La Lavandaia dell'Arno", 780, 120, 2.4f, 4.0f, 0.75f, 1.62f, 2000, 40, 3.2f, true, false, WP_MACE,
+        {{0.20f, 0.27f, 0.33f}, {0.42f, 0.55f, 0.66f}, {0.62f, 0.68f, 0.70f}, {0.35f, 0.70f, 0.95f}, HD_VEIL, false, false, true, false},
+        {
+            {AN_SWEEP, AT_MELEE, 0.90f, 0.28f, 0.85f, 24, 35, 1.0f, 3.0f, 0, 4.6f, 3, 1, 0, 0, 0, 0},
+            {AN_SLASH_L, AT_MELEE, 0.45f, 0.20f, 0.95f, 22, 30, 0.8f, 2.4f, 0, 4.6f, 0, -1, 0, 0, 0, 0},
+            {AN_OVERHEAD, AT_SHOCK, 1.15f, 0.20f, 1.20f, 32, 55, 0.7f, 2.2f, 0, 5.0f, 2, -1, AF_HEAVY, 0, 8.0f, 0},
+            {AN_CAST, AT_VOLLEY, 1.05f, 0.25f, 0.95f, 15, 18, 0, 4, 5.0f, 22, 2.2f, -1, 0, 0, 0, 0},
+            {AN_CAST_UP, AT_GROUND, 0.95f, 0.20f, 0.95f, 24, 30, 0, 3, 0, 30, 1.6f, -1, AF_UNPARRYABLE, 0, 2.2f, 0},
+            {AN_SWEEP, AT_RING, 1.10f, 0.25f, 1.05f, 26, 40, 0, 2, 0, 11, 2, -1, AF_UNPARRYABLE, 1, 15.0f, 0},
+            {AN_SLASH_R, AT_WAVE, 0.90f, 0.20f, 0.85f, 22, 35, 0, 4, 5, 22, 2, -1, AF_UNPARRYABLE, 1, 0, 0},
+        }};
+
+    // Il Capitano di Mezzogiorno: comanda ancora un Gioco del Ponte che non si e mai giocato.
+    k[K_CAPITANO] = {"Il Capitano di Mezzogiorno", 900, 150, 2.6f, 5.0f, 0.62f, 1.45f, 2600, 40, 3.0f, true, false, WP_SWORD,
+        {{0.42f, 0.36f, 0.24f}, {0.55f, 0.09f, 0.08f}, {0.55f, 0.50f, 0.46f}, {0.95f, 0.72f, 0.28f}, HD_HELM, true, true, false, true},
+        {
+            {AN_SLASH_R, AT_MELEE, 0.66f, 0.16f, 0.42f, 22, 30, 1.2f, 4, 0, 3.6f, 3, 1, 0, 0, 0, 0},
+            {AN_SLASH_L, AT_MELEE, 0.34f, 0.16f, 0.45f, 22, 30, 1.1f, 3.5f, 0, 3.6f, 0, 2, 0, 0, 0, 0},
+            {AN_OVERHEAD, AT_MELEE, 0.62f, 0.17f, 0.95f, 32, 50, 1.2f, 3, 0, 3.8f, 0, -1, AF_HEAVY, 0, 0, 0},
+            {AN_THRUST, AT_CHARGE, 0.80f, 0.34f, 0.85f, 30, 50, 7.5f, 3.5f, 4.0f, 12, 2.5f, -1, AF_HEAVY, 0, 0, 0},
+            {AN_LEAP, AT_LEAP, 1.05f, 0.32f, 1.05f, 36, 65, 0, 3.0f, 5.5f, 20, 2, -1, AF_UNPARRYABLE, 0, 3.6f, 0},
+            {AN_STOMP, AT_NOVA, 0.90f, 0.20f, 0.80f, 24, 40, 0, 1.0f, 0, 3.6f, 1.4f, -1, AF_UNPARRYABLE, 1, 5.0f, 0},
+            {AN_SLASH_R, AT_WAVE, 0.80f, 0.20f, 0.70f, 22, 35, 0, 4, 5, 22, 2, -1, AF_UNPARRYABLE, 1, 0, 0},
+        }};
+
     // Kinzica, se la si abbandona: veloce, con la spada che non ha mai posato.
     k[K_KINZICA_LOST] = {"Kinzica Scordata", 210, 75, 2.4f, 5.0f, 0.45f, 1.06f, 500, 18, 2.3f, false, false, WP_SWORD,
         {{0.30f, 0.26f, 0.24f}, {0.30f, 0.12f, 0.05f}, {0.50f, 0.54f, 0.50f}, {0.75f, 0.55f, 0.20f}, HD_HOOD, true, true, false, true},

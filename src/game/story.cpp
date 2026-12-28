@@ -247,13 +247,14 @@ std::vector<std::string> endingLines(Ending e, const StoryState& s) {
 
 const std::vector<IntroShot>& introShots() {
     static const std::vector<IntroShot> shots = {
-        {{-24, 7.5f, 84}, {-12, 5.0f, 92}, {12, 5, 122}, {10, 4, 128}, 6.0f, "", "Pisa, 16 giugno 2031. La sera della Luminara."},
-        {{3, 4.0f, 318}, {1, 6.5f, 346}, {0, 14, 428}, {0, 20, 428}, 5.5f, "", "Sotto la città, la squadra della professoressa Ghelardi accende per la prima volta il Pendolo Isocrono."},
-        {{13, 4.5f, -1}, {9, 3.2f, 3}, {4, 2.2f, 10}, {4, 2.2f, 10}, 5.5f, "Ghelardi", "«Prova numero uno. Si torna indietro di sessanta secondi. Niente di più.»"},
-        {{-1, 2.4f, 5}, {0.5f, 2.2f, 6}, {4, 2.0f, 9}, {4, 2.3f, 9}, 4.5f, "Ghelardi", "«Elia, destinazione confermata?»"},
-        {{2.5f, 2.05f, 5.9f}, {2.7f, 2.0f, 6.3f}, {4, 2.1f, 9}, {4, 2.2f, 9}, 3.0f, "Elia", "«...Confermata.»"},
-        {{9, 3.5f, 1}, {15, 6.0f, -4}, {4, 2.5f, 9}, {4, 3.0f, 9}, 3.6f, "", "21:17"},
-        {{0.5f, 1.1f, 2.6f}, {-0.4f, 2.0f, 2.0f}, {-2.0f, 0.4f, 6.5f}, {-1.6f, 1.0f, 7.5f}, 5.0f, "", "Quando riapri gli occhi, tutti gli orologi della città segnano ancora le 21:17."},
+        // Le prime due sono vedute della citta; quelle del laboratorio sono relative alla macchina (+x lungo l'Arno, +z verso il fiume).
+        {{34, 17.0f, -6}, {-6, 12.0f, -8}, {-140, 6, -24}, {-190, 5, -26}, 6.0f, "", "Pisa, 16 giugno 2031. La sera della Luminara.", INTRO_CITY},
+        {{-34, 4.0f, -84}, {-28, 7.0f, -62}, {0, 18, 0}, {0, 28, 0}, 5.5f, "", "Sotto la città, la squadra della professoressa Ghelardi accende per la prima volta il Pendolo Isocrono.", INTRO_TOWER},
+        {{10, 4.5f, 9}, {6, 3.2f, 5}, {0, 2.2f, 0}, {0, 2.2f, 0}, 5.5f, "Ghelardi", "«Prova numero uno. Si torna indietro di sessanta secondi. Niente di più.»", INTRO_LAB},
+        {{4, 2.4f, -5}, {3, 2.2f, -3.5f}, {0, 2.0f, 0}, {0, 2.3f, 0}, 4.5f, "Ghelardi", "«Elia, destinazione confermata?»", INTRO_LAB},
+        {{3.1f, 2.05f, -1.5f}, {2.7f, 2.0f, -1.3f}, {0, 2.1f, 0}, {0, 2.2f, 0}, 3.0f, "Elia", "«...Confermata.»", INTRO_LAB},
+        {{8, 3.5f, 5}, {13, 6.0f, 8}, {0, 2.5f, 0}, {0, 3.0f, 0}, 3.6f, "", "21:17", INTRO_LAB},
+        {{3.8f, 1.1f, 2.2f}, {4.4f, 2.0f, 1.2f}, {0, 0.4f, 0}, {0.6f, 1.0f, -0.2f}, 5.0f, "", "Quando riapri gli occhi, tutti gli orologi della città segnano ancora le 21:17.", INTRO_ELIA},
     };
     return shots;
 }

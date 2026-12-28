@@ -4,7 +4,8 @@
 // ====================================================================== comune
 static const char* kCommonHlsl = R"HLSL(
 #pragma pack_matrix(row_major)
-#define MAT_COUNT 28
+#define MAT_COUNT 29
+#define MAT_BRICK 28
 #define MAT_SOIL 1
 #define MAT_WATER 24
 #define MAT_STEEL 25
@@ -293,6 +294,16 @@ float2 floorParallax(uint m, float3 tp, float3 vt, float3 gx, float3 gy) {
 
 struct GOut { float4 albedo : SV_Target0; float4 normal : SV_Target1; float4 emissive : SV_Target2; };
 
+// Mattoni disegnati per calcolo: 'u' lungo il muro, 'near' 1 da vicino (lontano i giunti sfarfallerebbero).
+float3 brickColor(float3 w, float u, float near) {
+    float row = floor(w.y / 0.072);
+    float bu = u / 0.25 + 0.5 * fmod(abs(row), 2.0);
+    float mortar = 1.0 - step(0.05, frac(bu)) * step(0.16, frac(w.y / 0.072));
+    float3 brick = lerp(float3(0.21, 0.075, 0.040), float3(0.34, 0.15, 0.08), hash3(float3(floor(bu), row, 3.0)));
+    brick = lerp(brick * (0.8 + 0.4 * noise3(w * 40.0)), float3(0.27, 0.24, 0.20), mortar);
+    return lerp(float3(0.27, 0.13, 0.08), brick, near);
+}
+
 GOut psGeo(VSOut i) {
     float3 Ng = normalize(i.n);
     float3 V = normalize(gCamPos.xyz - i.wp);
@@ -340,7 +351,7 @@ GOut psGeo(VSOut i) {
         float wet = gFogColor.w * C.w * (m == MAT_SOIL && i.col.g > i.col.r * 1.5 ? 0.0 : 1.0);   // il prato non fa pozze
         [branch] if (wet > 0.001 && ntp.y > 0.9) {
             float n = noise3(float3(tp.x * 0.23, 0, tp.z * 0.23)) * 0.7 + noise3(float3(tp.x * 0.9, 3, tp.z * 0.9)) * 0.3;
-            float puddle = smoothstep(0.60, 0.635, n + (0.5 - alb.a) * 0.18) * wet;
+            float puddle = smoothstep(0.665, 0.70, n + (0.5 - alb.a) * 0.18) * wet;
             float damp = smoothstep(0.40, 0.60, n) * wet;
             albedo *= lerp(1.0, 0.42, puddle) * lerp(1.0, 0.75, damp);
             rough = puddle > 0.5 ? 0.035 : lerp(rough, max(rough * 0.85, 0.55), damp);   // nessuna via di mezzo: brillerebbe di bianco
@@ -422,26 +433,25 @@ GOut psGeo(VSOut i) {
         float n0 = noise3(q);
         N = normalize(Ng + (float3(noise3(q + float3(0.3, 0, 0)), noise3(q + float3(0, 0.3, 0)), noise3(q + float3(0, 0, 0.3))) - n0) * 0.07);
     }
-    [branch] if (m == MAT_PLASTER && abs(Ng.y) < 0.35) {
-        // Intonaco vissuto: colature, sporco al piede e scrostature che scoprono i mattoni.
+    [branch] if ((m == MAT_PLASTER || m == MAT_BRICK) && abs(Ng.y) < 0.35) {
+        // Muro vissuto: colature, sporco al piede e, sull'intonaco, scrostature che scoprono i mattoni.
         float3 w = i.wp;
         float u = dot(w, normalize(cross(float3(0, 1, 0), Ng)));
+        float near = saturate(1.5 - length(dp1) * 25.0);
+        if (m == MAT_BRICK) {
+            albedo = brickColor(w, u, near) * i.col.rgb * i.col.rgb * (0.75 + 0.5 * noise3(w * 1.3));
+            rough = 0.9;
+        }
         float low = saturate(1.0 - (w.y - 0.9) / 2.2);
         float streak = noise3(float3(u * 3.4, w.y * 0.32, 7.0)) * 0.75 + noise3(float3(u * 11.0, w.y * 0.9, 1.0)) * 0.25;
         albedo *= 1.0 - 0.30 * smoothstep(0.52, 0.80, streak) - 0.34 * low * noise3(w * 3.0);
         albedo *= 0.84 + 0.32 * noise3(w * 0.45);
-        float patch = noise3(w * 0.62) * 0.66 + noise3(w * 2.4) * 0.34 + (noise3(w * 11.0) - 0.5) * 0.10 + low * 0.08;
-        float peel = smoothstep(0.660, 0.678, patch);
-        albedo *= 1.0 - 0.28 * smoothstep(0.625, 0.660, patch) * (1.0 - peel);
+        // Scrostature rare e quasi solo al piede: il bordo sbriciolato viene dal rumore fine.
+        float patch = noise3(w * 0.55) * 0.60 + noise3(w * 2.4) * 0.28 + noise3(w * 7.5) * 0.12 + low * 0.11;
+        float peel = m == MAT_PLASTER ? smoothstep(0.748, 0.762, patch) : 0.0;
+        if (m == MAT_PLASTER) albedo *= 1.0 - 0.22 * smoothstep(0.700, 0.750, patch) * (1.0 - peel);
         if (peel > 0) {
-            float row = floor(w.y / 0.072);
-            float bu = u / 0.25 + 0.5 * fmod(abs(row), 2.0);
-            float mortar = 1.0 - step(0.05, frac(bu)) * step(0.16, frac(w.y / 0.072));
-            float3 brick = lerp(float3(0.21, 0.075, 0.040), float3(0.34, 0.15, 0.08), hash3(float3(floor(bu), row, 3.0)));
-            brick = lerp(brick * (0.8 + 0.4 * noise3(w * 40.0)), float3(0.27, 0.24, 0.20), mortar);
-            float near = saturate(1.5 - length(dp1) * 25.0);   // lontano i giunti sfarfallerebbero
-            brick = lerp(float3(0.27, 0.13, 0.08), brick, near);
-            albedo = lerp(albedo, brick, peel);
+            albedo = lerp(albedo, brickColor(w, u, near), peel);
             rough = lerp(rough, 0.92, peel);
         }
     }

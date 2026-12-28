@@ -70,6 +70,8 @@ struct IntroShot {
     float duration;
     const char* who;
     const char* text;
+    int anchor;          // INTRO_*: a che cosa sono relative le quattro posizioni
 };
+enum IntroAnchor { INTRO_CITY, INTRO_TOWER, INTRO_LAB, INTRO_ELIA };
 const std::vector<IntroShot>& introShots();
 constexpr int kIntroBlast = 5;   // inquadratura in cui il Pendolo esplode

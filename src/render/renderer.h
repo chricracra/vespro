@@ -19,7 +19,7 @@ enum MeshId {
 enum MatId {
     MAT_PLAIN, MAT_SOIL, MAT_PATH, MAT_ROCK, MAT_RUIN, MAT_ABBEY_FLOOR, MAT_ABBEY_WALL, MAT_COURT_FLOOR,
     MAT_COURT_WALL, MAT_BARK, MAT_WOOD, MAT_METAL, MAT_CLOTH, MAT_LEATHER, MAT_CARPET, MAT_GOLD, MAT_SKIN, MAT_BONE,
-    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_COUNT
+    MAT_CLIFF, MAT_PLASTER, MAT_ROOF, MAT_MARBLE, MAT_STREET, MAT_ASPHALT, MAT_WATER, MAT_STEEL, MAT_GLOSS, MAT_WOOL, MAT_BRICK, MAT_COUNT
 };
 
 struct Vertex {
@@ -156,8 +156,14 @@ public:
     void resetHistory() { historyValid = false; }
 
     void clearStatic();
-    void addStatic(const MeshData& mesh, const Material& mat = Material(), bool detail = false);
-    // Triangoli statici inviati nell'ultimo fotogramma: tre cascate d'ombra, scena, minuteria scartata in scena.
+    // Geometria ferma. 'lod': 0 sempre, 1 solo da vicino, 2 solo da lontano; 'cell' e il rettangolo (x0, z0, x1, z1) che
+    // decide fra vicino e lontano (cosi le due versioni di una cella non si sovrappongono mai).
+    void addStatic(const MeshData& mesh, const Material& mat = Material(), int lod = 0, const float* cell = nullptr);
+    // Pezzi ripetuti (finestre, persiane, alberi...): si registra la forma una volta e poi le copie.
+    int addModule(const MeshData& mesh, float range, bool castsShadow = true, float minRange = 0.0f);
+    // 'anchorX/Z': centro della cella a cui la copia appartiene (decide a che distanza si vede).
+    void addStaticInstance(int module, const Mat4& world, const Vec3& tint, float emissive, float anchorX, float anchorZ);
+    // Triangoli statici inviati nell'ultimo fotogramma: tre cascate d'ombra, scena, istanze in scena.
     long long statTriangles[5] = {};
     void setGrass(const std::vector<GrassBlade>& blades);
 
@@ -206,7 +212,18 @@ private:
         GpuMesh mesh;
         Vec3 lo, hi;
         Material mat;
-        bool detail = false;
+        int lod = 0;
+        float cell[4] = {};
+    };
+    struct Module {
+        GpuMesh mesh;
+        float range, minRange;
+        bool shadow;
+    };
+    // Le copie dei moduli, raggruppate per cella: ogni fotogramma si prendono solo quelle vicine e in vista.
+    struct Bucket {
+        float x0, z0, x1, z1, y0, y1;
+        std::vector<std::pair<int, Instance>> items;
     };
     struct Target {
         ID3D11Texture2D* tex = nullptr;
@@ -234,7 +251,7 @@ private:
     };
 
     static constexpr int kMaxLights = 32;
-    static constexpr int kMaxInstances = 16384;
+    static constexpr int kMaxInstances = 160000;
     static constexpr int kMaxDynamicVerts = 60000;
     static constexpr int kMaxParticles = 6000;
     static constexpr int kMaxUiVerts = 60000;
@@ -287,6 +304,10 @@ private:
 
     GpuMesh prims[MESH_COUNT];
     std::vector<Chunk> chunks;
+    std::vector<Module> modules;
+    std::vector<Bucket> buckets;
+    std::vector<std::pair<int, int>> bucketIndex;   // chiave della cella, indice
+    std::vector<std::vector<Instance>> moduleDraws;
     struct SkinDraw {
         Mat4 bones[kBones];
         float tints[TINT_COUNT][4], params[4];

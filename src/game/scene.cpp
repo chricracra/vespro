@@ -46,27 +46,29 @@ static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
 }
 
 // La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
-static Environment makeEnvironment(float z, float dawn, float time, bool redSky) {
-    const EnvKey lungarni{{-0.45f, 0.55f, 0.55f}, {1.6f, 1.55f, 2.2f}, {0.050f, 0.055f, 0.095f}, 0.0058f, SKY_ABBEY,
+static Environment makeEnvironment(const Vec3& focus, float dawn, float time, bool redSky) {
+    const EnvKey lungarni{{-0.45f, 0.55f, 0.55f}, {1.6f, 1.55f, 2.2f}, {0.050f, 0.055f, 0.095f}, 0.0022f, SKY_ABBEY,
                           {1.0f, 0.93f, 1.10f}, 1.55f, 0.75f, 0.45f, {1.02f, 0.99f, 1.04f}, 1.08f, 1.22f};
-    const EnvKey cavalieri{{0.45f, 0.45f, 0.45f}, {2.4f, 1.35f, 1.35f}, {0.095f, 0.052f, 0.082f}, 0.0068f, SKY_CITADEL,
+    const EnvKey cavalieri{{0.45f, 0.45f, 0.45f}, {2.4f, 1.35f, 1.35f}, {0.095f, 0.052f, 0.082f}, 0.0026f, SKY_CITADEL,
                            {0.90f, 0.88f, 1.05f}, 1.30f, 0.55f, 0.55f, {1.02f, 0.97f, 1.03f}, 1.04f, 1.02f};
-    EnvKey miracoli{{-0.66f, 0.36f, 0.40f}, {2.9f, 1.85f, 1.15f}, {0.085f, 0.062f, 0.082f}, 0.0030f, SKY_MOOR,
+    EnvKey miracoli{{-0.66f, 0.36f, 0.40f}, {2.9f, 1.85f, 1.15f}, {0.085f, 0.062f, 0.082f}, 0.0017f, SKY_MOOR,
                     {0.80f, 0.78f, 0.90f}, 1.00f, 0.10f, 0.30f, {1.02f, 0.99f, 0.97f}, 1.10f, 0.78f};
     // La fame del Conte, presa, arrossa il cielo sopra i Miracoli.
-    if (redSky) miracoli = {{-0.35f, 0.30f, 0.70f}, {4.4f, 1.15f, 0.75f}, {0.20f, 0.030f, 0.030f}, 0.0075f, SKY_CITADEL,
+    if (redSky) miracoli = {{-0.35f, 0.30f, 0.70f}, {4.4f, 1.15f, 0.75f}, {0.20f, 0.030f, 0.030f}, 0.0040f, SKY_CITADEL,
                             {1.0f, 0.55f, 0.50f}, 1.10f, 0.20f, 0.85f, {1.08f, 0.92f, 0.90f}, 1.06f, 0.95f};
-    const EnvKey morning{{0.12f, 0.24f, 0.97f}, {6.2f, 4.9f, 3.3f}, {0.55f, 0.44f, 0.36f}, 0.0034f, SKY_DAWN,
+    const EnvKey morning{{0.12f, 0.24f, 0.97f}, {6.2f, 4.9f, 3.3f}, {0.55f, 0.44f, 0.36f}, 0.0016f, SKY_DAWN,
                          {1, 1, 1}, 1.1f, 0.25f, 1.2f, {1.02f, 1.0f, 0.97f}, 1.08f, 1.0f};
+    // Dai Lungarni si passa al Borgo salendo verso nord; attorno ai Miracoli cambia il cielo.
+    const float river = focus.x > 17 ? -10.0f - (focus.x - 17.0f) * 0.55f : -10.0f - focus.x * 0.02f;
+    const float toMiracoli = 1.0f - smooth01((len2(P2(focus) - P2(-470, 790)) - 170.0f) / 130.0f);
     const EnvKey* a = &lungarni;
     const EnvKey* b = &cavalieri;
-    float t = smooth01((z - 132.0f) / 28.0f);
-    if (z >= 195) {
+    float t = smooth01((focus.z - river - 120.0f) / 110.0f);
+    if (toMiracoli > 0) {
         a = &cavalieri;
         b = &miracoli;
-        t = smooth01((z - 262.0f) / 30.0f);
-    }
-    EnvKey k = mixKeys(*a, *b, t);
+        t = toMiracoli;
+    }    EnvKey k = mixKeys(*a, *b, t);
     Environment e;
     e.skyA = a->sky;
     e.skyB = b->sky;
@@ -448,7 +450,8 @@ static void drawTower(Game& g, Renderer& r) {
         if (g.story.ending == END_GIFT) tilt *= 1.0f - (smooth01((g.endTime - 9.0f) / 2.0f) - smooth01((g.endTime - 15.0f) / 2.5f));
         if (g.story.ending == END_CYCLE) tilt += smooth01((g.endTime - 5.0f) / 2.0f) * 1.6f * DEG;
     }
-    const Mat4 lean = rotZ(-tilt) * translation(w.towerBase);
+    // Verso sud-est.
+    const Mat4 lean = rotX(-tilt * 0.707f) * rotZ(-tilt * 0.707f) * translation(w.towerBase);
     for (const TowerPart& p : w.tower) {
         if (p.glow > 0) r.glow(p.mesh, p.local * lean, p.tint, p.glow);
         else r.draw(p.mesh, p.local * lean, p.tint, Material(p.mat));
@@ -478,7 +481,7 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
                Material(MAT_GOLD, 0.0f, 0.22f));
         r.draw(MESH_CONE, scaling({0.34f, -0.5f, 0.34f}) * translation({0, -4.45f, 0}) * arm, kBronze, gold);
         const Vec3 bob = transformPoint({0, -3.7f, 0}, arm);
-        if (g.bossDead[2]) {
+        if (g.bossDead[4]) {
             r.particle(bob, 3.2f, {1.0f, 0.75f, 0.35f}, 0.35f, true);
             r.light(bob, {3.0f, 2.2f, 0.9f}, 12.0f);
         }
@@ -539,11 +542,12 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
     }
 
     // I fuochi d'artificio della Luminara, fermi a mezz'aria.
-    static const Vec3 bursts[7][2] = {
-        {{-30, 30, 132}, {1.0f, 0.55f, 0.2f}}, {{26, 37, 140}, {0.45f, 0.7f, 1.0f}}, {{4, 45, 158}, {1.0f, 0.35f, 0.45f}},
-        {{-52, 40, 175}, {0.5f, 1.0f, 0.55f}}, {{48, 29, 118}, {1.0f, 0.85f, 0.35f}}, {{-18, 52, 230}, {0.85f, 0.55f, 1.0f}},
-        {{38, 46, 250}, {1.0f, 0.6f, 0.25f}}};
-    for (int b = 0; b < 7; b++) {
+    static const Vec3 bursts[9][2] = {   // sopra l'Arno
+        {{-300, 46, -5}, {1.0f, 0.55f, 0.2f}},  {{-226, 58, -2}, {0.45f, 0.7f, 1.0f}},  {{-168, 40, -9}, {1.0f, 0.35f, 0.45f}},
+        {{-104, 62, -6}, {0.5f, 1.0f, 0.55f}},  {{-52, 44, -10}, {1.0f, 0.85f, 0.35f}}, {{62, 54, -36}, {0.85f, 0.55f, 1.0f}},
+        {{128, 39, -72}, {1.0f, 0.6f, 0.25f}},  {{196, 60, -108}, {0.45f, 0.7f, 1.0f}}, {{276, 47, -153}, {1.0f, 0.55f, 0.2f}}};
+    for (int b = 0; b < 9; b++) {
+        if (length(bursts[b][0] - cam.eye) > 520.0f) continue;
         float size = 1.0f, strength = 1.0f;
         if (preBlast) {
             size = smooth01(std::fmod(g.introTime * 0.5f + b * 0.29f, 1.0f));
@@ -556,10 +560,10 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
             const float cosv = hashF(b * 101 + i) * 2.0f - 1.0f, ang = hashF(b * 57 + i * 3) * TAU;
             const float sinv = std::sqrt(maxf(0.0f, 1.0f - cosv * cosv));
             const Vec3 dir(sinv * std::cos(ang), cosv, sinv * std::sin(ang));
-            const float reach = (5.5f + 2.5f * hashF(i + b)) * size;
+            const float reach = (8.5f + 3.5f * hashF(i + b)) * size;
             const Vec3 end = bursts[b][0] + dir * reach - Vec3(0, reach * reach * 0.028f, 0);
             const float shimmer = 0.75f + 0.25f * std::sin(g.time * 2.0f + i * 1.7f + b);
-            r.particle(end, 0.55f, bursts[b][1] * 2.2f, shimmer * strength, true);
+            r.particle(end, 0.75f, bursts[b][1] * 2.2f, shimmer * strength, true);
             r.particle(lerp3(bursts[b][0], end, 0.82f), 0.32f, bursts[b][1] * 1.6f, 0.6f * strength, true);
         }
     }
@@ -567,10 +571,13 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
     // Il mondo corrotto: pietre e tegole sospese, e crepe nell'aria.
     const float mend = g.mode == M_ENDING && g.story.ending != END_CYCLE ? 1.0f - smooth01(g.endTime / 6.0f) : 1.0f;
     if (mend > 0 && !preBlast) {
-        for (int i = 0; i < 90; i++) {
-            const float side = i % 2 ? 1.0f : -1.0f;
-            const Vec3 p(side * (9.0f + hashF(i) * 22.0f), 6.5f + hashF(i + 40) * 10.0f, 20.0f + i * 4.4f);
-            if (std::fabs(p.z - cam.eye.z) > 75.0f) continue;
+        // Una pietra ogni tanto, a griglia: cosi galleggiano ovunque si vada, sempre nello stesso posto.
+        const int cx = (int)std::floor(cam.eye.x / 17.0f), cz = (int)std::floor(cam.eye.z / 17.0f);
+        for (int gz = cz - 4; gz <= cz + 4; gz++)
+        for (int gx = cx - 4; gx <= cx + 4; gx++) {
+            const int i = (int)(hash2(gx, gz) * 100000.0f);
+            if (hashF(i + 3) > 0.30f) continue;
+            const Vec3 p((gx + hashF(i)) * 17.0f, 7.5f + hashF(i + 40) * 11.0f, (gz + hashF(i + 21)) * 17.0f);
             const float size = (0.25f + hashF(i + 80) * 0.9f) * mend;
             const float bob = std::sin(g.time * (0.3f + hashF(i + 5) * 0.4f) + i) * 0.45f;
             r.draw(i % 3 ? MESH_ROCK3 : MESH_BOX, scaling({size, size * (i % 3 ? 0.8f : 0.18f), size * 0.8f}) * rotX(i * 1.3f + g.time * 0.05f) *
@@ -578,10 +585,9 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
                    i % 3 ? Vec3(0.62f, 0.58f, 0.54f) : Vec3(0.75f, 0.45f, 0.32f), Material(i % 3 ? MAT_RUIN : MAT_ROOF));
             if (i % 5 == 0) r.particle(p + Vec3(0, bob - size, 0), 0.5f, {0.55f, 0.35f, 1.0f}, 0.4f, true);
         }
-        static const Vec3 rifts[7] = {{-19, 5, 58}, {22, 6, 90}, {-20, 7, 126}, {13, 5, 190}, {-21, 6, 262}, {24, 6, 340}, {-15, 8, 398}};
-        for (int i = 0; i < 7; i++) {
-            const Vec3 p = rifts[i];
-            if (std::fabs(p.z - cam.eye.z) > 90.0f) continue;
+        for (int i = 1; i < (int)w.lanterns.size(); i++) {   // una sopra ogni lumino, di lato
+            const Vec3 p = w.lanterns[i].pos + Vec3(hashF(i) * 16.0f - 8.0f, 8.0f + hashF(i + 9) * 3.0f, hashF(i + 17) * 16.0f - 8.0f);
+            if (distXZ(p, cam.eye) > 90.0f) continue;
             const float pulse = 0.8f + 0.2f * std::sin(g.time * 3.0f + i);
             for (int s = 0; s < 4; s++) {   // una fenditura spezzata
                 const float tilt = (hashF(i * 11 + s) - 0.5f) * 0.9f;
@@ -602,7 +608,7 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
             Vec3 pos;
             int slot;
         };
-        for (const Staff& who : {Staff{K_ELIA, {3.0f, 0, 8.3f}, 0}, Staff{K_GHELARDI, {5.8f, 0, 6.3f}, 1}}) {
+        for (const Staff& who : {Staff{K_ELIA, g.world.wreck + Vec3(0.7f, 0, -1.0f), 0}, Staff{K_GHELARDI, g.world.wreck + Vec3(2.7f, 0, 1.8f), 1}}) {
             Vec3 p = who.pos;
             p.y = g.world.ground(p.x, p.z);
             const Vec3 to = g.world.wreck - who.pos;
@@ -616,7 +622,9 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
     for (const Npc& n : g.npcs()) {
         if (distXZ(n.pos, cam.eye) > 90.0f) continue;
         const Kind kind = n.type == NPC_GALILEO ? K_GALILEO : n.type == NPC_KINZICA ? K_KINZICA : K_UGOLINO;
-        const int slot = n.type == NPC_KINZICA ? 3 : n.type == NPC_COUNT ? 4 : regionAt(n.pos.z);
+        int slot = n.type == NPC_KINZICA ? 3 : n.type == NPC_COUNT ? 4 : 0;
+        for (int i = 1; i < 3 && n.type == NPC_GALILEO; i++)
+            if (distXZ(n.pos, g.world.galileoSpot[i]) < 1.0f) slot = i;
         Vec3 p = n.pos;
         p.y = g.world.ground(p.x, p.z);
         Actor a = makeActor(kind, p, n.yaw);
@@ -700,20 +708,26 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
     }
 
     // Muri di nebbia
-    static const Vec3 veilColor[3] = {{0.80f, 0.74f, 0.55f}, {0.80f, 0.28f, 0.22f}, {0.52f, 0.40f, 0.90f}};
-    for (int k = 0; k < 3; k++) {
-        if (g.bossDead[k]) continue;
-        const Arena& a = w.arenas[k];
-        float alpha = g.activeBoss == k ? 0.8f : 0.55f;
-        for (float side : {-1.0f, 1.0f}) {
-            float z = a.z + side * (a.radius - 0.35f);
-            // Se la nebbia sta fra la camera e il Vegliante diventa quasi trasparente.
-            float camSide = cam.eye.z - z, playerSide = g.player().pos.z - z;
-            float seeThrough = camSide * playerSide < 0 ? 0.07f : clampf(std::fabs(camSide) / 3.0f, 0.15f, 1.0f);
-            r.veil(scaling({9.4f, 7.0f, 0.4f}) * translation({a.x, 3.5f, z}), veilColor[k], alpha * seeThrough);
-        }
+    static const Vec3 veilColor[kArenas] = {{0.80f, 0.74f, 0.55f}, {0.45f, 0.65f, 0.90f}, {0.90f, 0.62f, 0.25f}, {0.80f, 0.28f, 0.22f},
+                                             {0.52f, 0.40f, 0.90f}};
+    for (const FogWall& f : w.fog) {
+        int arena = -1;
+        for (int k = 0; k < kArenas; k++)
+            if (w.arenas[k].group == f.group) arena = k;
+        // Gli altri ponti, finche sono chiusi; le arene durante lo scontro. I capi del Ponte di Mezzo si vedono anche prima.
+        const bool on = f.group >= 0 && w.groupOn[f.group];
+        const bool waiting = arena == 0 && !g.bossDead[0];
+        if (!on && !waiting) continue;
+        const P2 mid = (f.a + f.b) * 0.5f, along = f.b - f.a;
+        if (len2(mid - P2(cam.eye)) > 110.0f) continue;
+        const P2 n = norm2({along.z, -along.x});
+        // Se la nebbia sta fra la camera e il Vegliante diventa quasi trasparente.
+        const float camSide = dot2(P2(cam.eye) - mid, n), playerSide = dot2(P2(g.player().pos) - mid, n);
+        const float seeThrough = camSide * playerSide < 0 ? 0.07f : clampf(std::fabs(camSide) / 3.0f, 0.15f, 1.0f);
+        const float alpha = arena >= 0 && g.activeBoss == arena ? 0.75f : 0.5f;
+        r.veil(scaling({len2(along) + 0.05f, 7.0f, 0.4f}) * rotY(std::atan2(-along.z, along.x)) * translation({mid.x, 3.5f, mid.z}),
+               veilColor[arena < 0 ? 0 : arena], alpha * seeThrough);
     }
-
     // Stendardi appesi alle aste
     g.cosmetics.banners.resize(w.banners.size());
     for (size_t i = 0; i < w.banners.size(); i++) {
@@ -728,7 +742,7 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         mesh.v.clear();
         mesh.i.clear();
         // Sul ponte i colori delle due parti.
-        cloth.build(mesh, b.top.x < 0 ? Vec3(0.08f, 0.14f, 0.52f) : Vec3(0.55f, 0.08f, 0.07f), MAT_CLOTH);
+        cloth.build(mesh, i % 2 ? Vec3(0.08f, 0.14f, 0.52f) : Vec3(0.55f, 0.08f, 0.07f), MAT_CLOTH);
         r.dynamicMesh(mesh);
     }
 
@@ -852,6 +866,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     gSculpted.add(K_KNIGHT, upload(armour(K_KNIGHT, 1)));
     gSculpted.add(K_CAMPIONE, upload(armour(K_CAMPIONE, 2)));
     gSculpted.add(K_PENDENTE, upload(armour(K_PENDENTE, 0)));
+    gSculpted.add(K_CAPITANO, upload(armour(K_CAPITANO, 2)));
     gSculpted.add(K_BRUTE, upload(lib.statue(kindDef(K_BRUTE).look)));
     eyes(K_BRUTE, BUILD_STRONG, {1.0f, 0.45f, 0.15f}, 2.2f);
 
@@ -946,6 +961,13 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         kinzica.eyes = L"grey_eye";
         robed(K_KINZICA, kinzica, 0, Vec3());
 
+        PersonSpec washer = kinzica;   // la Lavandaia: livida, con l'acqua negli occhi
+        washer.skinTint = {0.52f, 0.64f, 0.72f};
+        washer.skinPale = 0.95f;
+        washer.hairTint = {0.20f, 0.24f, 0.28f};
+        robed(K_LAVANDAIA, washer, 0, Vec3());
+        eyes(K_LAVANDAIA, BUILD_WOMAN, kindDef(K_LAVANDAIA).look.trim, 2.8f);
+
         PersonSpec ugolino;
         ugolino.build = BUILD_OLD;
         ugolino.skin = old;
@@ -997,6 +1019,17 @@ void dressEveryoneForBenchmark() {
     }
 }
 
+void uploadWorld(Renderer& r, const World& w) {
+    r.clearStatic();
+    for (const StaticChunk& c : w.chunks) r.addStatic(c.mesh, c.mat, c.lod, c.cell);
+    std::vector<int> ids;
+    for (const ModuleDef& m : w.modules) ids.push_back(m.mesh.v.empty() ? -1 : r.addModule(m.mesh, m.range, m.shadow, m.minRange));
+    for (const StaticCopy& c : w.copies)
+        if (c.module >= 0 && c.module < (int)ids.size() && ids[c.module] >= 0)
+            r.addStaticInstance(ids[c.module], c.world, c.tint, c.emissive, c.ax, c.az);
+    r.setGrass(w.grass);
+}
+
 void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     g.screenW = r.width();
     g.screenH = r.height();
@@ -1005,9 +1038,9 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     bool titleLike = g.titleBackdrop();
     const Actor& p = g.player();
     Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);
-    if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(0, 0, 8);
+    if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(14, 0, 22);
     if (g.mode == M_INTRO) focus = cam.target;
-    Environment env = makeEnvironment(focus.z, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike);
+    Environment env = makeEnvironment(focus, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike);
 
     env.pusher = focus;
     r.begin(cam, env);

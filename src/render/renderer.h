@@ -43,7 +43,7 @@ void appendMesh(MeshData& dst, const MeshData& src, const Vec3& scale, const Mat
                 const Vec3& texOffset = Vec3(), bool worldTex = false);
 
 // Mesh mossa da uno scheletro: ogni vertice segue fino a quattro ossa.
-constexpr int kBones = 17;   // le 13 dello scheletro e 4 a meta di gomiti e ginocchia
+constexpr int kBones = 57;   // vedi game/rig.h: scheletro completo con colonna, piedi, dita e visiera
 // Tinte per personaggio: il vertice dice a quale appartiene (bit 8..15 di mat).
 enum TintSlot { TINT_ARMOR, TINT_CLOTH, TINT_TRIM, TINT_SKIN, TINT_LEATHER, TINT_HAIR, TINT_COUNT };
 struct SkinVertex {
@@ -120,6 +120,7 @@ struct GraphicsSettings {
     bool vsync = true;
     bool fullscreen = true;
     bool sculpted = true;   // personaggi con corpo e armatura modellati
+    bool motion = true;     // e con le animazioni registrate
     bool wear = true;       // usura: chiazze e sporco a terra, coppi vecchi, intonaci spenti
     bool rooms = true;      // interni finti dietro i vetri delle finestre
     bool foliage = true;    // chiome a foglie ritagliate invece che a rombi

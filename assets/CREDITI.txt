@@ -36,3 +36,8 @@ Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nel
   (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.
   The data used in this project was obtained from mocap.cs.cmu.edu.
   The database was created with funding from NSF EIA-0196217.
+
+Animazioni dei personaggi (anim/ual1.glb, anim/ual2.glb): Universal Animation Library 1 e 2, di Quaternius -
+  licenza CC0 1.0 (vedi anim/LICENSE_UAL.txt).
+  https://quaternius.itch.io/universal-animation-library
+  https://quaternius.itch.io/universal-animation-library-2

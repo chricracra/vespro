@@ -7,6 +7,8 @@
 #include "render/assets.cpp"
 #include "game/data.cpp"
 #include "game/anim.cpp"
+#include "game/clips.cpp"
+#include "game/animator.cpp"
 #include "game/cosmetics.cpp"
 #include "game/characters.cpp"
 #include "game/gait.cpp"

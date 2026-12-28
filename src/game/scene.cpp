@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "animator.h"
 #include "characters.h"
 #include "gait.h"
 
@@ -13,6 +14,7 @@ struct Sculpted {
     Vec3 eyeColour[K_COUNT];
     float eyeGlow[K_COUNT];              // 0: occhi normali
     Mat4 restInverse[kBones];
+    Rig rig[K_COUNT];                    // i giunti del corpo di ogni tipo, per i movimenti registrati
     Sculpted() {
         for (int k = 0; k < K_COUNT; k++) {
             variants[k] = 0;
@@ -28,6 +30,29 @@ struct Sculpted {
         return n ? mesh[a.kind][(int)(std::fabs(a.home.x * 3.1f + a.home.z * 1.7f)) % n] : -1;
     }
 } gSculpted;
+static Animator gAnimator;
+
+// La corporatura di ogni tipo: serve a conoscerne i giunti.
+static Build buildOf(Kind k) {
+    switch (k) {
+    case K_KINZICA_LOST: case K_KINZICA: case K_LAVANDAIA: return BUILD_WOMAN;
+    case K_HOLLOW: case K_MONK: return BUILD_GAUNT;
+    case K_CONTE: case K_UGOLINO: return BUILD_OLD;
+    case K_GALILEO: return BUILD_MAN;
+    case K_ELIA: case K_ELIA_BOY: case K_CITIZEN: return BUILD_CIVIL_MAN;
+    case K_GHELARDI: case K_ADA: case K_ROSA: return BUILD_CIVIL_WOMAN;
+    case K_NINA: case K_TOMMASO: return BUILD_CHILD;
+    case K_BRUNO: return BUILD_CIVIL_OLD;
+    default: return BUILD_STRONG;
+    }
+}
+static void fitRigs(const CharacterLib& lib) {
+    for (int k = 0; k < K_COUNT; k++)
+        if (const Rig* found = lib.rig(buildOf((Kind)k))) {
+            gSculpted.rig[k] = *found;
+            if (gAnimator.ready) gAnimator.lib.bind(gSculpted.rig[k]);
+        }
+}
 struct EnvKey {
     Vec3 sunDir, sun, fog;
     float density;
@@ -173,9 +198,40 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     Skeleton k = buildSkeleton(pos, yaw, d.scale, pose);
     const Look& L = d.look;
 
-    // Alla morte il corpo passa alla simulazione fisica.
+    // I corpi scolpiti si muovono con le animazioni registrate; gli altri con le pose calcolate.
+    const int skin = g.settings.gfx.sculpted ? gSculpted.pick(a) : -1;
+    const bool animated = skin >= 0 && g.settings.gfx.motion && gAnimator.ready && gSculpted.rig[a.kind].bound;
+    Mat4 bones[kBones];
     float sink = 0;
-    if (a.state == ST_DEAD) {
+    if (animated) {
+        doll.active = false;
+        if (a.state == ST_DEAD && index != 0 && t > 4.0f) sink = (t - 4.0f) * 0.4f * d.scale;
+        // Ognuno ricorda il proprio movimento: per gli attori il numero, per i personaggi il posto.
+        unsigned long long who = (unsigned long long)index + 1;
+        if (gGhost > 0) who = (1ull << 62) | a.kind;
+        else if (index < 0)
+            who = (1ull << 63) | ((unsigned long long)a.kind << 48) | ((unsigned long long)((int)(a.home.x * 2.0f) & 0xFFFFFF) << 24) |
+                  (unsigned long long)((int)(a.home.z * 2.0f) & 0xFFFFFF);
+        PoseInput in;
+        in.actor = &a;
+        in.t = t;
+        in.time = g.time;
+        in.pose = pose;
+        in.scripted = gTilt != 0 || gArms != 0 || gHandPose != 0;
+        in.sheathed = g.mode == M_DIALOG && (a.kind == K_PLAYER || a.kind == K_KINZICA);
+        in.talking = g.mode == M_DIALOG && a.kind != K_PLAYER && distXZ(pos, g.dialogTarget) < 1.2f;
+        in.alert = index == 0 ? g.lockTarget >= 0 || g.activeBoss >= 0 : a.aggro;
+        for (size_t i = 1; index == 0 && !in.alert && i < g.actors.size(); i++)   // qualcuno ce l'ha con lui, qui vicino
+            in.alert = g.actors[i].alive() && g.actors[i].aggro && distXZ(g.actors[i].pos, a.pos) < 14.0f;
+        in.headPitch = gHeadPitch;
+        in.headTurn = gHeadTurn;
+        RigFrame frame;
+        gAnimator.pose(in, gSculpted.rig[a.kind], g.cosmetics.anims[who], frame);
+        const Vec3 at = pos - Vec3(0, sink, 0);
+        const Mat4 world = scaling({d.scale, d.scale, d.scale}) * rotY(yaw + frame.yaw) * translation(at);
+        Animator::matrices(gSculpted.rig[a.kind], frame, world, bones);
+        k = Animator::gameSkeleton(gSculpted.rig[a.kind], bones);
+    } else if (a.state == ST_DEAD) {
         if (!doll.active) doll.start(k, d.scale, a.push * 0.8f - yawDir(yaw) * 1.6f + Vec3(0, 0.6f, 0));
         for (int i = 0; i < steps; i++) doll.step(g.world);
         if (index != 0 && t > 4.0f) sink = (t - 4.0f) * 0.4f * d.scale;
@@ -205,11 +261,11 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         r.glow(MESH_SPHERE, scaling({size, size, size}) * translation(off) * bone, color, intensity);
     };
 
-    const int skin = g.settings.gfx.sculpted ? gSculpted.pick(a) : -1;
     if (skin >= 0) {
-        Mat4 bones[kBones];
-        skeletonBones(k, bones);
-        for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
+        if (!animated) {
+            skeletonBones(k, bones);
+            for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
+        }
         r.skinned(skin, bones, nullptr, flash, gGhost);
         if (gSculpted.eyeGlow[a.kind] > 0 && a.alive()) {
             const float glow = gSculpted.eyeGlow[a.kind] * (a.kind == K_CONTE && a.phase ? 1.6f : 1.0f);
@@ -365,9 +421,22 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
             else cloth.init(8, 12, 0.42f * s, 0.78f * s, 1.12f * s);
         }
         auto at = [](const Mat4& m, const Vec3& v) { return transformPoint(v, m); };
+        // Il piano della schiena, per non far entrare il mantello nel corpo. Coi movimenti registrati segue la linea
+        // anche-spalle: il solo petto, piegandosi, farebbe da leva e lancerebbe la stoffa in aria.
+        Mat4 spine = k.torso;
+        if (animated) {
+            const Vec3 hip = at(k.root, {0, 0.03f * s, 0}) , shoulderR = at(k.torso, {0.25f, 0.52f, 0}), shoulderL = at(k.torso, {-0.25f, 0.52f, 0});
+            const Vec3 up = normalize((shoulderR + shoulderL) * 0.5f - hip);
+            Vec3 right = shoulderR - shoulderL;
+            right = normalize(right - up * dot(right, up));
+            const Vec3 ahead = cross(right, up), axes[3] = {right * s, up * s, ahead * s};
+            for (int row = 0; row < 3; row++) spine.m[row][0] = axes[row].x, spine.m[row][1] = axes[row].y, spine.m[row][2] = axes[row].z;
+            spine.m[3][0] = hip.x, spine.m[3][1] = hip.y, spine.m[3][2] = hip.z;
+        }
         Vec3 left = veil ? at(k.head, {-0.13f, 0.27f, -0.12f}) : at(k.torso, {-0.21f, 0.55f, -0.17f});
         Vec3 right = veil ? at(k.head, {0.13f, 0.27f, -0.12f}) : at(k.torso, {0.21f, 0.55f, -0.17f});
-        Vec3 back = normalize(at(k.torso, {0, 0, -1}) - at(k.torso, {0, 0, 0}));
+        Vec3 back = at(spine, {0, 0, -1}) - at(spine, {0, 0, 0});
+        back = normalize(Vec3(back.x, minf(back.y, 0.15f * d.scale), back.z));   // il mantello non sale col busto chino
         Capsule caps[5] = {
             {at(k.root, {0, -0.05f, 0}), at(k.torso, {0, 0.45f, 0}), 0.21f * s},
             {at(k.hipR, {0, 0, 0}), at(k.knR, {0, 0, 0}), 0.14f * s},
@@ -377,7 +446,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         };
         Vec3 wind = Vec3(0.9f, 0, 0.5f) * (1.0f + std::sin(g.time * 1.7f + a.home.x)) + back * 0.8f;
         float floor = g.world.ground(pos.x, pos.z) - sink;
-        for (int i = 0; i < steps; i++) cloth.step(left, right, back, wind, caps, 5, a.state == ST_DEAD ? nullptr : &k.torso, floor);
+        for (int i = 0; i < steps; i++) cloth.step(left, right, back, wind, caps, 5, a.state == ST_DEAD ? nullptr : &spine, floor);
         static MeshData mesh;
         mesh.v.clear();
         mesh.i.clear();
@@ -1021,6 +1090,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     };
     const ULONGLONG start = GetTickCount64();
     loadGait(assetDir);
+    gAnimator.load(assetDir);
     CharacterLib lib;
     if (!lib.load(assetDir)) return;
     Mat4 rest[kBones];
@@ -1300,10 +1370,44 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         one.brows = L"eyebrow001";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
         eyes(K_CITIZEN, BUILD_CIVIL_MAN);    }
+    fitRigs(lib);
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }
 
+bool loadMotion(const std::wstring& assetDir) {
+    if (!gAnimator.ready && !gAnimator.load(assetDir)) return false;
+    CharacterLib lib;
+    if (!lib.load(assetDir)) return false;
+    fitRigs(lib);
+    return true;
+}
+
+float weaponDrift(const Actor& a, float time) {
+    if (!gAnimator.ready || !gSculpted.rig[a.kind].bound) return -1.0f;
+    const Rig& rig = gSculpted.rig[a.kind];
+    const KindDef& d = kindDef(a.kind);
+    PoseInput in;
+    in.actor = &a;
+    in.t = a.t;
+    in.time = time;
+    in.pose = evalPose(a, a.t, time);
+    AnimState state;
+    RigFrame frame;
+    gAnimator.pose(in, rig, state, frame);
+    Mat4 bones[kBones];
+    Animator::matrices(rig, frame, scaling({d.scale, d.scale, d.scale}) * rotY(a.yaw + frame.yaw) * translation(a.pos), bones);
+    const Skeleton k = Animator::gameSkeleton(rig, bones);
+    Vec3 base, tip;
+    weaponSegment(a, a.t, time, base, tip);
+    return length(transformPoint({0, 0, weaponLength(d.weapon)}, k.handR) - tip);
+}
+
 // Solo per le misure di costo: veste tutti con la mesh di uno Scordato o del Vegliante.
+void forceClip(const char* name, float time) {
+    gAnimator.forced = name;
+    gAnimator.forcedTime = time;
+}
+
 void dressEveryoneForBenchmark() {
     const int hollow = gSculpted.mesh[K_HOLLOW][0], knight = gSculpted.mesh[K_PLAYER][0];
     for (int k = 0; k < K_COUNT; k++) {

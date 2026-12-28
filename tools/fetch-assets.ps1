@@ -157,6 +157,17 @@ $cmu = 'https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data'
 Get-File "$cmu/007/07_01.bvh" (Join-Path $root 'anim\walk.bvh') 'F8D82EA6ED1AAB0CB7D9EE680F476B65471E2322E1DA84ADD8A8527A2CB0B9A2'
 Get-File "$cmu/009/09_01.bvh" (Join-Path $root 'anim\run.bvh') '90641CCCA814B9D8D59F63576A548BB5612477364462D142A9F741268FBE3B78'
 
+# ---------------------------------------------------------------- animazioni dei personaggi (Quaternius, CC0)
+# itch.io non ha indirizzi stabili: i due file stanno nella repository, qui si controlla solo che siano quelli.
+$ual = @{ 'anim\ual1.glb' = '69591853D817488EDAA8FD9BF8FC1D821EAEAF789F8627B3CD23B41C4ED67997'
+          'anim\ual2.glb' = '8CEE20AB1BC55130092447E810E26DF22DD2803ECCC54F52137A7D54D7AB88A8' }
+foreach ($file in $ual.Keys) {
+    $path = Join-Path $root $file
+    if (-not (Test-Path $path) -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $ual[$file]) {
+        Write-Warning "$file manca o e' diverso: riprendilo dalla repository (git checkout -- assets/anim)."
+    }
+}
+
 # ---------------------------------------------------------------- crediti
 $lines = @(
     "Mappa di Pisa (map/pisa.txt): (c) OpenStreetMap contributors, licenza ODbL 1.0",
@@ -175,7 +186,12 @@ $lines += @(
     "Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne",
     "  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.",
     "  The data used in this project was obtained from mocap.cs.cmu.edu.",
-    "  The database was created with funding from NSF EIA-0196217."
+    "  The database was created with funding from NSF EIA-0196217.",
+    "",
+    "Animazioni dei personaggi (anim/ual1.glb, anim/ual2.glb): Universal Animation Library 1 e 2, di Quaternius -",
+    "  licenza CC0 1.0 (vedi anim/LICENSE_UAL.txt).",
+    "  https://quaternius.itch.io/universal-animation-library",
+    "  https://quaternius.itch.io/universal-animation-library-2"
 )
 $lines | Set-Content (Join-Path $root 'CREDITI.txt') -Encoding utf8
 Write-Host "Fatto."

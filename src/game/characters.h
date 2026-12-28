@@ -6,8 +6,9 @@
 #include <vector>
 #include "../render/renderer.h"
 #include "anim.h"
+#include "rig.h"
 
-// Ordine delle ossa: le 13 di Skeleton, poi le 4 a meta di gomiti e ginocchia.
+// Lo scheletro di gioco (13 matrici) esteso a tutte le ossa del disegno: serve alle pose calcolate e alle cadute.
 void skeletonBones(const Skeleton& k, Mat4 out[kBones]);
 
 enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_CHILD,
@@ -62,6 +63,8 @@ public:
     SkinnedMesh person(const PersonSpec& spec) const;
     // Posizione degli occhi nella posa di riposo.
     bool eyes(Build build, Vec3& right, Vec3& left) const;
+    // I giunti di una corporatura nella posa di riposo (nullo se mancano i file).
+    const Rig* rig(Build build) const;
     // Accoda 'more' a 'mesh', tenendo separate le parti con texture diverse.
     static void append(SkinnedMesh& mesh, const SkinnedMesh& more);
 

@@ -29,18 +29,19 @@ void skeletonBones(const Skeleton& k, Mat4 out[kBones]) {
     const Mat4* all[13] = {&k.root, &k.torso, &k.head, &k.shR, &k.elR, &k.handR, &k.shL,
                            &k.elL,  &k.handL, &k.hipR, &k.knR, &k.hipL, &k.knL};
     for (int i = 0; i < 13; i++) out[i] = *all[i];
-    out[13] = halfJoint(k.shR, k.elR);
-    out[14] = halfJoint(k.shL, k.elL);
-    out[15] = halfJoint(k.hipR, k.knR);
-    out[16] = halfJoint(k.hipL, k.knL);
+    out[B_ELHR] = halfJoint(k.shR, k.elR);
+    out[B_ELHL] = halfJoint(k.shL, k.elL);
+    out[B_KNHR] = halfJoint(k.hipR, k.knR);
+    out[B_KNHL] = halfJoint(k.hipL, k.knL);
+    // Le ossa in piu seguono quelle vicine (le matrici sono poi moltiplicate per le inverse di riposo di queste).
+    out[B_SPINE1] = out[B_SPINE2] = out[B_NECK] = out[B_CLAVR] = out[B_CLAVL] = k.torso;
+    out[B_FOOTR] = out[B_BALLR] = k.knR;
+    out[B_FOOTL] = out[B_BALLL] = k.knL;
+    for (int i = 0; i < 15; i++) out[B_FINGR + i] = k.handR, out[B_FINGL + i] = k.handL;
+    out[B_VISOR] = k.head;
 }
-
 namespace {
 
-enum Bone {
-    B_ROOT, B_TORSO, B_HEAD, B_SHR, B_ELR, B_HANDR, B_SHL, B_ELL, B_HANDL, B_HIPR, B_KNR, B_HIPL, B_KNL,
-    B_ELHR, B_ELHL, B_KNHR, B_KNHL   // a meta di gomiti e ginocchia
-};
 using Weights = std::array<float, kBones>;
 
 // Superficie indicizzata con i pesi delle ossa di gioco.
@@ -116,8 +117,14 @@ void emit(SkinnedMesh& out, const Surf& s, MatId mat, const Vec3& tint, int slot
     for (uint32_t i : s.tri) out.i.push_back(base + i);
 }
 
-float arm(const Weights& w) { return w[B_SHR] + w[B_ELR] + w[B_HANDR] + w[B_SHL] + w[B_ELL] + w[B_HANDL]; }
-float handness(const Weights& w) { return w[B_HANDR] + w[B_HANDL]; }
+float handness(const Weights& w) {
+    float sum = w[B_HANDR] + w[B_HANDL];
+    for (int i = B_FINGR; i < B_FINGL + 15; i++) sum += w[i];
+    return sum;
+}
+float arm(const Weights& w) { return w[B_SHR] + w[B_ELR] + w[B_SHL] + w[B_ELL] + w[B_ELHR] + w[B_ELHL] + handness(w); }
+// Testa e collo: quello che resta scoperto sopra colletti e gorgiere.
+float headness(const Weights& w) { return w[B_HEAD] + 0.6f * w[B_NECK]; }
 
 // Tiene solo la parte della superficie dove f >= 0, tagliando i triangoli lungo il bordo.
 template <class F>
@@ -351,7 +358,6 @@ Xf segment(const Vec3& a, const Vec3& b, const Vec3& ta, const Vec3& tb, float r
 }
 
 Vec3 rotateY(const Vec3& v, float a) { return {v.x * std::cos(a) + v.z * std::sin(a), v.y, v.z * std::cos(a) - v.x * std::sin(a)}; }
-Vec3 rotateZ(const Vec3& v, float a) { return {v.x * std::cos(a) - v.y * std::sin(a), v.x * std::sin(a) + v.y * std::cos(a), v.z}; }
 
 bool readFile(const std::wstring& path, std::string& out) {
     FILE* f = _wfopen(path.c_str(), L"rb");
@@ -551,7 +557,6 @@ struct BoneMap {
     Xf xf;
     Vec3 twistAt;
     float twistAngle = 0;
-    std::vector<std::pair<Vec3, float>> curl;   // perno e angolo delle falangi, nell'ordine
     Weights game{};                             // ossa del gioco che questa muove
 };
 
@@ -584,7 +589,6 @@ struct Poser {
                     const float amount = b.forearm ? saturate((1.19f - q.y) / (1.19f - b.twistAt.y)) : 1.0f;
                     q = rotateY(q - b.twistAt, b.twistAngle * amount) + b.twistAt;
                 }
-                for (int k = (int)b.curl.size() - 1; k >= 0; k--) q = rotateZ(q - b.curl[k].first, b.curl[k].second) + b.curl[k].first;
             }
             sum += q * in.w;
             total += in.w;
@@ -606,6 +610,7 @@ struct BodyData {
     float s0 = 1, low = 0;
     Poser poser;
     Surf skin;                    // la pelle, nella posa di gioco
+    Rig rig;
     std::vector<int> vertexOf;    // vertice base -> vertice di 'skin' (-1)
     Vec3 head, headHalf;          // ingombro della testa
     Vec3 eyeR, eyeL;
@@ -714,6 +719,9 @@ BodyData* CharacterLib::body(Build build) const {
                 elbowX = strong ? 0.28f : child ? 0.226f : civil ? (woman ? 0.238f : 0.252f) : woman ? 0.268f : 0.272f,
                 wristX = strong ? 0.30f : child ? 0.246f : civil ? (woman ? 0.264f : 0.276f) : woman ? 0.292f : 0.295f;
     Poser& P = B->poser;
+    auto sho_ = [](int side) { return side ? B_SHL : B_SHR; };
+    auto elb_ = [](int side) { return side ? B_ELL : B_ELR; };
+    auto han_ = [](int side) { return side ? B_HANDL : B_HANDR; };
     const Vec3 hip = joint("r-upper-leg"), shoulder = joint("r-shoulder"), neck = joint("neck"), headJ = joint("head");
     const float srcY[6] = {0.0f, hip.y, shoulder.y, neck.y, headJ.y, 1.87f};
     // Una bambina ha la testa grande: non va schiacciata nelle misure di un adulto (la riporta piccola la scala).
@@ -732,11 +740,18 @@ BodyData* CharacterLib::body(Build build) const {
         auto found = bone.find(name);
         return found != bone.end() ? *found->second : unused[name];
     };
-    for (const char* n : {"spine_02", "spine_03", "clavicle_l", "clavicle_r"}) at(n).game = only(B_TORSO);
-    at("pelvis").game = only(B_ROOT);
-    at("spine_01").game = blend(B_ROOT, 0.5f, B_TORSO);
-    at("neck_01").game = blend(B_TORSO, 0.4f, B_HEAD);
-    at("head").game = only(B_HEAD);
+    for (int i = 0; i < B_VISOR; i++)   // ogni osso di MakeHuman muove il suo omonimo
+        if (boneName(i)) at(boneName(i)).game = only(i);
+    Rig& rig = B->rig;
+    auto trunkAt = [&](const std::string& name) { return P.trunk(joint(name)); };
+    rig.rest[B_ROOT] = trunkAt("pelvis");
+    rig.rest[B_SPINE1] = trunkAt("spine-4");
+    rig.rest[B_SPINE2] = trunkAt("spine-3");
+    rig.rest[B_TORSO] = trunkAt("spine-2");
+    rig.rest[B_NECK] = trunkAt("neck");
+    rig.rest[B_HEAD] = trunkAt("head");
+    rig.rest[B_CLAVR] = trunkAt("r-clavicle");
+    rig.rest[B_CLAVL] = trunkAt("l-clavicle");
 
     // Mani: oltre al braccio va ruotato il polso (pollice in avanti) e chiuse le dita attorno all'impugnatura.
     for (int side = 0; side < 2; side++) {
@@ -744,12 +759,15 @@ BodyData* CharacterLib::body(Build build) const {
         const float m = side ? -1.0f : 1.0f;
         const Vec3 sh = joint(s + "-shoulder"), el = joint(s + "-elbow"), wr = joint(s + "-hand");
         const Vec3 tsh(m * shoulderX, 1.485f - P.slope, 0), tel(m * elbowX, 1.19f, 0), twr(m * wristX, 0.955f, 0);
-        auto place = [&](const std::string& name, const Xf& xf, int gameBone) {
+        auto place = [&](const std::string& name, const Xf& xf, int) {
             BoneMap& b = at(name);
             b.moves = true;
             b.xf = xf;
-            b.game = only(gameBone);
         };
+        rig.rest[sho_(side)] = tsh;
+        rig.rest[elb_(side)] = tel;
+        rig.rest[han_(side)] = twr;
+        rig.rest[side ? B_ELHL : B_ELHR] = tel;
         const int sho = side ? B_SHL : B_SHR, elb = side ? B_ELL : B_ELR, han = side ? B_HANDL : B_HANDR;
         place("upperarm" + us, segment(sh, el, tsh, tel, 1.06f), sho);
         place("lowerarm" + us, segment(el, wr, tel, twr, 1.04f), elb);
@@ -768,19 +786,16 @@ BodyData* CharacterLib::body(Build build) const {
         twist("lowerarm" + us);
         at("lowerarm" + us).forearm = true;
 
+        // Le dita restano distese: a chiuderle pensano i movimenti.
         static const char* fingers[5] = {"thumb", "index", "middle", "ring", "pinky"};
-        for (int f = 0; f < 5; f++) {
-            std::vector<std::pair<Vec3, float>> chain;
+        for (int f = 0; f < 5; f++)
             for (int k = 0; k < 3; k++) {
                 const std::string name = std::string(fingers[f]) + "_0" + std::to_string(k + 1) + us;
-                const Vec3 pivot = rotateY(hand.apply(joint(s + "-finger-" + std::to_string(f + 1) + "-" + std::to_string(k + 1))) - twr, angle) + twr;
-                const float bend = f == 0 ? (k == 0 ? 0.25f : 0.45f) : (k == 0 ? 0.95f : 1.25f);
-                chain.push_back({pivot, -m * bend});
                 place(name, hand, han);
                 twist(name);
-                at(name).curl = chain;
+                rig.rest[(side ? B_FINGL : B_FINGR) + f * 3 + k] =
+                    rotateY(hand.apply(joint(s + "-finger-" + std::to_string(f + 1) + "-" + std::to_string(k + 1))) - twr, angle) + twr;
             }
-        }
 
         const Vec3 h = joint(s + "-upper-leg"), kn = joint(s + "-knee"), an = joint(s + "-ankle");
         const float legX = child ? 0.097f : 0.12f;
@@ -792,8 +807,15 @@ BodyData* CharacterLib::body(Build build) const {
         foot.src = an;
         foot.dst = ta;
         foot.axis = {0, 1, 0};
+        // Il palmo (a braccia distese guarda verso il corpo): li si impugnano armi e lampade.
+        rig.grip[side] = lerp3(twr, rig.rest[(side ? B_FINGL : B_FINGR) + 6], 0.75f) + Vec3(side ? 0.025f : -0.025f, 0, 0);
         place("foot" + us, foot, knB);
         place("ball" + us, foot, knB);
+        rig.rest[hipB] = th;
+        rig.rest[knB] = tk;
+        rig.rest[side ? B_FOOTL : B_FOOTR] = ta;
+        rig.rest[side ? B_BALLL : B_BALLR] = foot.apply(joint(s + "-foot-1"));
+        rig.rest[side ? B_KNHL : B_KNHR] = tk;
     }
 
     // ---- La pelle: ogni vertice si sposta con la media pesata delle ossa che lo tirano.
@@ -826,9 +848,16 @@ BodyData* CharacterLib::body(Build build) const {
     B->eyeR = P.trunk(joint("r-eye"));
     B->eyeL = P.trunk(joint("l-eye"));
     B->eyeY = B->eyeR.y;
+    B->rig.visorHinge = {0, B->eyeY + 0.035f, B->head.z - 0.02f};
+    B->rig.rest[B_VISOR] = B->rig.visorHinge;
     logf("Corporatura %d: %d triangoli, occhi %.3f %.3f %.3f", (int)build, (int)s.tri.size() / 3, B->eyeR.x, B->eyeR.y, B->eyeR.z);
     data->bodies[build] = std::move(B);
     return data->bodies[build].get();
+}
+
+const Rig* CharacterLib::rig(Build build) const {
+    const BodyData* b = body(build);
+    return b ? &b->rig : nullptr;
 }
 
 bool CharacterLib::eyes(Build build, Vec3& right, Vec3& left) const {
@@ -959,7 +988,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
                 bool keep = true;
                 for (int i : t.v) {
                     const Weights& w = B->skin.w[B->vertexOf[i]];
-                    keep = keep && w[B_HEAD] + (spec.skinParts == SKIN_HEAD_HANDS ? handness(w) : 0.0f) > 0.35f;
+                    keep = keep && headness(w) + (spec.skinParts == SKIN_HEAD_HANDS ? handness(w) : 0.0f) > 0.35f;
                 }
                 if (!keep) continue;
             }
@@ -1016,7 +1045,9 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
 
 namespace {
 
-float leg(const Weights& w) { return w[B_HIPR] + w[B_KNR] + w[B_HIPL] + w[B_KNL]; }
+float leg(const Weights& w) {
+    return w[B_HIPR] + w[B_KNR] + w[B_HIPL] + w[B_KNL] + w[B_KNHR] + w[B_KNHL] + w[B_FOOTR] + w[B_FOOTL] + w[B_BALLR] + w[B_BALLL];
+}
 
 // Estensione orizzontale del tronco a una certa altezza (per cingerlo con fasce).
 void girth(const Surf& s, float y, float& halfX, float& zBack, float& zFront) {
@@ -1234,7 +1265,7 @@ void skirtWeights(Surf& skirt) {
 void robeShell(SkinnedMesh& out, const Surf& skin, const Vec3& cloth, const Vec3& trim) {
     Surf upper = clip(skin, [](const Vec3& p, const Weights& w) {
         const float covered = maxf(p.y - 0.97f, arm(w) - 0.5f);
-        return minf(covered, minf(0.55f - w[B_HEAD], 0.5f - handness(w)));
+        return minf(covered, minf(0.55f - headness(w), 0.5f - handness(w)));
     });
     shell(upper, 0.042f, 18);
     emit(out, upper, MAT_WOOL, cloth);
@@ -1280,7 +1311,7 @@ void dressShell(SkinnedMesh& out, const Surf& skin, const Vec3& cloth, const Vec
     Surf upper = clip(skin, [](const Vec3& p, const Weights& w) {
         const float torso = minf(minf(p.y - 0.97f, 1.515f - p.y), 0.45f - arm(w));
         const float sleeve = minf(p.y - 1.395f, arm(w) - 0.45f);   // manichette sulle spalle
-        return minf(maxf(torso, sleeve), 0.5f - w[B_HEAD]);
+        return minf(maxf(torso, sleeve), 0.5f - headness(w));
     });
     shell(upper, 0.014f, 8);
     emit(out, upper, MAT_CLOTH, cloth);
@@ -1334,7 +1365,7 @@ void coatShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     auto opening = [](float y) { return 0.024f + 0.062f * saturate((y - 1.05f) / 0.42f); };
     Surf upper = clip(skin, [&](const Vec3& p, const Weights& w) {
         const float covered = maxf(p.y - 0.97f, arm(w) - 0.5f);
-        float keep = minf(covered, minf(0.55f - w[B_HEAD], 0.5f - handness(w)));
+        float keep = minf(covered, minf(0.55f - headness(w), 0.5f - handness(w)));
         if (p.z > 0.0f && arm(w) < 0.5f) keep = minf(keep, std::fabs(p.x) - opening(p.y));
         return keep;
     });
@@ -1531,7 +1562,7 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
 
     // Sotto le piastre: farsetto e maglia, con i pesi morbidi della pelle (riempiono le giunture).
     {
-        Surf s = clip(skin, [](const Vec3&, const Weights& w) { return minf(0.5f - w[B_HEAD], 0.55f - handness(w)); });
+        Surf s = clip(skin, [](const Vec3&, const Weights& w) { return minf(0.5f - headness(w), 0.55f - handness(w)); });
         shell(s, 0.006f, 1);
         emit(out, clip(s, [](const Vec3& p, const Weights& w) { return maxf(p.y - 0.80f, arm(w) - 0.5f); }), MAT_STEEL, mail);
         emit(out, clip(s, [](const Vec3& p, const Weights& w) { return minf(minf(0.80f - p.y, p.y - 0.10f), 0.5f - arm(w)); }), MAT_CLOTH, cloth * 0.55f);
@@ -1550,7 +1581,7 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
 
     cuirass(out, skin, steel, gold, style.emblem);
     // Sopra la corazza, la piastra che copre collo e spalle seguendone la forma.
-    plate([](const Vec3& p, const Weights& w) { return minf(minf(p.y - 1.445f, 1.60f - p.y), minf(0.45f - w[B_HEAD], 0.205f - std::fabs(p.x))); },
+    plate([](const Vec3& p, const Weights& w) { return minf(minf(p.y - 1.445f, 1.60f - p.y), minf(0.45f - headness(w), 0.205f - std::fabs(p.x))); },
           0.017f, 9, B_TORSO, 0.008f);
     gorget(out, b->head.z, steel, gold);
     // Ventre: due lamine sovrapposte.

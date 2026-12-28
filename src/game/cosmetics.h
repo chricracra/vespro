@@ -1,7 +1,9 @@
 // Simulazioni solo estetiche, che non influiscono sul gioco: stoffa (mantelli, stendardi) e corpi che crollano.
 #pragma once
+#include <unordered_map>
 #include <vector>
 #include "anim.h"
+#include "animator.h"
 #include "world.h"
 
 struct Capsule {
@@ -43,5 +45,6 @@ struct Cosmetics {
     std::vector<Cloth> banners;
     Cloth npcCapes[5];              // personaggi: tre Galileo, Kinzica, il Conte
     Ragdoll npcDoll;                // mai attivo: i personaggi non cadono
+    std::unordered_map<unsigned long long, AnimState> anims;   // il movimento in corso di ciascuno
     float accumulator = 0;
 };

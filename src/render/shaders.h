@@ -249,7 +249,7 @@ void psLeafShadow(LeafDepth i) {
 
 // Personaggi mossi dallo scheletro.
 cbuffer Skin : register(b2) {
-    float4x4 gBones[17];   // kBones
+    float4x4 gBones[57];   // kBones
     float4 gSkinTint[6];   // TINT_COUNT
     float4 gSkinParams;   // emissione, apparizione
 };

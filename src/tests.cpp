@@ -1478,6 +1478,43 @@ static void testStory(Report& rep, const std::wstring& dir) {
 
 }  // namespace
 
+// Quello che si vede deve colpire: durante il colpo la punta dell'arma disegnata sta su quella simulata.
+static void testDrawnWeapon(Report& rep) {
+    rep.line("\n== Arma disegnata e arma che colpisce (scarto massimo della punta durante il colpo) ==");
+    if (!loadMotion(findAssets())) {
+        rep.line("Movimenti registrati non caricati");
+        rep.failures++;
+        return;
+    }
+    for (int kind = 0; kind < K_COUNT; kind++) {
+        const KindDef& d = kindDef((Kind)kind);
+        if (d.attacks.empty()) continue;
+        std::string line = d.name;
+        line += ":";
+        for (int i = 0; i < (int)d.attacks.size(); i++) {
+            const Attack& atk = d.attacks[i];
+            float worst = 0;
+            for (int s = 0; s <= 6; s++) {
+                Actor a = makeActor((Kind)kind, {}, 0.7f);
+                a.state = ST_ATTACK;
+                a.attack = i;
+                a.t = atk.windup + atk.active * s / 6.0f;
+                a.dur = atk.windup + atk.active + atk.recover;
+                worst = maxf(worst, weaponDrift(a, 1.0f));
+            }
+            const bool cuts = atk.type == AT_MELEE || atk.type == AT_CHARGE || atk.type == AT_SHOCK || atk.type == AT_LEAP ||
+                              atk.type == AT_PLUNGE || atk.type == AT_RIPOSTE;
+            char one[48];
+            const bool bad = cuts && worst > 0.25f * d.scale;
+            snprintf(one, sizeof(one), " %.2f%s", worst, bad ? "!" : cuts ? "" : "m");
+            line += one;
+            if (bad) rep.failures++;
+        }
+        rep.line("%s", line.c_str());
+    }
+    rep.line("(metri; 'm' = magia, l'arma non colpisce; '!' = oltre 0.25 m per unita di taglia)");
+}
+
 int runTests(const std::wstring& dir) {
     CreateDirectoryW(dir.c_str(), nullptr);
     Report rep;
@@ -1491,6 +1528,7 @@ int runTests(const std::wstring& dir) {
     testBossDeath(rep);
     testGame(rep, dir);
     testStory(rep, dir);
+    testDrawnWeapon(rep);
     rep.line("\nRisultato: %d controlli falliti", rep.failures);
     fclose(rep.f);
     return rep.failures ? 1 : 0;
@@ -2628,18 +2666,44 @@ int runGallery(const std::wstring& dir) {
     };
     auto settle = [&](int frames) {
         for (int i = 0; i < frames; i++) {
+            g.time += kStep;
             frame(kStep);
             r.present(false);
         }
     };
+    // Controllo dello scheletro: le clip imposte, di fronte e di fianco (VESPRO_CLIP=nome,istante;...).
+    wchar_t wanted[1024];
+    if (GetEnvironmentVariableW(L"VESPRO_CLIP", wanted, 1024)) {
+        std::wstring list = wanted;
+        for (size_t at = 0; at < list.size();) {
+            size_t end = list.find(L';', at);
+            if (end == std::wstring::npos) end = list.size();
+            const std::wstring one = list.substr(at, end - at);
+            at = end + 1;
+            const size_t comma = one.find(L',');
+            if (comma == std::wstring::npos) continue;
+            const std::string name(one.begin(), one.begin() + comma);
+            forceClip(name.c_str(), (float)_wtof(one.c_str() + comma + 1));
+            Actor& a = subject(K_PLAYER);
+            const std::wstring file = L"c_" + one.substr(0, comma) + L"_" + one.substr(comma + 1);
+            aim(a, 0.0f, 2.9f, 1.15f, 0.95f);
+            settle(12);
+            shot(file + L"_a");
+            aim(a, 1.25f, 2.9f, 1.25f, 0.95f);
+            settle(2);
+            shot(file + L"_b");
+        }
+        forceClip("", 0);
+        return 0;
+    }
 
     static const char* kindNames[K_COUNT] = {"elia_armato", "scordato", "campanaro", "colosso", "cavaliere", "campione", "conte",
                                              "pendente", "lavandaia", "capitano", "kinzica_perduta", "galileo", "kinzica",
                                              "ugolino", "elia", "ghelardi", "nina", "elia_ragazzo", "bruno", "ada", "tommaso",
                                              "rosa", "passante"};
     auto wide = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };
-    // Tutti: figura intera e volto.
-    for (int k = 0; k < K_COUNT; k++) {
+    // Tutti: figura intera e volto (con VESPRO_SOLO_AZIONI si salta).
+    for (int k = 0; k < K_COUNT && !GetEnvironmentVariableW(L"VESPRO_SOLO_AZIONI", nullptr, 0); k++) {
         Actor& a = subject((Kind)k);
         const float lift = k == K_CONTE ? 0.28f : 0.0f;
         aim(a, 0.55f, 3.1f, 1.35f + lift, 0.95f + lift);

@@ -80,6 +80,7 @@ void Game::setArenaWalls() {
 // Ricrea giocatore e nemici: usato a inizio partita, al riposo e alla morte.
 void Game::spawnActors() {
     cosmetics.capes.clear();
+    cosmetics.anims.clear();
     cosmetics.dolls.clear();
     actors.clear();
     projectiles.clear();
@@ -614,6 +615,7 @@ std::vector<std::string> Game::menuItems() const {
              "Vignettatura: " + onOff(g.vignette),
              "Luci dinamiche: " + onOff(g.dynamicLights),
              std::string("Personaggi: ") + (g.sculpted ? "Scolpiti" : "Classici"),
+             std::string("Animazioni: ") + (g.motion ? "Registrate" : "Calcolate"),
              "Usura delle superfici: " + onOff(g.wear),
              "Interni alle finestre: " + onOff(g.rooms),
              std::string("Foglie degli alberi: ") + (g.foliage ? "Ritagliate" : "Semplici"),
@@ -754,9 +756,10 @@ void Game::menuAdjust(int i, int dir) {
         case 10: g.vignette = !g.vignette; break;
         case 11: g.dynamicLights = !g.dynamicLights; break;
         case 12: g.sculpted = !g.sculpted; break;
-        case 13: g.wear = !g.wear; break;
-        case 14: g.rooms = !g.rooms; break;
-        case 15: g.foliage = !g.foliage; break;
+        case 13: g.motion = !g.motion; break;
+        case 14: g.wear = !g.wear; break;
+        case 15: g.rooms = !g.rooms; break;
+        case 16: g.foliage = !g.foliage; break;
         default: return;
         }
     } else {
@@ -1162,10 +1165,10 @@ void Game::saveSettings() {
     snprintf(buf, sizeof(buf),
              "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
              "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
-             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\ndifficulty=%d\ncartoon=%d\n",
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\nwear=%d\nrooms=%d\nfoliage=%d\ndifficulty=%d\ncartoon=%d\nmotion=%d\n",
              g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
              g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
-             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage, settings.difficulty, g.cartoon);
+             settings.sensitivity, settings.invertY, g.sculpted, g.wear, g.rooms, g.foliage, settings.difficulty, g.cartoon, g.motion);
     writeAtomic(saveDir + L"\\settings.txt", buf);
 }
 
@@ -1189,6 +1192,7 @@ void Game::loadSettings() {
         else if (k == "vignette") g.vignette = v != 0;
         else if (k == "lights") g.dynamicLights = v != 0;
         else if (k == "sculpted") g.sculpted = v != 0;
+        else if (k == "motion") g.motion = v != 0;
         else if (k == "wear") g.wear = v != 0;
         else if (k == "rooms") g.rooms = v != 0;
         else if (k == "foliage") g.foliage = v != 0;

@@ -1,0 +1,396 @@
+// La storia dentro il gioco: personaggi, dialoghi, scelte e le loro conseguenze, introduzione e finali.
+#include <algorithm>
+#include "game.h"
+
+// ---------------------------------------------------------------- Personaggi e interazioni
+
+std::vector<Npc> Game::npcs() const {
+    std::vector<Npc> v;
+    const Vec3 me = actors[0].pos;
+    auto add = [&](int type, const Vec3& pos, float yaw) {
+        Vec3 to = me - pos;
+        // Chi ti ha vicino si volta a guardarti.
+        v.push_back({type, pos, distXZ(me, pos) < 6.0f ? yawOf(to) : yaw});
+    };
+    if (story.galileo != GL_SNUFF)
+        for (int i = 0; i < 3; i++) add(NPC_GALILEO, world.galileoSpot[i], PI * 0.8f);
+    if (story.kinzica == KZ_NONE && !bossDead[0]) add(NPC_KINZICA, world.kinzicaSpot, -PI * 0.5f);
+    if (bossDead[1] && story.count == CT_NONE) {
+        const Arena& a = world.arenas[1];
+        add(NPC_COUNT, {a.x, world.ground(a.x, a.z + 4), a.z + 4}, PI);
+    }
+    return v;
+}
+
+void Game::talkTo(const Npc& n) {
+    const Vec3 focus = n.pos;
+    if (n.type == NPC_KINZICA) {
+        if (!defending) openDialog(DLG_KINZICA, &focus);
+    } else if (n.type == NPC_COUNT) {
+        openDialog(DLG_COUNT, &focus);
+    } else {
+        const bool confession = story.galileo == GL_NONE && story.count != CT_NONE && regionAt(n.pos.z) == 2;
+        openDialog(confession ? DLG_CONFESS : DLG_GALILEO, &focus);
+    }
+}
+
+void Game::readNote(int index) {
+    openNote = world.notes[index].id;
+    story.notes |= 1u << openNote;
+    noteReturn = M_PLAY;
+    openMode(M_NOTE);
+    sound(SFX_ECHO, actors[0].pos, 0.6f, 1.4f);
+    saveGame();
+}
+
+void Game::bark(const char* who, const char* text, float seconds) {
+    barkWho = who;
+    barkText = text;
+    barkTime = seconds;
+}
+
+// ---------------------------------------------------------------- Dialoghi
+
+void Game::openDialog(int id, const Vec3* focus) {
+    dialog = makeDialog(id, story, region);
+    if (dialog.lines.empty()) return;
+    dialogLine = 0;
+    dialogTime = 0;
+    choiceShown = false;
+    openMode(M_DIALOG);
+    lockTarget = -1;
+    buffered = B_NONE;
+    moveVel = Vec3();
+    Actor& p = actors[0];
+    if (p.state != ST_REST && p.state != ST_DEAD && p.air <= 0) {
+        p.state = ST_IDLE;
+        p.speed = 0;
+        p.blocking = p.crouching = false;
+    }
+    // Con un interlocutore la camera si mette di lato e li inquadra entrambi.
+    dialogCam = focus != nullptr;
+    if (focus) {
+        const Vec3 mid = (p.pos + *focus) * 0.5f;
+        Vec3 line = *focus - p.pos;
+        line.y = 0;
+        if (length(line) < 0.3f) line = {0, 0, 1};
+        line = normalize(line);
+        const Vec3 side(line.z, 0, -line.x);
+        dialogTarget = mid + Vec3(0, 1.25f, 0);
+        dialogEye = mid + side * 3.6f - line * 0.6f + Vec3(0, 1.75f, 0);
+        if (world.solidAt(dialogEye, 0.3f, true)) dialogEye = mid - side * 3.6f - line * 0.6f + Vec3(0, 1.75f, 0);
+        p.yaw = p.prevYaw = yawOf(line);
+    }
+}
+
+void Game::updateDialog(const GameInput& in, float dt) {
+    dialogTime += dt;
+    const int last = (int)dialog.lines.size() - 1;
+    const bool choosing = dialogLine >= last && !dialog.options.empty();
+    if (choosing) {
+        const int n = (int)dialog.options.size();
+        if (!choiceShown) {
+            choiceShown = true;
+            menuSel = -1;
+            choiceMouseX = in.mouseX;
+            choiceMouseY = in.mouseY;
+        }
+        if (in.up || in.down) {
+            menuSel = in.up ? (menuSel <= 0 ? n - 1 : menuSel - 1) : (menuSel + 1) % n;
+            audio::play(SFX_UI_MOVE);
+        }
+        int hover = -1;
+        const std::vector<MenuRect> rects = menuRects(n);
+        for (int i = 0; i < n; i++) {
+            const MenuRect& r = rects[i];
+            if (in.mouseX >= r.x && in.mouseX < r.x + r.w && in.mouseY >= r.y && in.mouseY < r.y + r.h) hover = i;
+        }
+        // Il cursore riappare al centro dello schermo, sopra le voci: conta solo se viene mosso davvero.
+        const bool aimed = std::fabs(in.mouseX - choiceMouseX) + std::fabs(in.mouseY - choiceMouseY) > 24.0f;
+        if (in.mouseMoved && aimed && hover >= 0) menuSel = hover;
+        // Un attimo di attesa: chi sfoglia le battute di corsa non sceglie per sbaglio.
+        if (dialogTime < 0.35f) return;
+        // Il click vale solo sulla voce gia evidenziata, cioe scelta col mouse o con i tasti.
+        const bool clicked = in.click && hover >= 0 && hover == menuSel;
+        if (in.confirm || clicked) {
+            if (menuSel >= 0 && dialog.options[menuSel].enabled) {
+                audio::play(SFX_UI_OK);
+                chooseOption(menuSel);
+            }
+        }
+        return;
+    }
+    // Un dialogo puo aprirsi a meta di un combattimento: la prima battuta resta un po' di piu.
+    if (dialogTime < (dialogLine == 0 ? 0.45f : 0.12f)) return;
+    if (in.confirm || in.click) {
+        audio::play(SFX_UI_MOVE);
+        if (dialogLine < last) {
+            dialogLine++;
+            dialogTime = 0;
+        } else {
+            closeDialog();
+        }
+    } else if (in.back || in.pause) {
+        // Saltare porta alla scelta, non la prende al posto del giocatore.
+        if (!dialog.options.empty()) {
+            dialogLine = last;
+            dialogTime = 0;
+        } else {
+            closeDialog();
+        }
+    }
+}
+
+void Game::chooseOption(int index) {
+    const int id = dialog.id, result = dialog.options[index].result;
+    const Vec3 eye = dialogEye, target = dialogTarget;
+    const bool cam = dialogCam;
+    auto follow = [&](int next) {
+        openDialog(next);
+        dialogCam = cam;
+        dialogEye = eye;
+        dialogTarget = target;
+    };
+    switch (id) {
+    case DLG_KINZICA:
+        follow(result == 1 ? DLG_KINZICA_HELP : DLG_KINZICA_GO);
+        break;
+    case DLG_COUNT:
+        if (result == 0) {
+            mode = M_PLAY;
+            captureRequested = true;
+            return;
+        }
+        story.count = result == 1 ? CT_NAMES : CT_HUNGER;
+        setArenaWalls();
+        saveGame();
+        follow(result == 1 ? DLG_COUNT_NAMES : DLG_COUNT_HUNGER);
+        break;
+    case DLG_CONFESS:
+        story.galileo = result == 1 ? GL_LISTEN : GL_SNUFF;
+        if (result == 2) refreshStats(true);
+        saveGame();
+        follow(result == 1 ? DLG_CONFESS_LISTEN : DLG_CONFESS_SNUFF);
+        break;
+    case DLG_FINAL:
+        if (result == 0) {   // si puo tornare indietro a cercare quel che manca
+            mode = M_PLAY;
+            captureRequested = true;
+            return;
+        }
+        finishStory(result);
+        break;
+    default:
+        closeDialog();
+        break;
+    }
+}
+
+void Game::closeDialog() {
+    const int id = dialog.id;
+    mode = M_PLAY;
+    captureRequested = true;
+    Actor& p = actors[0];
+    switch (id) {
+    case DLG_AWAKE:
+        story.markSeen(SEEN_AWAKE);
+        p.state = ST_IDLE;
+        p.t = 0;
+        banner = regionName(region);
+        bannerTime = 4.5f;
+        saveGame();
+        break;
+    case DLG_SABOTAGE:
+        story.markSeen(SEEN_SABOTAGE);
+        saveGame();
+        break;
+    case DLG_PENDENTE:
+        story.markSeen(SEEN_PENDENTE);
+        if (bossActor[2] >= 0) actors[bossActor[2]].cooldown = 1.0f;
+        saveGame();
+        break;
+    case DLG_KINZICA_HELP:
+        startDefense();
+        break;
+    case DLG_KINZICA_GO:
+        story.kinzica = KZ_LEFT;
+        echoes += 600;
+        spawnKinzicaLost();
+        saveGame();
+        break;
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- Conseguenze
+
+void Game::startDefense() {
+    defending = true;
+    defenders.clear();
+    const Vec3 k = world.kinzicaSpot;
+    for (int i = 0; i < 3; i++) {
+        Vec3 at = k + Vec3(-7.0f - (i == 1 ? 2.0f : 0.0f), 0, (i - 1) * 6.0f);
+        at.y = world.ground(at.x, at.z);
+        Actor e = makeActor(K_HOLLOW, at, PI * 0.5f);
+        e.aggro = true;
+        e.cooldown = 0.8f + i * 0.5f;
+        defenders.push_back((int)actors.size());
+        actors.push_back(e);
+        burst(at + Vec3(0, 1, 0), {0.45f, 0.85f, 1.0f}, 30, 3.0f, 0.2f, 0.9f, true, -1.0f);
+    }
+    showToast("Difendi Kinzica");
+}
+
+void Game::spawnKinzicaLost() {
+    Vec3 at(-9.0f, 0, 190.0f);
+    at.y = world.ground(at.x, at.z);
+    actors.push_back(makeActor(K_KINZICA_LOST, at, PI));
+}
+
+void Game::updateStory(float dt) {
+    Actor& p = actors[0];
+    barkTime = maxf(0.0f, barkTime - dt);
+    if (!p.alive()) return;
+
+    // La campana di Kinzica suona quando nessuno la interrompe piu.
+    if (defending) {
+        bool clear = true;
+        for (int i : defenders) clear &= i >= (int)actors.size() || actors[i].state == ST_DEAD;
+        if (clear) {
+            defending = false;
+            story.kinzica = KZ_HELPED;
+            refreshStats(false);
+            flasks = maxFlasks;
+            audio::play(SFX_BELL);
+            saveGame();
+            const Vec3 focus = world.kinzicaSpot;
+            openDialog(DLG_KINZICA_THANKS, &focus);
+            return;
+        }
+    }
+
+    // Momenti che seguono un guardiano abbattuto (riproposti anche dopo aver chiuso il gioco).
+    const bool sabotage = bossDead[0] && !story.hasSeen(SEEN_SABOTAGE);
+    const bool countWaits = bossDead[1] && story.count == CT_NONE && !countOffered;
+    if (sabotage || (countWaits && regionAt(p.pos.z) == 1)) {
+        pendingTimer += dt;
+        if (pendingTimer > 4.0f && activeBoss < 0) {
+            pendingTimer = 0;
+            if (sabotage) {
+                openDialog(DLG_SABOTAGE);
+            } else {
+                countOffered = true;
+                const Arena& a = world.arenas[1];
+                const Vec3 focus(a.x, world.ground(a.x, a.z + 4), a.z + 4);
+                openDialog(DLG_COUNT, &focus);
+            }
+            return;
+        }
+    } else {
+        pendingTimer = 0;
+    }
+
+    // Galileo ferma chi entra in Piazza dei Miracoli senza sapere ancora la verita.
+    if (story.galileo == GL_NONE && story.count != CT_NONE && distXZ(p.pos, world.galileoSpot[2]) < 5.0f) {
+        const Vec3 focus = world.galileoSpot[2];
+        openDialog(DLG_CONFESS, &focus);
+        return;
+    }
+
+    // La bambina svanisce quando ci si avvicina.
+    for (int i = 0; i < 4; i++) {
+        ghostFade[i] = maxf(0.0f, ghostFade[i] - dt);
+        if (story.hasSeen(SEEN_GHOST0 + i) || distXZ(p.pos, world.ghostSpots[i]) > 11.0f) continue;
+        story.markSeen(SEEN_GHOST0 + i);
+        ghostFade[i] = 1.6f;
+        sound(SFX_ECHO, world.ghostSpots[i], 0.7f, 1.8f);
+        bark("Elia", i == 0 ? "«Ehi! Aspetta... torna qui.»" : i == 1 ? "«...Nina?»" : i == 2 ? "«Nina, fermati!»" : "«Sto arrivando.»");
+    }
+
+    if (activeBoss < 0 || bossActor[activeBoss] < 0) return;
+    Actor& boss = actors[bossActor[activeBoss]];
+    if (!boss.alive()) return;
+
+    // Le frecce di Kinzica.
+    if (story.kinzica == KZ_HELPED) {
+        allyTimer += dt;
+        if (allyTimer > 9.0f) {
+            allyTimer = 0;
+            const Vec3 aim = boss.pos + Vec3(0, boss.height() * 0.55f, 0);
+            for (int i = 0; i < 4; i++) {
+                const Vec3 from = aim + Vec3(fxRng.range(-6.0f, 6.0f), fxRng.range(7.0f, 10.0f), fxRng.range(-11.0f, -7.0f));
+                Projectile arrow{from, normalize(aim - from) * (26.0f + i * 2.0f), 1.2f, 0.4f, 14, 6, 0, 0, false, {1.0f, 0.85f, 0.55f}};
+                arrow.style = 2;
+                projectiles.push_back(arrow);
+            }
+            bark("Kinzica", "«Frecce!»", 2.0f);
+        }
+    }
+
+    // Il Conte trattiene il Pendente, una sola volta.
+    if (activeBoss == 2 && story.count == CT_NAMES && !countUsed && boss.hp < boss.maxHp * 0.5f && boss.state != ST_ROAR) {
+        countUsed = true;
+        boss.state = ST_STAGGER;
+        boss.t = 0;
+        boss.dur = 4.5f;
+        boss.air = 0;
+        sound(SFX_PARRY, boss.pos, 1.0f, 0.5f);
+        burst(boss.pos + Vec3(0, 0.3f, 0), {0.6f, 0.4f, 1.0f}, 120, 7.0f, 0.2f, 1.4f, true, -2.0f);
+        bark("Il Conte", "«Gaddo... Anselmuccio... tenetelo con me!»", 4.5f);
+    }
+}
+
+// ---------------------------------------------------------------- Introduzione
+
+void Game::startIntro() {
+    introShot = 0;
+    introTime = 0;
+    openMode(M_INTRO);
+    // Il Vegliante e a terra, accanto ai rottami.
+    Actor& p = actors[0];
+    p.state = ST_REST;
+    p.t = 0;
+    p.yaw = p.prevYaw = PI * 0.25f;
+}
+
+void Game::updateIntro(const GameInput& in, float dt) {
+    const std::vector<IntroShot>& shots = introShots();
+    introTime += dt;
+    const bool skipAll = in.back || in.pause;
+    bool next = (in.confirm || in.click) && introTime > 0.4f;
+    next |= introTime > shots[introShot].duration;
+    if (next && !skipAll) {
+        introShot++;
+        introTime = 0;
+        if (introShot == kIntroBlast) {
+            audio::play(SFX_PARRY, 1.0f);
+            audio::play(SFX_BELL, 1.0f);
+            shake = 1.0f;
+        }
+    }
+    if (skipAll || introShot >= (int)shots.size()) {
+        introShot = (int)shots.size() - 1;
+        shake = 0;
+        fade = 1;
+        mode = M_PLAY;
+        openDialog(DLG_AWAKE);
+        const Vec3 g = world.galileoSpot[0], me = actors[0].pos;
+        const Vec3 mid = (g + me) * 0.5f;
+        dialogCam = true;
+        dialogTarget = mid + Vec3(0, 1.1f, 0);
+        dialogEye = mid + Vec3(1.2f, 1.7f, -4.2f);
+    }
+}
+
+// ---------------------------------------------------------------- Finale
+
+void Game::finishStory(int choice) {
+    story.ending = resolveEnding(story, choice);
+    finished = true;
+    lockTarget = -1;
+    endTime = 0;
+    openMode(M_ENDING);
+    audio::play(SFX_BELL);
+    saveGame();
+}

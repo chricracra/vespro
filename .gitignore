@@ -1,0 +1,13 @@
+# Eseguibile compilato: si ricrea con build.bat
+/build/
+
+# Copie di sicurezza locali: da qui in poi c'e' la cronologia di git
+/backup/
+
+# In tools\ si tiene solo lo script; il compilatore (700 MB) si scarica da
+# https://github.com/mstorsjo/llvm-mingw/releases
+/tools/*
+!/tools/fetch-assets.ps1
+
+# Impostazioni personali dell'editor
+/.claude/settings.local.json

@@ -1,0 +1,986 @@
+// Flusso di gioco: simulazione, menu, checkpoint, finale, camera e salvataggi.
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include "game.h"
+
+void Game::init(bool persistData) {
+    persist = persistData;
+    saveDir = appDataDir();
+    world.build();
+    if (persist) loadSettings();
+    toTitle();
+}
+
+void Game::showToast(const std::string& s) {
+    toast = s;
+    toastTime = 2.6f;
+}
+
+// ---------------------------------------------------------------- Attori
+
+void Game::refreshStats(bool heal) {
+    Actor& p = actors[0];
+    p.maxHp = 100.0f + (vigor - 10) * 14.0f;
+    // La lampada di Galileo, spenta, lascia il suo tempo; Kinzica salvata dona una fiala.
+    maxStamina = 100.0f + (endurance - 10 + (story.galileo == GL_SNUFF ? 3 : 0)) * 6.0f;
+    maxFlasks = story.kinzica == KZ_HELPED ? 6 : 5;
+    if (heal) {
+        p.hp = p.maxHp;
+        hpGhost = p.hp;
+        stamina = maxStamina;
+        flasks = maxFlasks;
+    }
+}
+
+Actor makeActor(Kind kind, const Vec3& pos, float yaw) {
+    const KindDef& d = kindDef(kind);
+    Actor a;
+    a.kind = kind;
+    a.pos = a.prevPos = a.home = pos;
+    a.yaw = a.prevYaw = a.homeYaw = yaw;
+    a.hp = a.maxHp = d.hp;
+    a.poise = a.maxPoise = d.poise;
+    return a;
+}
+
+void Game::setArenaWalls() {
+    for (int k = 0; k < 3; k++) {
+        world.colliders[world.arenas[k].entryCol].enabled = activeBoss == k;
+        world.colliders[world.arenas[k].exitCol].enabled = !bossDead[k] || (k == 1 && story.count == CT_NONE);
+    }
+}
+
+// Ricrea giocatore e nemici: usato a inizio partita, al riposo e alla morte.
+void Game::spawnActors() {
+    cosmetics.capes.clear();
+    cosmetics.dolls.clear();
+    actors.clear();
+    projectiles.clear();
+    hazards.clear();
+    rings.clear();
+    particles.clear();
+    debris.clear();
+    broken.assign(world.props.size(), 0);
+    for (const Prop& prop : world.props) world.colliders[prop.collider].enabled = true;
+
+    int k = curLantern >= 0 && curLantern < (int)world.lanterns.size() ? curLantern : 0;
+    // Si nasce accanto alla lanterna, non davanti: il sentiero resta libero.
+    Vec3 pos = world.lanterns[k].pos + Vec3(world.lanterns[k].pos.x > 0 ? -1.8f : 1.8f, 0, 0.3f);
+    pos.y = world.ground(pos.x, pos.z);
+    actors.push_back(makeActor(K_PLAYER, pos, 0));
+
+    for (const Spawn& s : world.spawns) {
+        Vec3 at(s.x, world.ground(s.x, s.z), s.z);
+        actors.push_back(makeActor(s.kind, at, PI));
+        // La fame del Conte, presa, rende piu feroce cio che aspetta ai Miracoli.
+        if (story.count == CT_HUNGER && regionAt(s.z) == 2) actors.back().hp = actors.back().maxHp = actors.back().maxHp * 1.3f;
+    }
+    for (int b = 0; b < 3; b++) {
+        bossActor[b] = -1;
+        if (bossDead[b]) continue;
+        const Arena& ar = world.arenas[b];
+        Actor e = makeActor(ar.boss, {ar.x, 0, ar.z + 5.0f}, PI);
+        e.pos.y = e.prevPos.y = e.home.y = world.ground(e.pos.x, e.pos.z);
+        e.arena = b;
+        bossActor[b] = (int)actors.size();
+        actors.push_back(e);
+    }
+
+    if (story.kinzica == KZ_LEFT) spawnKinzicaLost();
+    defending = false;
+    defenders.clear();
+    countUsed = false;
+    countOffered = false;
+    allyTimer = pendingTimer = barkTime = 0;
+
+    activeBoss = -1;
+    lockTarget = -1;
+    riposteTarget = -1;
+    buffered = B_NONE;
+    moveVel = Vec3();
+    charge = guardWindow = dodgeWindow = slowTime = boostTime = 0;
+    chargeArmed = dodgeRewarded = sprinting = sparked = false;
+    attackBoost = 1;
+    bufferTime = parryTime = staminaDelay = 0;
+    hitstop = shake = hurtFlash = deathTime = 0;
+    camYaw = 0;
+    camPitch = 0.22f;
+    camPivot = pos + Vec3(0, 1.6f, 0);
+    lastSafe = pos;
+    region = regionAt(pos.z);
+    refreshStats(true);
+    setArenaWalls();
+}
+
+// ---------------------------------------------------------------- Partita
+
+void Game::newGame() {
+    echoes = 0;
+    vigor = endurance = strength = 10;
+    for (bool& b : bossDead) b = false;
+    lanternMask = 1;
+    curLantern = 0;
+    deaths = 0;
+    playTime = 0;
+    finished = dropActive = false;
+    dropAmount = 0;
+    fervor = 0;
+    story = StoryState();
+    spawnActors();
+    inSession = true;
+    fade = 1;
+    dawn = 0;
+    victoryTime = bannerTime = 0;
+    captureRequested = true;
+    saveGame();
+    startIntro();
+}
+
+void Game::continueGame() {
+    if (!loadGame()) {
+        newGame();
+        return;
+    }
+    spawnActors();
+    mode = M_PLAY;
+    inSession = true;
+    fade = 1;
+    dawn = 0;
+    victoryTime = 0;
+    banner = regionName(region);
+    bannerTime = 4.0f;
+    captureRequested = true;
+    if (!story.hasSeen(SEEN_AWAKE)) openDialog(DLG_AWAKE);
+}
+
+void Game::respawn() {
+    fervor = 0;
+    spawnActors();
+    fade = 1;
+    banner = regionName(region);
+    bannerTime = 3.0f;
+    if (dropActive) showToast("I tuoi echi giacciono dove sei caduto");
+}
+
+void Game::restAt(int k) {
+    bool fresh = !(lanternMask & (1u << k));
+    curLantern = k;
+    lanternMask |= 1u << k;
+    spawnActors();
+    Actor& p = actors[0];
+    p.state = ST_REST;
+    p.t = 0;
+    camPitch = 0.3f;
+    openMode(M_LANTERN);
+    sound(SFX_REST, p.pos, 1.0f);
+    showToast(fresh ? "Lumino acceso" : "Gli Scordati si ridestano");
+    saveGame();
+}
+
+void Game::toTitle() {
+    spawnActors();
+    // Lo sfondo del titolo mostra sempre il Vegliante seduto alla prima lanterna.
+    Actor& p = actors[0];
+    p.state = ST_REST;
+    p.pos = world.lanterns[0].pos + Vec3(0, 0, -1.8f);
+    p.pos.y = world.ground(p.pos.x, p.pos.z);
+    p.prevPos = p.pos;
+    mode = M_TITLE;
+    inSession = false;
+    menuSel = 0;
+    confirmNew = false;
+    fade = 1;
+    dawn = 0;
+    bannerTime = victoryTime = toastTime = 0;
+}
+
+Interact Game::interactTarget(int* index) const {
+    const Actor& p = actors[0];
+    if (index) *index = -1;
+    if (!p.alive()) return IA_NONE;
+    if (dropActive && distXZ(p.pos, dropPos) < 2.0f) return IA_DROP;
+    if (activeBoss < 0) {
+        for (int k = 0; k < (int)world.lanterns.size(); k++)
+            if (distXZ(p.pos, world.lanterns[k].pos) < 2.6f) {
+                if (index) *index = k;
+                return IA_LANTERN;
+            }
+    }
+    if (activeBoss < 0) {
+        const std::vector<Npc> around = npcs();
+        for (int i = 0; i < (int)around.size(); i++)
+            if (distXZ(p.pos, around[i].pos) < 2.8f && !(around[i].type == NPC_KINZICA && defending)) {
+                if (index) *index = i;
+                return IA_NPC;
+            }
+    }
+    for (int i = 0; i < (int)world.notes.size(); i++)
+        if (distXZ(p.pos, world.notes[i].pos) < 2.0f && activeBoss < 0) {
+            if (index) *index = i;
+            return IA_NOTE;
+        }
+    if (bossDead[2] && distXZ(p.pos, world.bellPos) < 5.5f) return IA_TOWER;
+    return IA_NONE;
+}
+
+// ---------------------------------------------------------------- Ciclo
+
+void Game::update(const GameInput& in, float dt) {
+    time += dt;
+    fade = maxf(0.0f, fade - dt * 0.9f);
+    shake = maxf(0.0f, shake - dt * 1.6f);
+    hurtFlash = maxf(0.0f, hurtFlash - dt * 2.2f);
+    toastTime = maxf(0.0f, toastTime - dt);
+
+    switch (mode) {
+    case M_INTRO:
+    case M_DIALOG:
+    case M_NOTE:
+        for (Actor& a : actors) {
+            a.prevPos = a.pos;
+            a.prevYaw = a.yaw;
+        }
+        updateParticles(dt);
+        if (mode == M_INTRO) updateIntro(in, dt);
+        else if (mode == M_DIALOG) {
+            actors[0].t += dt;
+            updateDialog(in, dt);
+        } else if (in.confirm || in.back || in.pause || in.click) {
+            mode = noteReturn;
+            captureRequested = mode == M_PLAY;
+            audio::play(SFX_UI_OK);
+        }
+        break;
+    case M_PLAY:
+        if (in.pause) {
+            openMode(M_PAUSE);
+            audio::play(SFX_UI_OK);
+            break;
+        }
+        bannerTime = maxf(0.0f, bannerTime - dt);
+        victoryTime = maxf(0.0f, victoryTime - dt);
+        sim(in, dt);
+        break;
+    case M_ENDING:
+        updateEnding(in, dt);
+        break;
+    case M_TITLE:
+    case M_LANTERN:
+    case M_LEVELUP:
+    case M_TRAVEL:
+        for (Actor& a : actors) {
+            a.prevPos = a.pos;
+            a.prevYaw = a.yaw;
+        }
+        actors[0].t += dt;
+        updateParticles(dt);
+        updateMenu(in);
+        break;
+    default:   // pausa, opzioni, comandi: tutto fermo
+        for (Actor& a : actors) {
+            a.prevPos = a.pos;
+            a.prevYaw = a.yaw;
+        }
+        updateMenu(in);
+        break;
+    }
+    updateMusic();
+}
+
+void Game::sim(const GameInput& in, float dt) {
+    playTime += dt;
+    for (Actor& a : actors) {
+        a.prevPos = a.pos;
+        a.prevYaw = a.yaw;
+        a.flash = maxf(0.0f, a.flash - dt);
+        a.barTimer = maxf(0.0f, a.barTimer - dt);
+    }
+    // Gli input vengono memorizzati anche durante il "fermo immagine" dei colpi.
+    Buffered want = in.heal ? B_HEAL : in.jump ? B_JUMP : in.art ? B_ART : in.heavy ? B_HEAVY : in.light ? B_LIGHT : in.dodge ? B_DODGE : B_NONE;
+    if (want != B_NONE) {
+        buffered = want;
+        bufferTime = 0.35f;
+    }
+    if (hitstop > 0) {
+        hitstop -= dt;
+        updateParticles(dt * 0.3f);
+        return;
+    }
+
+    int interactIndex = -1;
+    Interact interaction = in.interact && actors[0].state == ST_IDLE ? interactTarget(&interactIndex) : IA_NONE;
+
+    updatePlayer(in, dt);
+    // Dopo una schivata perfetta il mondo rallenta, il Vegliante no.
+    const float worldDt = slowTime > 0 ? dt * 0.35f : dt;
+    slowTime = maxf(0.0f, slowTime - dt);
+    for (int i = 1; i < (int)actors.size(); i++) updateEnemy(i, worldDt);
+    for (Actor& a : actors) {
+        a.pos += a.push * dt;
+        a.push *= maxf(0.0f, 1.0f - 8.0f * dt);
+    }
+    separate();
+    for (Actor& a : actors) {
+        if (!a.active) continue;
+        if (a.state != ST_DEAD) {
+            const bool isPlayer = &a == &actors[0];
+            world.collide(a.pos, kindDef(a.kind).radius, isPlayer ? world.ground(a.pos.x, a.pos.z) + a.air : -1e9f);
+            if (a.arena >= 0) {   // i boss restano nella loro arena
+                const Arena& ar = world.arenas[a.arena];
+                Vec3 off(a.pos.x - ar.x, 0, a.pos.z - ar.z);
+                float limit = ar.radius - kindDef(a.kind).radius - 0.8f;
+                if (length(off) > limit) {
+                    off = normalize(off) * limit;
+                    a.pos.x = ar.x + off.x;
+                    a.pos.z = ar.z + off.z;
+                }
+            }
+        }
+        a.pos.y = world.ground(a.pos.x, a.pos.z) + a.air;
+    }
+    updateProjectiles(worldDt);
+    updateHazards(worldDt);
+    updateParticles(dt);
+    updateDebris(dt);
+    updateLockCamera(dt);
+
+    if (interaction == IA_DROP) {
+        echoes += dropAmount;
+        dropActive = false;
+        sound(SFX_ECHO, actors[0].pos, 1.0f);
+        showToast("Echi recuperati: " + std::to_string(dropAmount));
+        dropAmount = 0;
+        saveGame();
+    } else if (interaction == IA_LANTERN) {
+        restAt(interactIndex);
+        return;
+    } else if (interaction == IA_NPC) {
+        const std::vector<Npc> around = npcs();
+        if (interactIndex >= 0 && interactIndex < (int)around.size()) talkTo(around[interactIndex]);
+        return;
+    } else if (interaction == IA_NOTE) {
+        readNote(interactIndex);
+        return;
+    } else if (interaction == IA_TOWER) {
+        const Vec3 focus = world.bellPos;
+        openDialog(DLG_FINAL, &focus);
+        return;
+    }
+    updateTriggers(dt);
+    if (mode == M_PLAY) updateStory(dt);
+}
+
+void Game::updateTriggers(float dt) {
+    Actor& p = actors[0];
+    if (activeBoss < 0 && p.alive()) {
+        for (int k = 0; k < 3; k++) {
+            if (bossDead[k] || bossActor[k] < 0) continue;
+            const Arena& a = world.arenas[k];
+            float dx = p.pos.x - a.x, dz = p.pos.z - a.z;
+            if (std::sqrt(dx * dx + dz * dz) < a.radius - 2.0f && p.pos.z > a.z - a.radius + 1.8f) {
+                activeBoss = k;
+                setArenaWalls();
+                Actor& boss = actors[bossActor[k]];
+                boss.cooldown = 1.3f;
+                banner = kindDef(boss.kind).name;
+                bannerTime = 3.5f;
+                sound(SFX_ROAR, boss.pos, 1.1f, 0.85f);
+                shake = maxf(shake, 0.35f);
+                if (k == 0) bark("Il Campione", "«Mezzogiorno! Tramontana! IL PONTE È MIO!»", 4.0f);
+                if (k == 1) bark("Il Conte", "«Ho fame... ho tanta fame.»", 4.0f);
+                if (k == 2 && !story.hasSeen(SEEN_PENDENTE)) {
+                    const Vec3 focus = boss.pos;
+                    openDialog(DLG_PENDENTE, &focus);
+                }
+                break;
+            }
+        }
+    }
+    int r = regionAt(p.pos.z);
+    if (r != region) {
+        const bool onward = r > region;
+        region = r;
+        banner = regionName(r);
+        bannerTime = 4.0f;
+        if (onward && story.galileo != GL_SNUFF)
+            bark("Galileo", r == 1 ? "«Piazza dei Cavalieri. Guarda quella torre: ha una brutta storia.»"
+                                   : "«La Piazza dei Miracoli. Stasera il nome è una promessa che non mantiene.»", 5.0f);
+    }
+    if (p.state == ST_IDLE && p.air <= 0) lastSafe = p.pos;
+    if (p.state == ST_DEAD) {
+        deathTime += dt;
+        if (deathTime > 5.0f) respawn();   // ricrea gli attori: 'p' non è più valido
+    }
+}
+
+void Game::updateEnding(const GameInput& in, float dt) {
+    float before = endTime;
+    endTime += dt;
+    // Il Ciclo non vede l'alba: la notte delle 21:17 ricomincia.
+    dawn = story.ending == END_CYCLE ? 0.0f : smooth01((endTime - 0.8f) / 9.0f);
+    if ((int)(before / 3.2f) != (int)(endTime / 3.2f) && endTime < 14.0f) audio::play(SFX_BELL, 0.9f);
+    for (Actor& a : actors) {
+        a.prevPos = a.pos;
+        a.prevYaw = a.yaw;
+    }
+    actors[0].state = ST_IDLE;
+    actors[0].speed = 0;
+    updateParticles(dt);
+    const float length_ = 3.0f + endingLines((Ending)story.ending, story).size() * 2.4f + 3.0f;
+    if (endTime > length_ && (in.confirm || in.click || in.pause)) toTitle();
+}
+
+void Game::updateMusic() {
+    Music m = MUS_NONE;
+    bool titleLike = titleBackdrop();
+    if (titleLike) m = MUS_TITLE;
+    else if (mode == M_ENDING) m = story.ending == END_CYCLE ? MUS_TITLE : MUS_DAWN;
+    else if (mode == M_INTRO) m = introShot < kIntroBlast ? MUS_TITLE : MUS_NONE;
+    else if (!actors[0].alive()) m = MUS_NONE;
+    else if (activeBoss >= 0) m = activeBoss == 2 ? MUS_FINAL : MUS_BOSS;
+    else m = (Music)(MUS_MOOR + region);
+    audio::music(m);
+    audio::setVolumes(settings.master / 10.0f, settings.music / 10.0f, settings.sfx / 10.0f);
+}
+
+// ---------------------------------------------------------------- Menu
+
+void Game::openMode(Mode m) {
+    mode = m;
+    menuSel = 0;
+    confirmNew = false;
+}
+
+// ---------------------------------------------------------------- Preset grafici
+
+static void applyPreset(GraphicsSettings& g, int q) {
+    g.shadows = q == 0 ? 1 : (q == 3 ? 3 : 2);
+    g.textures = true;
+    g.parallax = q >= 2;
+    g.ssao = q >= 1;
+    g.ssr = q >= 2;
+    g.volumetric = q >= 2;
+    g.fog = true;
+    g.grass = q == 0 ? 0 : (q == 1 ? 1 : 2);
+    g.taa = q >= 1;
+    g.fxaa = true;
+    g.bloom = true;
+    g.vignette = true;
+    g.dynamicLights = true;
+}
+static int qualityPreset(const GraphicsSettings& g) {
+    for (int q = 0; q < 4; q++) {
+        GraphicsSettings p = g;
+        applyPreset(p, q);
+        if (p.shadows == g.shadows && p.textures == g.textures && p.parallax == g.parallax && p.ssao == g.ssao && p.ssr == g.ssr &&
+            p.volumetric == g.volumetric && p.fog == g.fog && p.grass == g.grass && p.taa == g.taa && p.fxaa == g.fxaa &&
+            p.bloom == g.bloom && p.vignette == g.vignette && p.dynamicLights == g.dynamicLights)
+            return q;
+    }
+    return -1;
+}
+
+static std::string onOff(bool b) { return b ? "Sì" : "No"; }
+
+std::vector<std::string> Game::menuItems() const {
+    std::vector<std::string> v;
+    switch (mode) {
+    case M_TITLE:
+        if (hasSave()) v.push_back("Continua");
+        v.push_back(confirmNew ? "Confermi? La partita salvata sarà persa" : "Nuova partita");
+        v.insert(v.end(), {"Opzioni", "Comandi", "Esci"});
+        break;
+    case M_PAUSE:
+        v = {"Riprendi", "Diario", "Opzioni", "Comandi", "Torna al titolo", "Esci dal gioco"};
+        break;
+    case M_JOURNAL:
+        for (int n = 0; n < NT_COUNT; n++)
+            if (story.hasNote(n)) v.push_back(noteText(n).title);
+        v.push_back("Indietro");
+        break;
+    case M_OPTIONS: {
+        const GraphicsSettings& g = settings.gfx;
+        int q = qualityPreset(g);
+        static const char* qn[] = {"Bassa", "Media", "Alta", "Ultra"};
+        v = {std::string("Qualità grafica: ") + (q >= 0 ? qn[q] : "Personalizzata"),
+             "Effetti grafici…",
+             "Risoluzione 3D: " + std::to_string(g.renderScale) + "%",
+             "V-Sync: " + onOff(g.vsync),
+             "Schermo intero: " + onOff(g.fullscreen),
+             "Volume generale: " + std::to_string(settings.master),
+             "Volume musica: " + std::to_string(settings.music),
+             "Volume effetti: " + std::to_string(settings.sfx),
+             "Sensibilità camera: " + std::to_string(settings.sensitivity),
+             "Inverti asse Y: " + onOff(settings.invertY),
+             "Indietro"};
+        break;
+    }
+    case M_GRAPHICS: {
+        static const char* sh[] = {"No", "Basse", "Alte", "Ultra"};
+        static const char* gr[] = {"No", "Rada", "Fitta"};
+        const GraphicsSettings& g = settings.gfx;
+        v = {std::string("Ombre: ") + sh[g.shadows & 3],
+             "Texture fotografiche: " + onOff(g.textures),
+             "Rilievo dei pavimenti: " + onOff(g.parallax),
+             "Occlusione ambientale: " + onOff(g.ssao),
+             "Riflessi: " + onOff(g.ssr),
+             "Luce volumetrica: " + onOff(g.volumetric),
+             "Nebbia: " + onOff(g.fog),
+             std::string("Erba: ") + gr[g.grass % 3],
+             std::string("Anti-aliasing: ") + (g.taa ? "Temporale" : (g.fxaa ? "FXAA" : "No")),
+             "Bloom: " + onOff(g.bloom),
+             "Vignettatura: " + onOff(g.vignette),
+             "Luci dinamiche: " + onOff(g.dynamicLights),
+             std::string("Personaggi: ") + (g.sculpted ? "Scolpiti" : "Classici"),
+             "Indietro"};
+        break;
+    }    case M_CONTROLS:
+        v = {"Tecniche di combattimento…", "Indietro"};
+        break;
+    case M_TECHNIQUES:
+        v = {"Indietro"};
+        break;
+    case M_LANTERN:
+        v = {"Potenzia", "Viaggia", "Alzati"};
+        break;
+    case M_LEVELUP:
+        v = {"Vigore (salute)  " + std::to_string(vigor), "Tempra (stamina)  " + std::to_string(endurance),
+             "Forza (danni)  " + std::to_string(strength), "Indietro"};
+        break;
+    case M_TRAVEL:
+        for (int k = 0; k < (int)world.lanterns.size(); k++)
+            if (lanternMask & (1u << k)) v.push_back(world.lanterns[k].name);
+        v.push_back("Indietro");
+        break;
+    default:
+        break;
+    }
+    return v;
+}
+
+std::vector<MenuRect> Game::menuRects(int count) const {
+    float s = screenH / 720.0f;
+    float h = (optionPage() || mode == M_JOURNAL ? 36.0f : (mode == M_CONTROLS || mode == M_DIALOG ? 40.0f : 46.0f)) * s;
+    float w = (mode == M_DIALOG ? 660.0f : 520.0f) * s;
+    float y = (screenH - count * h) * 0.5f + 28.0f * s;
+    if (mode == M_DIALOG) y = screenH - 236.0f * s - count * h;
+    if (mode == M_TITLE) y = screenH * 0.52f;
+    if (mode == M_CONTROLS) y = screenH - 92.0f * s;
+    if (mode == M_TECHNIQUES) y = screenH - 70.0f * s;
+    if (mode == M_LANTERN || mode == M_LEVELUP || mode == M_TRAVEL) y = screenH * 0.36f;
+    std::vector<MenuRect> r;
+    for (int i = 0; i < count; i++) r.push_back({(screenW - w) * 0.5f, y + i * h, w, h});
+    return r;
+}
+
+void Game::updateMenu(const GameInput& in) {
+    std::vector<std::string> items = menuItems();
+    int n = (int)items.size();
+    if (n == 0) return;
+    if (menuSel >= n) menuSel = n - 1;
+    if (in.up || in.down) {
+        menuSel = (menuSel + (in.up ? n - 1 : 1)) % n;
+        confirmNew = false;
+        audio::play(SFX_UI_MOVE);
+    }
+    std::vector<MenuRect> rects = menuRects(n);
+    int hover = -1;
+    for (int i = 0; i < n; i++) {
+        const MenuRect& r = rects[i];
+        if (in.mouseX >= r.x && in.mouseX < r.x + r.w && in.mouseY >= r.y && in.mouseY < r.y + r.h) hover = i;
+    }
+    if (in.mouseMoved && hover >= 0 && hover != menuSel) {
+        menuSel = hover;
+        confirmNew = false;
+        audio::play(SFX_UI_MOVE);
+    }
+    if (optionPage() && (in.left || in.right) && menuSel < n - 1) menuAdjust(menuSel, in.left ? -1 : 1);
+
+    if (in.confirm) {
+        menuActivate(menuSel);
+    } else if (in.click && hover >= 0) {
+        menuSel = hover;
+        if (optionPage() && hover < n - 1 && !(mode == M_OPTIONS && hover == 1)) menuAdjust(hover, in.mouseX < screenW / 2 ? -1 : 1);
+        else menuActivate(hover);
+    } else if (in.back || in.pause) {
+        menuBack();
+    }
+}
+
+void Game::menuAdjust(int i, int dir) {
+    GraphicsSettings& g = settings.gfx;
+    auto step = [dir](int v, int lo, int hi) { return std::max(lo, std::min(hi, v + dir)); };
+    if (mode == M_GRAPHICS) {
+        switch (i) {
+        case 0: g.shadows = (g.shadows + dir + 4) % 4; break;
+        case 1: g.textures = !g.textures; break;
+        case 2: g.parallax = !g.parallax; break;
+        case 3: g.ssao = !g.ssao; break;
+        case 4: g.ssr = !g.ssr; break;
+        case 5: g.volumetric = !g.volumetric; break;
+        case 6: g.fog = !g.fog; break;
+        case 7: g.grass = (g.grass + dir + 3) % 3; break;
+        case 8: {   // Temporale -> FXAA -> No
+            int aa = g.taa ? 0 : (g.fxaa ? 1 : 2);
+            aa = (aa + dir + 3) % 3;
+            g.taa = aa == 0;
+            g.fxaa = aa != 2;
+            break;
+        }
+        case 9: g.bloom = !g.bloom; break;
+        case 10: g.vignette = !g.vignette; break;
+        case 11: g.dynamicLights = !g.dynamicLights; break;
+        case 12: g.sculpted = !g.sculpted; break;
+        default: return;
+        }
+    } else {
+        switch (i) {
+        case 0: {
+            int q = qualityPreset(g);
+            applyPreset(g, q < 0 ? 2 : (q + dir + 4) % 4);
+            break;
+        }
+        case 2: g.renderScale += dir * 25; if (g.renderScale > 150) g.renderScale = 50; if (g.renderScale < 50) g.renderScale = 150; break;
+        case 3: g.vsync = !g.vsync; break;
+        case 4: g.fullscreen = !g.fullscreen; break;
+        case 5: settings.master = step(settings.master, 0, 10); break;
+        case 6: settings.music = step(settings.music, 0, 10); break;
+        case 7: settings.sfx = step(settings.sfx, 0, 10); break;
+        case 8: settings.sensitivity = step(settings.sensitivity, 1, 10); break;
+        case 9: settings.invertY = !settings.invertY; break;
+        default: return;
+        }
+    }
+    audio::play(SFX_UI_MOVE);
+}
+void Game::menuActivate(int i) {
+    int n = (int)menuItems().size();
+    audio::play(SFX_UI_OK);
+    switch (mode) {
+    case M_TITLE: {
+        bool save = hasSave();
+        if (save && i == 0) { continueGame(); return; }
+        int k = i - (save ? 1 : 0);
+        if (k == 0) {
+            if (save && !confirmNew) confirmNew = true;
+            else newGame();
+        } else if (k == 1) {
+            returnMode = M_TITLE;
+            openMode(M_OPTIONS);
+        } else if (k == 2) {
+            returnMode = M_TITLE;
+            openMode(M_CONTROLS);
+        } else {
+            quit = true;
+        }
+        break;
+    }
+    case M_PAUSE:
+        if (i == 0) { mode = M_PLAY; captureRequested = true; }
+        else if (i == 1) openMode(M_JOURNAL);
+        else if (i == 2) { returnMode = M_PAUSE; openMode(M_OPTIONS); }
+        else if (i == 3) { returnMode = M_PAUSE; openMode(M_CONTROLS); }
+        else if (i == 4) { saveGame(); toTitle(); }
+        else { saveGame(); quit = true; }
+        break;
+    case M_JOURNAL: {
+        int seen = 0;
+        for (int k = 0; k < NT_COUNT; k++)
+            if (story.hasNote(k) && seen++ == i) {
+                openNote = k;
+                noteReturn = M_JOURNAL;
+                openMode(M_NOTE);
+                return;
+            }
+        menuBack();
+        break;
+    }
+    case M_OPTIONS:
+        if (i == n - 1) menuBack();
+        else if (i == 1) openMode(M_GRAPHICS);
+        else menuAdjust(i, 1);
+        break;
+    case M_GRAPHICS:
+        if (i == n - 1) menuBack();
+        else menuAdjust(i, 1);
+        break;
+    case M_CONTROLS:
+        if (i == 0) openMode(M_TECHNIQUES);
+        else menuBack();
+        break;
+    case M_TECHNIQUES:
+        menuBack();
+        break;
+    case M_LANTERN:
+        if (i == 0) openMode(M_LEVELUP);
+        else if (i == 1) openMode(M_TRAVEL);
+        else menuBack();
+        break;
+    case M_LEVELUP: {
+        if (i == 3) { menuBack(); break; }
+        int cost = levelCost();
+        if (echoes < cost) {
+            showToast("Echi insufficienti");
+            break;
+        }
+        echoes -= cost;
+        (i == 0 ? vigor : i == 1 ? endurance : strength)++;
+        refreshStats(true);
+        audio::play(SFX_LEVELUP);
+        saveGame();
+        break;
+    }
+    case M_TRAVEL: {
+        int seen = 0;
+        for (int k = 0; k < (int)world.lanterns.size(); k++)
+            if ((lanternMask & (1u << k)) && seen++ == i) {
+                restAt(k);
+                fade = 1;
+                region = regionAt(actors[0].pos.z);
+                return;
+            }
+        menuBack();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void Game::menuBack() {
+    switch (mode) {
+    case M_PAUSE:
+        mode = M_PLAY;
+        captureRequested = true;
+        break;
+    case M_OPTIONS:
+    case M_CONTROLS:
+        saveSettings();
+        openMode(returnMode);
+        break;
+    case M_GRAPHICS:
+        saveSettings();
+        openMode(M_OPTIONS);
+        break;
+    case M_JOURNAL:
+        openMode(M_PAUSE);
+        break;
+    case M_TECHNIQUES:
+        openMode(M_CONTROLS);
+        break;
+    case M_LANTERN:
+        mode = M_PLAY;
+        actors[0].state = ST_IDLE;
+        actors[0].t = 0;
+        captureRequested = true;
+        break;
+    case M_LEVELUP:
+    case M_TRAVEL:
+        openMode(M_LANTERN);
+        break;
+    case M_TITLE:
+        confirmNew = false;
+        break;
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- Camera
+
+Camera Game::makeCamera(float alpha, float dt) {
+    Camera c;
+    if (photoCam) {
+        c.eye = photoEye;
+        c.target = photoTarget;
+        return c;
+    }
+    if (titleBackdrop()) {
+        Vec3 center = world.lanterns[0].pos + Vec3(0, 1.3f, -0.8f);
+        float a = PI + 0.55f + std::sin(time * 0.11f) * 0.45f;
+        c.eye = center + Vec3(std::sin(a) * 5.6f, 0.9f, std::cos(a) * 5.6f);
+        // La lanterna resta a destra del menu.
+        c.target = center + Vec3(0, 0.45f, 0) - yawRight(yawOf(center - c.eye)) * 2.0f;
+        return c;
+    }
+    if (mode == M_INTRO) {
+        const IntroShot& s = introShots()[introShot];
+        const float k = smooth01(introTime / s.duration);
+        c.eye = lerp3(s.eyeA, s.eyeB, k);
+        c.target = lerp3(s.targetA, s.targetB, k);
+        if (shake > 0) {
+            const float a = shake * shake * 0.6f;
+            c.eye += Vec3(std::sin(time * 71.0f) * a, std::sin(time * 93.0f) * a, std::sin(time * 57.0f) * a);
+        }
+        return c;
+    }
+    if ((mode == M_DIALOG || (mode == M_NOTE && noteReturn == M_PLAY)) && dialogCam && mode == M_DIALOG) {
+        c.eye = dialogEye;
+        c.eye.y = maxf(c.eye.y, world.ground(c.eye.x, c.eye.z) + 0.4f);
+        c.target = dialogTarget;
+        return c;
+    }
+    if (mode == M_ENDING) {
+        // La camera sale davanti alla Torre.
+        float k = smooth01(endTime / 16.0f);
+        c.eye = {std::sin(endTime * 0.1f) * 6.0f - 6.0f, lerpf(3.0f, 20.0f, k), lerpf(398.0f, 368.0f, k)};
+        c.target = {0, lerpf(9.0f, 20.0f, k), 428.0f};
+        return c;
+    }
+    const Actor& p = actors[0];
+    Vec3 pivot = lerp3(p.prevPos, p.pos, alpha) + Vec3(0, p.crouching ? 1.3f : 1.62f, 0);
+    if (length(pivot - camPivot) > 6.0f) camPivot = pivot;
+    else camPivot = lerp3(camPivot, pivot, dampf(18.0f, dt));
+    float want = activeBoss >= 0 ? 6.8f : (p.state == ST_REST ? 4.2f : 4.8f);
+    Vec3 dir(std::sin(camYaw) * std::cos(camPitch), -std::sin(camPitch), std::cos(camYaw) * std::cos(camPitch));
+    float allowed = want;
+    for (float s = 0.4f; s <= want; s += 0.2f) {
+        Vec3 q = camPivot - dir * s;
+        if (world.solidAt(q, 0.3f, true) || q.y < world.ground(q.x, q.z) + 0.3f) {
+            allowed = maxf(0.6f, s - 0.3f);
+            break;
+        }
+    }
+    camDist = allowed < camDist ? allowed : lerpf(camDist, allowed, dampf(3.5f, dt));
+    c.eye = camPivot - dir * camDist;
+    c.eye.y = maxf(c.eye.y, world.ground(c.eye.x, c.eye.z) + 0.3f);
+    c.target = camPivot + dir * 3.0f;
+    if (lockTarget >= 0) {
+        const Actor& t = actors[lockTarget];
+        Vec3 tp = lerp3(t.prevPos, t.pos, alpha) + Vec3(0, t.height() * 0.55f, 0);
+        c.target = lerp3(c.target, tp, 0.4f);
+    }
+    if (shake > 0) {
+        float k = shake * shake * 0.35f;
+        Vec3 off(std::sin(time * 71.0f) * k, std::sin(time * 93.0f + 1.7f) * k, std::sin(time * 57.0f + 0.6f) * k);
+        c.eye += off;
+        c.target += off * 0.6f;
+    }
+    return c;
+}
+
+// ---------------------------------------------------------------- Salvataggi
+
+static bool writeAtomic(const std::wstring& path, const std::string& text) {
+    std::wstring tmp = path + L".tmp";
+    FILE* f = _wfopen(tmp.c_str(), L"wb");
+    if (!f) return false;
+    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok &= fclose(f) == 0;
+    return ok && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+// Coppie chiave=valore, una per riga.
+static std::vector<std::pair<std::string, std::string>> readPairs(const std::wstring& path) {
+    std::vector<std::pair<std::string, std::string>> out;
+    FILE* f = _wfopen(path.c_str(), L"rb");
+    if (!f) return out;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        out.push_back({line, eq + 1});
+    }
+    fclose(f);
+    return out;
+}
+
+bool Game::hasSave() const {
+    return persist && GetFileAttributesW((saveDir + L"\\save_pisa.txt").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+void Game::saveGame() {
+    if (!persist) return;
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+             "version=2\nechoes=%d\nvigor=%d\nendurance=%d\nstrength=%d\nboss0=%d\nboss1=%d\nboss2=%d\nlanterns=%u\n"
+             "lantern=%d\ndrop=%d\ndropx=%.3f\ndropy=%.3f\ndropz=%.3f\ndropamount=%d\ndeaths=%d\ntime=%.1f\nfinished=%d\n"
+             "kinzica=%d\ncount=%d\ngalileo=%d\nending=%d\nnotes=%u\nseen=%u\n",
+             echoes, vigor, endurance, strength, bossDead[0], bossDead[1], bossDead[2], lanternMask, curLantern, dropActive,
+             dropPos.x, dropPos.y, dropPos.z, dropAmount, deaths, playTime, finished, story.kinzica, story.count,
+             story.galileo, story.ending, story.notes, story.seen);
+    // La versione precedente del gioco ha il suo file (save.txt), che resta intatto.
+    if (!writeAtomic(saveDir + L"\\save_pisa.txt", buf)) logf("Salvataggio fallito");
+}
+
+bool Game::loadGame() {
+    auto kv = readPairs(saveDir + L"\\save_pisa.txt");
+    if (kv.empty()) return false;
+    story = StoryState();
+    for (const auto& e : kv) {
+        const std::string& k = e.first;
+        int v = atoi(e.second.c_str());
+        float f = (float)atof(e.second.c_str());
+        if (k == "echoes") echoes = std::max(0, v);
+        else if (k == "vigor") vigor = std::max(10, v);
+        else if (k == "endurance") endurance = std::max(10, v);
+        else if (k == "strength") strength = std::max(10, v);
+        else if (k == "boss0") bossDead[0] = v != 0;
+        else if (k == "boss1") bossDead[1] = v != 0;
+        else if (k == "boss2") bossDead[2] = v != 0;
+        else if (k == "lanterns") lanternMask = (uint32_t)v | 1u;
+        else if (k == "lantern") curLantern = std::max(0, std::min(v, (int)world.lanterns.size() - 1));
+        else if (k == "drop") dropActive = v != 0;
+        else if (k == "dropx") dropPos.x = f;
+        else if (k == "dropy") dropPos.y = f;
+        else if (k == "dropz") dropPos.z = f;
+        else if (k == "dropamount") dropAmount = v;
+        else if (k == "deaths") deaths = v;
+        else if (k == "time") playTime = atof(e.second.c_str());
+        else if (k == "finished") finished = v != 0;
+        else if (k == "kinzica") story.kinzica = std::max(0, std::min(v, (int)KZ_LEFT));
+        else if (k == "count") story.count = std::max(0, std::min(v, (int)CT_HUNGER));
+        else if (k == "galileo") story.galileo = std::max(0, std::min(v, (int)GL_SNUFF));
+        else if (k == "ending") story.ending = std::max(0, std::min(v, (int)END_GIFT));
+        else if (k == "notes") story.notes = (uint32_t)strtoul(e.second.c_str(), nullptr, 10);
+        else if (k == "seen") story.seen = (uint32_t)strtoul(e.second.c_str(), nullptr, 10);
+    }
+    return true;
+}
+
+void Game::saveSettings() {
+    if (!persist) return;
+    const GraphicsSettings& g = settings.gfx;
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+             "shadows=%d\ntextures=%d\nparallax=%d\nssao=%d\nssr=%d\nvolumetric=%d\ntaa=%d\nfxaa=%d\nfog=%d\ngrass=%d\n"
+             "bloom=%d\nvignette=%d\nlights=%d\nscale=%d\nvsync=%d\nfullscreen=%d\nmaster=%d\nmusic=%d\nsfx=%d\n"
+             "sensitivity=%d\ninverty=%d\nsculpted=%d\n",
+             g.shadows, g.textures, g.parallax, g.ssao, g.ssr, g.volumetric, g.taa, g.fxaa, g.fog, g.grass, g.bloom, g.vignette,
+             g.dynamicLights, g.renderScale, g.vsync, g.fullscreen, settings.master, settings.music, settings.sfx,
+             settings.sensitivity, settings.invertY, g.sculpted);
+    writeAtomic(saveDir + L"\\settings.txt", buf);
+}
+
+void Game::loadSettings() {
+    GraphicsSettings& g = settings.gfx;
+    for (const auto& e : readPairs(saveDir + L"\\settings.txt")) {
+        const std::string& k = e.first;
+        int v = atoi(e.second.c_str());
+        auto range = [v](int lo, int hi) { return std::max(lo, std::min(hi, v)); };
+        if (k == "shadows") g.shadows = range(0, 3);
+        else if (k == "bloom") g.bloom = v != 0;
+        else if (k == "ssao") g.ssao = v != 0;
+        else if (k == "fxaa") g.fxaa = v != 0;
+        else if (k == "fog") g.fog = v != 0;
+        else if (k == "textures") g.textures = v != 0;
+        else if (k == "parallax") g.parallax = v != 0;
+        else if (k == "ssr") g.ssr = v != 0;
+        else if (k == "volumetric") g.volumetric = v != 0;
+        else if (k == "taa") g.taa = v != 0;
+        else if (k == "grass") g.grass = range(0, 2);
+        else if (k == "vignette") g.vignette = v != 0;
+        else if (k == "lights") g.dynamicLights = v != 0;
+        else if (k == "sculpted") g.sculpted = v != 0;
+        else if (k == "scale") g.renderScale = range(50, 150);
+        else if (k == "vsync") g.vsync = v != 0;
+        else if (k == "fullscreen") g.fullscreen = v != 0;
+        else if (k == "master") settings.master = range(0, 10);
+        else if (k == "music") settings.music = range(0, 10);
+        else if (k == "sfx") settings.sfx = range(0, 10);
+        else if (k == "sensitivity") settings.sensitivity = range(1, 10);
+        else if (k == "inverty") settings.invertY = v != 0;
+    }
+}

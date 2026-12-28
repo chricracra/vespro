@@ -1,0 +1,1051 @@
+#include "scene.h"
+#include "characters.h"
+#include "gait.h"
+
+namespace {
+
+// Mesh scolpite per tipo, con qualche variante (-1: personaggio a pezzi) e inversa della posa di riposo.
+struct Sculpted {
+    static constexpr int kVariants = 3;
+    int mesh[K_COUNT][kVariants];
+    int variants[K_COUNT];
+    Vec3 eyeR[K_COUNT], eyeL[K_COUNT];   // occhi, rispetto all'osso della testa
+    Vec3 eyeColour[K_COUNT];
+    float eyeGlow[K_COUNT];              // 0: occhi normali
+    Mat4 restInverse[kBones];
+    Sculpted() {
+        for (int k = 0; k < K_COUNT; k++) {
+            variants[k] = 0;
+            eyeGlow[k] = 0;
+            for (int& m : mesh[k]) m = -1;
+        }
+    }
+    void add(int kind, int id) {
+        if (id >= 0 && variants[kind] < kVariants) mesh[kind][variants[kind]++] = id;
+    }
+    int pick(const Actor& a) const {
+        const int n = variants[a.kind];
+        return n ? mesh[a.kind][(int)(std::fabs(a.home.x * 3.1f + a.home.z * 1.7f)) % n] : -1;
+    }
+} gSculpted;
+struct EnvKey {
+    Vec3 sunDir, sun, fog;
+    float density;
+    int sky;
+    Vec3 skyTint;
+    float ambient, wetness, shafts;
+    Vec3 grade;
+    float saturation, exposure;
+};
+
+static EnvKey mixKeys(const EnvKey& a, const EnvKey& b, float t) {
+    return {lerp3(a.sunDir, b.sunDir, t), lerp3(a.sun, b.sun, t), lerp3(a.fog, b.fog, t), lerpf(a.density, b.density, t),
+            t < 0.5f ? a.sky : b.sky, lerp3(a.skyTint, b.skyTint, t), lerpf(a.ambient, b.ambient, t),
+            lerpf(a.wetness, b.wetness, t), lerpf(a.shafts, b.shafts, t), lerp3(a.grade, b.grade, t),
+            lerpf(a.saturation, b.saturation, t), lerpf(a.exposure, b.exposure, t)};
+}
+
+// La notte di San Ranieri, fermata alle 21:17: ogni parte della citta ha la sua luce.
+static Environment makeEnvironment(float z, float dawn, float time, bool redSky) {
+    const EnvKey lungarni{{-0.45f, 0.55f, 0.55f}, {1.6f, 1.55f, 2.2f}, {0.050f, 0.055f, 0.095f}, 0.0058f, SKY_ABBEY,
+                          {1.0f, 0.93f, 1.10f}, 1.55f, 0.75f, 0.45f, {1.02f, 0.99f, 1.04f}, 1.08f, 1.22f};
+    const EnvKey cavalieri{{0.45f, 0.45f, 0.45f}, {2.4f, 1.35f, 1.35f}, {0.095f, 0.052f, 0.082f}, 0.0068f, SKY_CITADEL,
+                           {0.90f, 0.88f, 1.05f}, 1.30f, 0.55f, 0.55f, {1.02f, 0.97f, 1.03f}, 1.04f, 1.02f};
+    EnvKey miracoli{{-0.66f, 0.36f, 0.40f}, {2.9f, 1.85f, 1.15f}, {0.085f, 0.062f, 0.082f}, 0.0030f, SKY_MOOR,
+                    {0.80f, 0.78f, 0.90f}, 1.00f, 0.10f, 0.30f, {1.02f, 0.99f, 0.97f}, 1.10f, 0.78f};
+    // La fame del Conte, presa, arrossa il cielo sopra i Miracoli.
+    if (redSky) miracoli = {{-0.35f, 0.30f, 0.70f}, {4.4f, 1.15f, 0.75f}, {0.20f, 0.030f, 0.030f}, 0.0075f, SKY_CITADEL,
+                            {1.0f, 0.55f, 0.50f}, 1.10f, 0.20f, 0.85f, {1.08f, 0.92f, 0.90f}, 1.06f, 0.95f};
+    const EnvKey morning{{0.12f, 0.24f, 0.97f}, {6.2f, 4.9f, 3.3f}, {0.55f, 0.44f, 0.36f}, 0.0034f, SKY_DAWN,
+                         {1, 1, 1}, 1.1f, 0.25f, 1.2f, {1.02f, 1.0f, 0.97f}, 1.08f, 1.0f};
+    const EnvKey* a = &lungarni;
+    const EnvKey* b = &cavalieri;
+    float t = smooth01((z - 132.0f) / 28.0f);
+    if (z >= 195) {
+        a = &cavalieri;
+        b = &miracoli;
+        t = smooth01((z - 262.0f) / 30.0f);
+    }
+    EnvKey k = mixKeys(*a, *b, t);
+    Environment e;
+    e.skyA = a->sky;
+    e.skyB = b->sky;
+    e.skyBlend = t;
+    if (dawn > 0) {
+        e.skyA = k.sky;
+        e.skyB = SKY_DAWN;
+        e.skyBlend = dawn;
+        k = mixKeys(k, morning, dawn);
+    }
+    e.sunDir = k.sunDir;
+    e.sunColor = k.sun;
+    e.fogColor = k.fog;
+    e.fogDensity = k.density;
+    e.skyTint = k.skyTint;
+    e.ambient = k.ambient;
+    e.wetness = k.wetness;
+    e.shafts = k.shafts;
+    e.gradeGain = k.grade;
+    e.gradeSat = k.saturation;
+    e.exposure = k.exposure;
+    e.time = time;
+    return e;
+}
+static const Vec3 kSteel(0.84f, 0.85f, 0.88f), kWoodTint(0.72f, 0.60f, 0.50f), kDarkLeather(0.24f, 0.20f, 0.17f),
+    kSlit(0.03f, 0.03f, 0.03f), kBronze(0.66f, 0.48f, 0.24f), kBlackIron(0.34f, 0.31f, 0.29f);
+static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cloth, Ragdoll& doll, float alpha, int steps) {
+    if (!a.active) return;
+    const KindDef& d = kindDef(a.kind);
+    Vec3 pos = lerp3(a.prevPos, a.pos, alpha);
+    float yaw = lerpAngle(a.prevYaw, a.yaw, alpha);
+    float t = maxf(0.0f, a.t - (1.0f - alpha) * kStep);
+    // Camminando e correndo, i passi vengono dalle registrazioni.
+    const bool recorded = gaitReady() && g.settings.gfx.sculpted && a.state == ST_IDLE && std::fabs(a.speed) > 0.1f;
+    Pose pose = evalPose(a, t, g.time, !recorded);
+    if (recorded) {
+        const bool civil = a.kind == K_ELIA || a.kind == K_GHELARDI || a.kind == K_UGOLINO;
+        applyGait(pose, a.walkPhase, a.speed, !civil, d.look.shield, a.blocking, a.crouching, saturate(std::fabs(a.speed) / 1.3f),
+                  a.kind == K_MONK || a.kind == K_CONTE || a.kind == K_GALILEO || a.kind == K_KINZICA || a.kind == K_UGOLINO ? 42.0f : 180.0f);
+    }
+    Skeleton k = buildSkeleton(pos, yaw, d.scale, pose);
+    const Look& L = d.look;
+
+    // Alla morte il corpo passa alla simulazione fisica.
+    float sink = 0;
+    if (a.state == ST_DEAD) {
+        if (!doll.active) doll.start(k, d.scale, a.push * 0.8f - yawDir(yaw) * 1.6f + Vec3(0, 0.6f, 0));
+        for (int i = 0; i < steps; i++) doll.step(g.world);
+        if (index != 0 && t > 4.0f) sink = (t - 4.0f) * 0.4f * d.scale;
+        k = doll.skeleton(sink, saturate(g.cosmetics.accumulator / kStep));
+    } else {
+        doll.active = false;
+    }
+
+    // Le armature di metallo riflettono; vesti, giacche e marmo no.
+    const bool marble = a.kind == K_BRUTE;
+    const bool metalArmor = !L.robe && a.kind != K_HOLLOW && a.kind != K_ELIA && !marble;
+    const MatId armorMat = marble ? MAT_MARBLE : metalArmor ? MAT_METAL : (L.robe ? MAT_CLOTH : MAT_LEATHER);
+    Vec3 cloth_ = L.cloth, jacket = L.armor;
+    if (a.kind == K_HOLLOW) {
+        // Gli Scordati erano gente qualunque: ognuno ha i suoi vestiti.
+        static const Vec3 coats[5] = {{0.20f, 0.27f, 0.42f}, {0.42f, 0.14f, 0.12f}, {0.20f, 0.30f, 0.22f},
+                                      {0.34f, 0.32f, 0.30f}, {0.52f, 0.40f, 0.18f}};
+        const int pick = (int)(std::fabs(a.home.x * 3.1f + a.home.z * 1.7f)) % 5;
+        jacket = coats[pick];
+        cloth_ = coats[(pick + 3) % 5] * 0.6f;
+    }
+    const Vec3 armor = metalArmor ? jacket * 1.6f : marble ? jacket : jacket * 1.15f;
+    const float flash = a.flash * 30.0f;
+    auto part = [&](MeshId id, const Mat4& bone, const Vec3& off, const Vec3& size, const Vec3& color, MatId mat,
+                    float rough = -1.0f) { r.draw(id, scaling(size) * translation(off) * bone, color, Material(mat, flash, rough)); };
+    auto shine = [&](const Mat4& bone, const Vec3& off, float size, const Vec3& color, float intensity) {
+        r.glow(MESH_SPHERE, scaling({size, size, size}) * translation(off) * bone, color, intensity);
+    };
+
+    const int skin = g.settings.gfx.sculpted ? gSculpted.pick(a) : -1;
+    if (skin >= 0) {
+        Mat4 bones[kBones];
+        skeletonBones(k, bones);
+        for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
+        r.skinned(skin, bones, nullptr, flash);
+        if (gSculpted.eyeGlow[a.kind] > 0 && a.alive()) {
+            const float glow = gSculpted.eyeGlow[a.kind] * (a.kind == K_CONTE && a.phase ? 1.6f : 1.0f);
+            for (const Vec3* eye : {&gSculpted.eyeR[a.kind], &gSculpted.eyeL[a.kind]})
+                shine(k.head, *eye + Vec3(0, 0, 0.012f), 0.014f, gSculpted.eyeColour[a.kind], glow);
+        }
+        if (L.head == HD_VEIL)
+            r.glow(MESH_RING, scaling({0.72f, 1, 0.72f}) * rotX(PI * 0.5f) * translation({0, 0.20f, -0.19f}) * k.head, L.trim, 1.6f);
+        if (L.head == HD_HORNS)
+            for (float s : {-1.0f, 1.0f}) {
+                r.draw(MESH_CONE, scaling({0.075f, 0.28f, 0.075f}) * rotZ(-s * 1.15f) * translation({s * 0.20f, 0.215f, 0}) * k.head,
+                       {0.72f, 0.66f, 0.52f}, Material(marble ? MAT_MARBLE : MAT_BONE, flash));
+                r.draw(MESH_CONE, scaling({0.05f, 0.20f, 0.05f}) * rotZ(-s * 0.15f) * translation({s * 0.315f, 0.345f, 0}) * k.head,
+                       {0.62f, 0.56f, 0.44f}, Material(marble ? MAT_MARBLE : MAT_BONE, flash));
+            }
+    } else {
+    // Corpo
+    if (L.robe) {
+        part(MESH_SKIRT, k.root, {0, -0.44f, 0}, {0.78f, 0.98f, 0.66f}, cloth_, MAT_CLOTH);
+        part(MESH_CYL, k.root, {0, -0.90f, 0}, {0.79f, 0.05f, 0.67f}, L.trim * 0.8f, MAT_GOLD);
+    } else {
+        for (int side = 0; side < 2; side++) {
+            const Mat4& hip = side ? k.hipL : k.hipR;
+            const Mat4& kn = side ? k.knL : k.knR;
+            part(MESH_LIMB, hip, {0, -0.22f, 0}, {0.22f, 0.52f, 0.22f}, cloth_, MAT_CLOTH);
+            part(MESH_LIMB, kn, {0, -0.21f, 0}, {0.18f, 0.46f, 0.18f}, armor * 0.92f, armorMat);
+            part(MESH_SPHERE, kn, {0, 0, 0.03f}, {0.14f, 0.16f, 0.14f}, armor, armorMat);
+            part(MESH_BOOT, kn, {0, -0.43f, 0.035f}, {0.17f, 0.17f, 0.29f}, kDarkLeather, MAT_LEATHER);
+            part(MESH_CYL, kn, {0, -0.29f, 0}, {0.165f, 0.035f, 0.165f}, kDarkLeather, MAT_LEATHER);
+        }
+        // Falda della sopravveste.
+        part(MESH_SKIRT, k.root, {0, -0.17f, 0}, {0.46f, 0.36f, 0.36f}, cloth_, MAT_CLOTH);
+    }
+    part(MESH_PELVIS, k.root, {0, 0.0f, 0}, {0.35f, 0.20f, 0.25f}, cloth_, MAT_CLOTH);
+    part(MESH_CYL, k.root, {0, 0.085f, 0}, {0.37f, 0.07f, 0.27f}, kDarkLeather, MAT_LEATHER);
+    part(MESH_BOX, k.root, {0, 0.085f, 0.138f}, {0.075f, 0.065f, 0.02f}, L.trim, MAT_GOLD);
+    part(MESH_LIMB, k.torso, {0, 0.17f, 0}, {0.36f, 0.32f, 0.25f}, cloth_, MAT_CLOTH);
+    part(MESH_CHEST, k.torso, {0, 0.39f, 0}, {0.54f, 0.45f, 0.35f}, armor, armorMat);
+    part(MESH_CYL, k.torso, {0, 0.61f, 0}, {0.19f, 0.065f, 0.19f}, armor * 0.9f, armorMat);
+    if (metalArmor && a.kind != K_KNIGHT) part(MESH_SPHERE, k.torso, {0, 0.45f, 0.175f}, {0.09f, 0.09f, 0.04f}, L.trim, MAT_GOLD);
+    if (a.kind == K_KNIGHT) {   // la croce di Santo Stefano sul petto
+        part(MESH_BOX, k.torso, {0, 0.40f, 0.178f}, {0.055f, 0.24f, 0.012f}, {0.75f, 0.05f, 0.04f}, MAT_CLOTH);
+        part(MESH_BOX, k.torso, {0, 0.42f, 0.178f}, {0.20f, 0.055f, 0.012f}, {0.75f, 0.05f, 0.04f}, MAT_CLOTH);
+    }
+    if (a.kind == K_CAMPIONE) {   // le fasce delle due parti del Gioco: Tramontana e Mezzogiorno
+        part(MESH_BOX, k.torso, {-0.09f, 0.36f, 0.180f}, {0.10f, 0.34f, 0.012f}, {0.75f, 0.06f, 0.04f}, MAT_CLOTH);
+        part(MESH_BOX, k.torso, {0.09f, 0.36f, 0.180f}, {0.10f, 0.34f, 0.012f}, {0.06f, 0.18f, 0.70f}, MAT_CLOTH);
+    }
+
+    // Testa
+    part(MESH_CYL, k.head, {0, 0.02f, 0}, {0.11f, 0.11f, 0.11f}, L.skin, MAT_SKIN);
+    if (L.head != HD_HELM) part(MESH_HEAD, k.head, {0, 0.14f, 0}, {0.23f, 0.28f, 0.25f}, L.skin, MAT_SKIN);
+    auto eyes = [&](const Vec3& color, float intensity) {
+        for (float s : {-0.043f, 0.043f}) shine(k.head, {s, 0.155f, 0.115f}, 0.028f, color, intensity);
+    };
+    switch (L.head) {
+    case HD_HELM:
+        part(MESH_HELM, k.head, {0, 0.165f, 0}, {0.30f, 0.37f, 0.32f}, armor, MAT_METAL);
+        part(MESH_BOX, k.head, {0, 0.155f, 0.155f}, {0.19f, 0.024f, 0.02f}, kSlit, MAT_PLAIN);
+        for (float s : {-0.045f, 0.0f, 0.045f})
+            part(MESH_BOX, k.head, {s, 0.075f, 0.142f}, {0.012f, 0.07f, 0.012f}, kSlit, MAT_PLAIN);
+        part(MESH_BOX, k.head, {0, 0.215f, 0.162f}, {0.022f, 0.10f, 0.012f}, L.trim, MAT_GOLD);
+        part(MESH_BOX, k.head, {0, 0.352f, -0.02f}, {0.028f, 0.06f, 0.24f}, L.trim, MAT_GOLD);
+        break;
+    case HD_HOOD:
+        part(MESH_HOOD, k.head, {0, 0.155f, -0.012f}, {0.36f, 0.42f, 0.36f}, cloth_, MAT_CLOTH);
+        eyes(L.trim, 2.5f);
+        break;
+    case HD_BARE:
+        part(MESH_ROCK, k.head, {0, 0.25f, -0.035f}, {0.25f, 0.13f, 0.26f}, {0.22f, 0.19f, 0.15f}, MAT_LEATHER, 0.9f);
+        part(MESH_BOX, k.head, {0, 0.063f, 0.112f}, {0.085f, 0.022f, 0.02f}, kSlit, MAT_PLAIN);
+        eyes({0.9f, 0.75f, 0.35f}, 1.6f);
+        break;
+    case HD_CROWN:
+        part(MESH_CYL, k.head, {0, 0.265f, 0}, {0.26f, 0.065f, 0.28f}, L.trim, MAT_GOLD);
+        for (int i = 0; i < 8; i++) {
+            float ang = i * TAU / 8.0f;
+            part(MESH_CONE, k.head, {std::sin(ang) * 0.115f, 0.35f, std::cos(ang) * 0.125f}, {0.042f, i % 2 ? 0.09f : 0.14f, 0.042f},
+                 L.trim, MAT_GOLD);
+        }
+        part(MESH_CONE, k.head, {0, -0.04f, 0.095f}, {0.17f, -0.24f, 0.08f}, {0.62f, 0.62f, 0.66f}, MAT_CLOTH);
+        eyes({1.0f, 0.3f, 0.1f}, a.phase ? 5.0f : 2.5f);
+        break;
+    case HD_HORNS:
+        part(MESH_HELM, k.head, {0, 0.19f, -0.01f}, {0.29f, 0.28f, 0.31f}, armor, armorMat);
+        for (float s : {-1.0f, 1.0f}) {
+            r.draw(MESH_CONE, scaling({0.085f, 0.30f, 0.085f}) * rotZ(-s * 1.15f) * translation({s * 0.22f, 0.28f, 0}) * k.head,
+                   {0.72f, 0.66f, 0.52f}, Material(MAT_BONE, flash));
+            r.draw(MESH_CONE, scaling({0.055f, 0.22f, 0.055f}) * rotZ(-s * 0.15f) * translation({s * 0.34f, 0.42f, 0}) * k.head,
+                   {0.62f, 0.56f, 0.44f}, Material(MAT_BONE, flash));
+        }
+        eyes({1.0f, 0.45f, 0.15f}, 2.2f);
+        break;
+    case HD_VEIL:
+        part(MESH_HOOD, k.head, {0, 0.16f, -0.02f}, {0.37f, 0.46f, 0.38f}, cloth_, MAT_CLOTH);
+        eyes(L.trim, 3.5f);
+        r.glow(MESH_RING, scaling({0.72f, 1, 0.72f}) * rotX(PI * 0.5f) * translation({0, 0.24f, -0.19f}) * k.head, L.trim, 1.6f);
+        break;
+    case HD_HUMAN:
+        part(MESH_SPHERE, k.head, {0, 0.215f, -0.025f}, {0.265f, 0.215f, 0.285f}, L.hair, MAT_LEATHER, 0.85f);
+        for (float s : {-0.043f, 0.043f}) {
+            part(MESH_SPHERE, k.head, {s, 0.155f, 0.112f}, {0.026f, 0.019f, 0.014f}, {0.05f, 0.03f, 0.02f}, MAT_PLAIN);
+            part(MESH_BOX, k.head, {s, 0.185f, 0.115f}, {0.05f, 0.012f, 0.012f}, L.hair, MAT_LEATHER, 0.9f);
+        }
+        part(MESH_BOX, k.head, {0, 0.072f, 0.110f}, {0.055f, 0.012f, 0.012f}, L.skin * 0.55f, MAT_SKIN);
+        if (L.beard > 0) {
+            part(MESH_CONE, k.head, {0, 0.055f - L.beard * 0.75f, 0.082f}, {0.17f, -L.beard * 1.5f, 0.085f}, L.hair, MAT_CLOTH);
+            part(MESH_BOX, k.head, {0, 0.090f, 0.118f}, {0.085f, 0.022f, 0.025f}, L.hair, MAT_LEATHER, 0.9f);
+        } else {   // capelli lunghi
+            part(MESH_LIMB, k.head, {0, 0.02f, -0.095f}, {0.24f, 0.40f, 0.15f}, L.hair, MAT_LEATHER, 0.85f);
+            for (float s : {-0.105f, 0.105f}) part(MESH_LIMB, k.head, {s, 0.08f, -0.01f}, {0.07f, 0.28f, 0.11f}, L.hair, MAT_LEATHER, 0.85f);
+        }
+        break;
+    }
+    // Braccia
+    for (int side = 0; side < 2; side++) {
+        const Mat4& sh = side ? k.shL : k.shR;
+        const Mat4& el = side ? k.elL : k.elR;
+        const Mat4& hand = side ? k.handL : k.handR;
+        part(MESH_LIMB, sh, {0, -0.16f, 0}, {0.155f, 0.37f, 0.155f}, L.robe ? cloth_ : armor * 0.85f, L.robe ? MAT_CLOTH : armorMat);
+        part(MESH_SPHERE, el, {0, 0, 0}, {0.115f, 0.115f, 0.115f}, armor, armorMat);
+        part(MESH_LIMB, el, {0, -0.14f, 0}, {0.125f, 0.30f, 0.125f}, L.robe ? cloth_ : cloth_, MAT_CLOTH);
+        part(MESH_LIMB, el, {0, -0.18f, 0}, {0.138f, -0.20f, 0.138f}, armor, armorMat);
+        part(MESH_GAUNTLET, hand, {0, -0.015f, 0}, {0.095f, 0.13f, 0.11f}, L.robe ? L.skin : kDarkLeather, L.robe ? MAT_SKIN : MAT_LEATHER);
+        if (L.pauldrons) {
+            float s = side ? -1.0f : 1.0f;
+            part(MESH_PAULDRON, sh, {s * 0.045f, -0.005f, 0}, {0.27f, 0.24f, 0.29f}, armor, armorMat);
+            part(MESH_CYL, sh, {s * 0.045f, -0.115f, 0}, {0.235f, 0.022f, 0.25f}, L.trim, MAT_GOLD);
+        }
+    }
+    }   // fine del corpo a pezzi
+
+    if (a.kind == K_GALILEO) {   // gorgiera bianca e la lampada del Duomo nella mano sinistra
+        part(MESH_CYL, k.torso, {0, 0.625f, 0.005f}, {0.27f, 0.04f, 0.26f}, {0.92f, 0.90f, 0.86f}, MAT_CLOTH);
+        part(MESH_CYL, k.handL, {0, -0.09f, 0.02f}, {0.02f, 0.14f, 0.02f}, kBronze, MAT_GOLD);
+        part(MESH_CYL, k.handL, {0, -0.17f, 0.02f}, {0.17f, 0.035f, 0.17f}, kBronze, MAT_GOLD);
+        part(MESH_CYL, k.handL, {0, -0.33f, 0.02f}, {0.14f, 0.03f, 0.14f}, kBronze, MAT_GOLD);
+        shine(k.handL, {0, -0.25f, 0.02f}, 0.11f, {0.45f, 0.75f, 1.0f}, 5.0f);
+        r.light(transformPoint({0, -0.25f, 0.02f}, k.handL), {0.9f, 1.6f, 2.8f}, 6.0f);
+        for (int i = 0; i < 10; i++) {   // e un eco: brilla
+            const float u = std::fmod(g.time * 0.23f + i * 0.1f, 1.0f);
+            r.particle(pos + Vec3(std::sin(i * 2.4f + g.time * 0.4f) * 0.55f, u * 2.0f, std::cos(i * 2.4f + g.time * 0.4f) * 0.55f),
+                       0.06f, {0.5f, 0.8f, 1.0f}, (1 - u) * u * 2.5f, true);
+        }
+    }
+
+    // Mantello (o lungo velo) simulato.
+    if (L.cape || L.head == HD_VEIL) {
+        const bool veil = L.head == HD_VEIL;
+        float s = d.scale;
+        if (cloth.p.empty()) {
+            if (veil) cloth.init(8, 12, 0.30f * s, 0.80f * s, 1.45f * s);
+            else cloth.init(8, 12, 0.42f * s, 0.78f * s, 1.12f * s);
+        }
+        auto at = [](const Mat4& m, const Vec3& v) { return transformPoint(v, m); };
+        Vec3 left = veil ? at(k.head, {-0.13f, 0.27f, -0.12f}) : at(k.torso, {-0.21f, 0.55f, -0.17f});
+        Vec3 right = veil ? at(k.head, {0.13f, 0.27f, -0.12f}) : at(k.torso, {0.21f, 0.55f, -0.17f});
+        Vec3 back = normalize(at(k.torso, {0, 0, -1}) - at(k.torso, {0, 0, 0}));
+        Capsule caps[5] = {
+            {at(k.root, {0, -0.05f, 0}), at(k.torso, {0, 0.45f, 0}), 0.21f * s},
+            {at(k.hipR, {0, 0, 0}), at(k.knR, {0, 0, 0}), 0.14f * s},
+            {at(k.knR, {0, 0, 0}), at(k.knR, {0, -0.45f, 0}), 0.12f * s},
+            {at(k.hipL, {0, 0, 0}), at(k.knL, {0, 0, 0}), 0.14f * s},
+            {at(k.knL, {0, 0, 0}), at(k.knL, {0, -0.45f, 0}), 0.12f * s},
+        };
+        Vec3 wind = Vec3(0.9f, 0, 0.5f) * (1.0f + std::sin(g.time * 1.7f + a.home.x)) + back * 0.8f;
+        float floor = g.world.ground(pos.x, pos.z) - sink;
+        for (int i = 0; i < steps; i++) cloth.step(left, right, back, wind, caps, 5, a.state == ST_DEAD ? nullptr : &k.torso, floor);
+        static MeshData mesh;
+        mesh.v.clear();
+        mesh.i.clear();
+        cloth.build(mesh, cloth_, MAT_CLOTH, cloth.ready ? (left + right) * 0.5f - cloth.anchor : Vec3());
+        r.dynamicMesh(mesh);
+    }
+    if (L.shield) {
+        part(MESH_SHIELD, k.elL, {-0.105f, -0.17f, 0.02f}, {0.09f, 0.66f, 0.46f}, armor, MAT_METAL);
+        part(MESH_BOX, k.elL, {-0.150f, -0.17f, 0.02f}, {0.012f, 0.50f, 0.035f}, L.trim, MAT_GOLD);
+        part(MESH_BOX, k.elL, {-0.150f, -0.06f, 0.02f}, {0.012f, 0.035f, 0.34f}, L.trim, MAT_GOLD);
+        part(MESH_SPHERE, k.elL, {-0.158f, -0.06f, 0.02f}, {0.05f, 0.12f, 0.12f}, L.trim, MAT_GOLD);
+    }
+
+    // Galileo, il Conte e la gente del laboratorio non impugnano armi.
+    if (a.kind == K_GALILEO || a.kind == K_UGOLINO || a.kind == K_ELIA || a.kind == K_GHELARDI) return;
+
+    // Arma (si estende lungo +Z nel sistema della mano)
+    const Mat4& h = k.handR;
+    float len = weaponLength(d.weapon);
+    Mat4 alongZ = rotX(PI * 0.5f) * h;   // l'asse Y delle primitive diventa +Z
+    const MatId blade_ = skin >= 0 ? MAT_STEEL : MAT_METAL;   // accanto all'acciaio scolpito la lamiera stona
+    auto along = [&](MeshId id, float z, float thickness, float length_, const Vec3& color, MatId mat) {
+        part(id, alongZ, {0, z, 0}, {thickness, length_, thickness}, color, mat);
+    };
+    float orbZ = 0;
+    switch (d.weapon) {
+    case WP_SWORD:
+    case WP_GREATSWORD: {
+        float wdt = d.weapon == WP_GREATSWORD ? 0.15f : 0.085f;
+        along(MESH_CYL, -0.03f, 0.042f, 0.26f, kDarkLeather, MAT_LEATHER);
+        part(MESH_SPHERE, h, {0, 0, -0.175f}, {0.07f, 0.07f, 0.07f}, L.trim, MAT_GOLD);
+        part(MESH_BOX, h, {0, 0, 0.115f}, {0.05f, wdt * 3.2f, 0.038f}, L.trim, MAT_GOLD);
+        for (float s : {-1.0f, 1.0f}) part(MESH_SPHERE, h, {0, s * wdt * 1.6f, 0.115f}, {0.055f, 0.055f, 0.055f}, L.trim, MAT_GOLD);
+        float blade = len - 0.13f;
+        part(MESH_BLADE, alongZ, {0, 0.13f + blade * 0.5f, 0}, {0.024f, blade, wdt}, kSteel, blade_, 0.2f);
+        break;
+    }
+    case WP_HALBERD:
+        along(MESH_CYL, len * 0.5f - 0.45f, 0.052f, len + 0.7f, kWoodTint, MAT_WOOD);
+        r.draw(MESH_BLADE, scaling({0.035f, 0.40f, 0.36f}) * rotZ(PI) * translation({0, -0.20f, len - 0.28f}) * h, kSteel,
+               Material(MAT_METAL, flash, 0.28f));
+        r.draw(MESH_BLADE, scaling({0.035f, 0.18f, 0.12f}) * translation({0, 0.11f, len - 0.28f}) * h, kSteel,
+               Material(MAT_METAL, flash, 0.28f));
+        part(MESH_BLADE, alongZ, {0, len + 0.10f, 0}, {0.04f, 0.42f, 0.10f}, kSteel, MAT_METAL, 0.25f);
+        along(MESH_CYL, len - 0.28f, 0.08f, 0.20f, kBlackIron, MAT_METAL);
+        break;
+    case WP_MACE:
+        along(MESH_CYL, len * 0.4f - 0.05f, 0.065f, len * 0.9f, kWoodTint, MAT_WOOD);
+        part(MESH_ROCK3, h, {0, 0, len - 0.1f}, {0.34f, 0.34f, 0.34f}, kBlackIron, MAT_METAL);
+        for (int i = 0; i < 6; i++) {
+            float ang = i * TAU / 6.0f;
+            r.draw(MESH_CONE, scaling({0.07f, 0.16f, 0.07f}) * translation({0, 0.20f, 0}) * rotZ(ang) * translation({0, 0, len - 0.1f}) * h,
+                   kSteel, Material(MAT_METAL, flash));
+        }
+        break;
+    case WP_STAFF:
+        along(MESH_CYL, len * 0.5f - 0.4f, 0.05f, len + 0.7f, kWoodTint, MAT_BARK);
+        part(MESH_RING, h, {0, 0, len + 0.1f}, {0.3f, 1, 0.3f}, L.trim, MAT_GOLD);
+        for (float s : {-1.0f, 1.0f})
+            r.draw(MESH_CONE, scaling({0.03f, 0.22f, 0.03f}) * rotZ(-s * 0.6f) * translation({s * 0.09f, 0.09f, len + 0.1f}) * h,
+                   L.trim, Material(MAT_GOLD, flash));
+        orbZ = len + 0.1f;
+        break;
+    }
+    if (orbZ > 0 && a.alive()) {
+        float pulse = 1.0f + 0.15f * std::sin(g.time * 5.0f);
+        bool casting = a.state == ST_ATTACK;
+        shine(h, {0, 0, orbZ}, (casting ? 0.24f : 0.13f) * pulse, L.trim, casting ? 6.0f : 3.0f);
+        r.light(transformPoint({0, 0, orbZ}, h), L.trim * (casting ? 3.0f : 1.4f), 4.0f * d.scale);
+    }
+    Vec3 base = transformPoint({0, 0, 0.2f}, h), tip = transformPoint({0, 0, len}, h);
+    // La lama del Vegliante si accende mentre carica (oro) o dopo una schivata perfetta (azzurro).
+    if (index == 0 && a.alive()) {
+        const bool charging = a.state == ST_ATTACK && g.charge > 0.05f;
+        const bool charged = a.state == ST_ATTACK && a.attack == PA_CHARGED;
+        const bool boosted = g.boostTime > 0 || (a.state == ST_ATTACK && g.attackBoost > 1);
+        if (charging || charged || boosted) {
+            const float k0 = charged ? 1.0f : (charging ? saturate(g.charge / kChargeNeeded) : 0.6f);
+            const Vec3 glowColor = charging || charged ? Vec3(1.0f, 0.68f, 0.22f) : Vec3(0.45f, 0.75f, 1.0f);
+            const float power = (charged || g.charge >= kChargeNeeded) ? 2.6f : 1.2f;
+            r.glow(MESH_BOX, scaling({0.045f, 0.14f, len - 0.2f}) * translation({0, 0, len * 0.5f + 0.1f}) * h, glowColor, power * k0);
+            r.light(lerp3(base, tip, 0.6f), glowColor * (2.0f * k0), 4.0f);
+        }
+    }
+    // Il re in seconda fase impugna una lama di fuoco.
+    if (a.kind == K_PENDENTE && a.phase && a.alive()) {
+        r.glow(MESH_BOX, scaling({0.07f, 0.24f, len - 0.2f}) * translation({0, 0, len * 0.5f + 0.1f}) * h, {1.0f, 0.35f, 0.05f}, 3.5f);
+        for (int i = 0; i < 12; i++) {
+            float u = std::fmod(g.time * 1.7f + i * 0.083f, 1.0f);
+            Vec3 p = lerp3(base, tip, (i + 0.5f) / 12.0f) + Vec3(0, u * 0.7f, 0);
+            r.particle(p, 0.42f * (1 - u), {1.0f, 0.4f, 0.06f}, 0.9f * (1 - u), true);
+        }
+        r.light(lerp3(base, tip, 0.6f), {4.0f, 1.5f, 0.3f}, 9.0f);
+    }
+
+    // Avvisi leggibili per gli attacchi che non si possono deviare o parare.
+    if (a.state == ST_ATTACK && a.attack >= 0) {
+        const Attack& atk = d.attacks[a.attack];
+        float u = saturate(t / atk.windup);
+        if (index != 0 && (atk.flags & AF_UNPARRYABLE) && t < atk.windup) {
+            shine(h, {0, 0, len * 0.6f}, 0.35f * u * (1.0f + 0.2f * std::sin(g.time * 30.0f)), {1.0f, 0.12f, 0.08f}, 5.0f);
+            r.light(lerp3(base, tip, 0.6f), Vec3(3.0f, 0.3f, 0.2f) * u, 5.0f * d.scale);
+        }
+        float ground = pos.y - a.air + 0.06f;
+        if (atk.type == AT_NOVA && t < atk.windup) {
+            float dia = atk.radius * 2.0f;
+            r.glow(MESH_RING, scaling({dia, 1, dia}) * translation({pos.x, ground, pos.z}), {1.0f, 0.25f, 0.1f}, 1.4f);
+            r.glow(MESH_DISC, scaling({dia * u, 1, dia * u}) * translation({pos.x, ground + 0.01f, pos.z}), {1.0f, 0.25f, 0.1f}, 0.35f);
+        }
+        if (atk.type == AT_LEAP && a.sweeping && !a.fired2) {
+            float dia = atk.radius * 2.0f;
+            r.glow(MESH_RING, scaling({dia, 1, dia}) * translation({a.leapTo.x, g.world.ground(a.leapTo.x, a.leapTo.z) + 0.07f, a.leapTo.z}),
+                   {1.0f, 0.25f, 0.1f}, 2.0f);
+        }
+    }
+    // Fiala di rugiada
+    if (a.state == ST_HEAL) {
+        shine(k.handL, {0, -0.05f, 0.03f}, 0.14f, {0.4f, 1.0f, 0.6f}, 4.0f);
+        r.light(transformPoint({0, 0, 0}, k.handL), {0.5f, 1.6f, 0.9f}, 3.0f);
+    }
+}
+
+// Il tempo del mondo: fermo alle 21:17 finche un finale non lo libera.
+static bool timeFlows(const Game& g) { return g.mode == M_ENDING && g.story.ending != END_CYCLE; }
+
+static void drawTower(Game& g, Renderer& r) {
+    const World& w = g.world;
+    // Pende piu di quanto dovrebbe. Nel vero finale, per un istante, e dritta.
+    float tilt = 5.5f * DEG;
+    if (g.mode == M_ENDING) {
+        if (g.story.ending == END_GIFT) tilt *= 1.0f - (smooth01((g.endTime - 9.0f) / 2.0f) - smooth01((g.endTime - 15.0f) / 2.5f));
+        if (g.story.ending == END_CYCLE) tilt += smooth01((g.endTime - 5.0f) / 2.0f) * 1.6f * DEG;
+    }
+    const Mat4 lean = rotZ(-tilt) * translation(w.towerBase);
+    for (const TowerPart& p : w.tower) {
+        if (p.glow > 0) r.glow(p.mesh, p.local * lean, p.tint, p.glow);
+        else r.draw(p.mesh, p.local * lean, p.tint, Material(p.mat));
+    }
+}
+
+static float hashF(int n) {
+    const float v = std::sin(n * 127.1f) * 43758.547f;
+    return v - std::floor(v);
+}
+
+static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
+    const World& w = g.world;
+    const Material gold(MAT_GOLD);
+    const bool preBlast = g.mode == M_INTRO && g.introShot < kIntroBlast;
+
+    // Il Pendolo ai piedi della Torre.
+    {
+        float amp = 0.42f;
+        if (g.mode == M_ENDING)
+            amp = g.story.ending == END_CYCLE ? 0.42f + smooth01(g.endTime / 8.0f) * 0.5f : 0.42f * maxf(0.0f, 1.0f - g.endTime / 7.0f);
+        const float swing = std::sin(g.time * 1.55f) * amp;
+        const Vec3 pivot = w.bellPos + Vec3(0, 5.2f, 0);
+        const Mat4 arm = rotZ(swing) * translation(pivot);
+        r.draw(MESH_CYL, scaling({0.08f, 3.5f, 0.08f}) * translation({0, -1.75f, 0}) * arm, kBronze, gold);
+        r.draw(MESH_SPHERE, scaling({1.1f, 1.1f, 1.1f}) * translation({0, -3.7f, 0}) * arm, kBronze * 1.2f,
+               Material(MAT_GOLD, 0.0f, 0.22f));
+        r.draw(MESH_CONE, scaling({0.34f, -0.5f, 0.34f}) * translation({0, -4.45f, 0}) * arm, kBronze, gold);
+        const Vec3 bob = transformPoint({0, -3.7f, 0}, arm);
+        if (g.bossDead[2]) {
+            r.particle(bob, 3.2f, {1.0f, 0.75f, 0.35f}, 0.35f, true);
+            r.light(bob, {3.0f, 2.2f, 0.9f}, 12.0f);
+        }
+    }
+
+    // Frammenti del diario: un foglio che galleggia.
+    for (const NoteSpot& n : w.notes) {
+        if (length(n.pos - cam.eye) > 45.0f || g.mode == M_TITLE || g.mode == M_INTRO) continue;
+        const bool read = g.story.hasNote(n.id);
+        const Vec3 p = n.pos + Vec3(0, 1.0f + 0.07f * std::sin(g.time * 2.0f + n.id), 0);
+        r.draw(MESH_BOX, scaling({0.30f, 0.40f, 0.015f}) * rotZ(0.1f) * rotY(g.time * 0.9f + n.id) * translation(p),
+               {0.95f, 0.88f, 0.68f}, Material(MAT_BONE, read ? 0.15f : 1.0f));
+        if (!read) {
+            r.particle(p, 0.85f, {1.0f, 0.85f, 0.45f}, 0.45f, true);
+            r.light(p, {1.0f, 0.8f, 0.4f}, 3.0f);
+        }
+    }
+
+    // La bambina: una sagoma di luce che svanisce quando ci si avvicina.
+    for (int i = 0; i < 4; i++) {
+        const float a = g.story.hasSeen(SEEN_GHOST0 + i) ? g.ghostFade[i] / 1.6f : 1.0f;
+        const Vec3 p = w.ghostSpots[i];
+        if (a <= 0 || g.mode == M_TITLE || g.mode == M_INTRO || length(p - cam.eye) > 55.0f) continue;
+        const Vec3 c = p + Vec3(0, 0.03f * std::sin(g.time * 1.8f), 0);
+        const Vec3 tint(0.75f, 0.85f, 1.0f);
+        r.glow(MESH_CONE, scaling({0.52f, 0.70f, 0.40f}) * translation(c + Vec3(0, 0.55f, 0)), tint, 0.55f * a);
+        r.glow(MESH_CYL, scaling({0.24f, 0.34f, 0.17f}) * translation(c + Vec3(0, 0.87f, 0)), tint, 0.55f * a);
+        r.glow(MESH_SPHERE, scaling({0.25f, 0.27f, 0.25f}) * translation(c + Vec3(0, 1.19f, 0)), tint, 0.75f * a);
+        r.glow(MESH_SPHERE, scaling({0.28f, 0.34f, 0.18f}) * translation(c + Vec3(0, 1.20f, 0.07f)), tint, 0.25f * a);
+        for (float s : {-0.09f, 0.09f}) r.glow(MESH_CYL, scaling({0.09f, 0.42f, 0.09f}) * translation(c + Vec3(s, 0.21f, 0)), tint, 0.45f * a);
+        for (float s : {-0.19f, 0.19f})
+            r.glow(MESH_CYL, scaling({0.07f, 0.38f, 0.07f}) * rotZ(s * 1.6f) * translation(c + Vec3(s, 0.84f, 0)), tint, 0.45f * a);
+        r.particle(c + Vec3(0, 0.8f, 0), 1.8f, {0.5f, 0.65f, 1.0f}, 0.16f * a, true);
+        r.light(c + Vec3(0, 0.9f, 0), Vec3(0.7f, 0.9f, 1.4f) * a, 4.0f);
+    }
+
+    // I pezzi che l'esplosione ha staccato.
+    if (!preBlast)
+        for (const TowerPart& p : w.fallen) r.draw(p.mesh, p.local, p.tint, Material(p.mat));
+
+    // Il Pendolo del laboratorio, intatto e in moto fino all'esplosione.
+    const Vec3 lab = w.wreck + Vec3(0, 2.1f, 0);
+    if (preBlast) {
+        const float spin = g.introShot >= kIntroBlast - 1 ? 9.0f : 2.2f;
+        for (int i = 0; i < 3; i++) {
+            const float d = 4.6f - i * 0.8f, a = g.time * spin * (1.0f + i * 0.35f) + i;
+            r.glow(MESH_RING, scaling({d, 1, d}) * rotX(a) * rotY(a * 0.6f + i * 2.0f) * translation(lab), {0.35f, 0.75f, 1.0f}, 2.4f);
+        }
+        r.glow(MESH_SPHERE, scaling({0.7f, 0.7f, 0.7f}) * translation(lab), {0.7f, 0.9f, 1.0f}, 6.0f);
+        r.light(lab, {2.0f, 4.0f, 7.0f}, 16.0f);
+    } else if (length(lab - cam.eye) < 60.0f && g.mode != M_TITLE) {
+        // Dai rottami salgono ancora scintille.
+        for (int i = 0; i < 14; i++) {
+            const float u = std::fmod(g.time * 0.45f + hashF(i), 1.0f);
+            r.particle(lab + Vec3((hashF(i + 7) - 0.5f) * 3.0f, u * 2.2f - 1.0f, (hashF(i + 13) - 0.5f) * 3.0f), 0.09f, {0.4f, 0.8f, 1.0f},
+                       (1 - u), true);
+        }
+    }
+
+    // I fuochi d'artificio della Luminara, fermi a mezz'aria.
+    static const Vec3 bursts[7][2] = {
+        {{-30, 30, 132}, {1.0f, 0.55f, 0.2f}}, {{26, 37, 140}, {0.45f, 0.7f, 1.0f}}, {{4, 45, 158}, {1.0f, 0.35f, 0.45f}},
+        {{-52, 40, 175}, {0.5f, 1.0f, 0.55f}}, {{48, 29, 118}, {1.0f, 0.85f, 0.35f}}, {{-18, 52, 230}, {0.85f, 0.55f, 1.0f}},
+        {{38, 46, 250}, {1.0f, 0.6f, 0.25f}}};
+    for (int b = 0; b < 7; b++) {
+        float size = 1.0f, strength = 1.0f;
+        if (preBlast) {
+            size = smooth01(std::fmod(g.introTime * 0.5f + b * 0.29f, 1.0f));
+        } else if (timeFlows(g)) {   // il tempo riparte: i fuochi finiscono di esplodere e si spengono
+            const float u = std::fmod(g.endTime * 0.22f + b * 0.29f, 1.0f);
+            size = 0.3f + easeOut(u) * 0.9f;
+            strength = 1.0f - u * u;
+        }
+        for (int i = 0; i < 90; i++) {
+            const float cosv = hashF(b * 101 + i) * 2.0f - 1.0f, ang = hashF(b * 57 + i * 3) * TAU;
+            const float sinv = std::sqrt(maxf(0.0f, 1.0f - cosv * cosv));
+            const Vec3 dir(sinv * std::cos(ang), cosv, sinv * std::sin(ang));
+            const float reach = (5.5f + 2.5f * hashF(i + b)) * size;
+            const Vec3 end = bursts[b][0] + dir * reach - Vec3(0, reach * reach * 0.028f, 0);
+            const float shimmer = 0.75f + 0.25f * std::sin(g.time * 2.0f + i * 1.7f + b);
+            r.particle(end, 0.55f, bursts[b][1] * 2.2f, shimmer * strength, true);
+            r.particle(lerp3(bursts[b][0], end, 0.82f), 0.32f, bursts[b][1] * 1.6f, 0.6f * strength, true);
+        }
+    }
+
+    // Il mondo corrotto: pietre e tegole sospese, e crepe nell'aria.
+    const float mend = g.mode == M_ENDING && g.story.ending != END_CYCLE ? 1.0f - smooth01(g.endTime / 6.0f) : 1.0f;
+    if (mend > 0 && !preBlast) {
+        for (int i = 0; i < 90; i++) {
+            const float side = i % 2 ? 1.0f : -1.0f;
+            const Vec3 p(side * (9.0f + hashF(i) * 22.0f), 6.5f + hashF(i + 40) * 10.0f, 20.0f + i * 4.4f);
+            if (std::fabs(p.z - cam.eye.z) > 75.0f) continue;
+            const float size = (0.25f + hashF(i + 80) * 0.9f) * mend;
+            const float bob = std::sin(g.time * (0.3f + hashF(i + 5) * 0.4f) + i) * 0.45f;
+            r.draw(i % 3 ? MESH_ROCK3 : MESH_BOX, scaling({size, size * (i % 3 ? 0.8f : 0.18f), size * 0.8f}) * rotX(i * 1.3f + g.time * 0.05f) *
+                       rotY(i * 2.1f + g.time * 0.08f) * translation(p + Vec3(0, bob, 0)),
+                   i % 3 ? Vec3(0.62f, 0.58f, 0.54f) : Vec3(0.75f, 0.45f, 0.32f), Material(i % 3 ? MAT_RUIN : MAT_ROOF));
+            if (i % 5 == 0) r.particle(p + Vec3(0, bob - size, 0), 0.5f, {0.55f, 0.35f, 1.0f}, 0.4f, true);
+        }
+        static const Vec3 rifts[7] = {{-19, 5, 58}, {22, 6, 90}, {-20, 7, 126}, {13, 5, 190}, {-21, 6, 262}, {24, 6, 340}, {-15, 8, 398}};
+        for (int i = 0; i < 7; i++) {
+            const Vec3 p = rifts[i];
+            if (std::fabs(p.z - cam.eye.z) > 90.0f) continue;
+            const float pulse = 0.8f + 0.2f * std::sin(g.time * 3.0f + i);
+            for (int s = 0; s < 4; s++) {   // una fenditura spezzata
+                const float tilt = (hashF(i * 11 + s) - 0.5f) * 0.9f;
+                r.glow(MESH_SPHERE, scaling({0.10f * mend, 1.9f, 0.10f * mend}) * rotZ(tilt) *
+                           translation(p + Vec3((hashF(i * 5 + s) - 0.5f) * 0.9f, (s - 1.5f) * 1.5f, 0)),
+                       {0.55f, 0.30f, 1.0f}, 4.0f * pulse);
+            }
+            r.particle(p, 4.5f, {0.45f, 0.20f, 0.9f}, 0.20f * pulse * mend, true);
+            r.light(p, Vec3(1.4f, 0.7f, 3.0f) * mend, 9.0f);
+        }
+    }
+}
+
+static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int steps) {
+    if (g.mode == M_INTRO && g.introShot >= 2 && g.introShot < kIntroBlast) {   // al lavoro accanto alla macchina
+        struct Staff {
+            Kind kind;
+            Vec3 pos;
+            int slot;
+        };
+        for (const Staff& who : {Staff{K_ELIA, {3.0f, 0, 8.3f}, 0}, Staff{K_GHELARDI, {5.8f, 0, 6.3f}, 1}}) {
+            Vec3 p = who.pos;
+            p.y = g.world.ground(p.x, p.z);
+            const Vec3 to = g.world.wreck - who.pos;
+            Actor a = makeActor(who.kind, p, yawOf({to.x, 0, to.z}));
+            a.prevPos = p;
+            a.prevYaw = a.yaw;
+            drawActor(g, r, a, -1, g.cosmetics.npcCapes[who.slot], g.cosmetics.npcDoll, alpha, steps);
+        }
+    }
+    if (g.mode == M_TITLE || (g.mode == M_INTRO && g.introShot <= kIntroBlast)) return;
+    for (const Npc& n : g.npcs()) {
+        if (distXZ(n.pos, cam.eye) > 90.0f) continue;
+        const Kind kind = n.type == NPC_GALILEO ? K_GALILEO : n.type == NPC_KINZICA ? K_KINZICA : K_UGOLINO;
+        const int slot = n.type == NPC_KINZICA ? 3 : n.type == NPC_COUNT ? 4 : regionAt(n.pos.z);
+        Vec3 p = n.pos;
+        p.y = g.world.ground(p.x, p.z);
+        Actor a = makeActor(kind, p, n.yaw);
+        a.prevPos = p;
+        a.prevYaw = n.yaw;
+        if (n.type == NPC_COUNT) {   // vinto, seduto a terra
+            a.state = ST_REST;
+            a.t = 5.0f;
+        }
+        drawActor(g, r, a, -1, g.cosmetics.npcCapes[slot], g.cosmetics.npcDoll, alpha, steps);
+    }
+}
+
+static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps) {
+    const World& w = g.world;
+    const Material iron(MAT_METAL), gold(MAT_GOLD);
+
+    // Luci fisse e fiamme
+    for (size_t i = 0; i < w.lights.size(); i++) {
+        const StaticLight& l = w.lights[i];
+        if (length(l.pos - cam.eye) > 60.0f) continue;
+        float flick = 0.85f + 0.1f * std::sin(g.time * 11.0f + i * 1.7f) + 0.07f * std::sin(g.time * 23.0f + i);
+        r.light(l.pos, l.color * flick, l.radius);
+        if (l.flame > 0) {
+            Vec3 base = l.pos - Vec3(0, 0.42f, 0);
+            for (int j = 0; j < 8; j++) {
+                float u = std::fmod(g.time * 1.25f + j * 0.125f + i * 0.31f, 1.0f);
+                float ang = j * 2.4f + g.time * 1.5f;
+                Vec3 p = base + Vec3(std::sin(ang) * 0.17f * (1 - u), u * 0.95f, std::cos(ang) * 0.17f * (1 - u));
+                r.particle(p, 0.62f * (1 - u) + 0.10f, {3.2f, 1.05f + 0.6f * (1 - u), 0.16f}, (1 - u) * 0.9f, true);
+            }
+            r.glow(MESH_SPHERE, scaling({0.26f, 0.20f * flick, 0.26f}) * translation(base + Vec3(0, 0.08f, 0)), {1.0f, 0.45f, 0.08f}, 3.5f);
+        }
+    }
+
+    // Lanterne
+    for (size_t i = 0; i < w.lanterns.size(); i++) {
+        Vec3 p = w.lanterns[i].pos;
+        if (length(p - cam.eye) > 90.0f) continue;
+        bool lit = (g.lanternMask & (1u << i)) != 0;
+        r.draw(MESH_CYL, scaling({0.11f, 1.35f, 0.11f}) * translation(p + Vec3(0, 0.67f, 0)), kBlackIron, iron);
+        r.draw(MESH_CYL, scaling({0.55f, 0.12f, 0.55f}) * translation(p + Vec3(0, 0.06f, 0)), kBlackIron, iron);
+        r.draw(MESH_CYL, scaling({0.20f, 0.09f, 0.20f}) * translation(p + Vec3(0, 0.34f, 0)), kBronze, gold);
+        r.draw(MESH_BOX, scaling({0.36f, 0.05f, 0.36f}) * translation(p + Vec3(0, 1.36f, 0)), kBronze, gold);
+        r.draw(MESH_CONE, scaling({0.52f, 0.24f, 0.52f}) * translation(p + Vec3(0, 1.93f, 0)), kBronze, gold);
+        r.draw(MESH_SPHERE, scaling({0.09f, 0.12f, 0.09f}) * translation(p + Vec3(0, 2.08f, 0)), kBronze, gold);
+        for (float x : {-0.15f, 0.15f})
+            for (float z : {-0.15f, 0.15f})
+                r.draw(MESH_BOX, scaling({0.03f, 0.45f, 0.03f}) * translation(p + Vec3(x, 1.60f, z)), kBlackIron, iron);
+        Vec3 flame = p + Vec3(0, 1.58f, 0);
+        float pulse = 1.0f + 0.12f * std::sin(g.time * 4.0f + (float)i);
+        Vec3 color = lit ? Vec3(1.0f, 0.68f, 0.28f) : Vec3(0.55f, 0.20f, 0.08f);
+        r.glow(MESH_SPHERE, scaling(Vec3(0.20f, 0.28f, 0.20f) * pulse) * translation(flame), color, lit ? 5.5f : 1.5f);
+        r.particle(flame, (lit ? 1.5f : 0.6f) * pulse, color, lit ? 0.45f : 0.2f, true);
+        r.light(flame, color * (lit ? 2.8f : 0.7f), lit ? 10.0f : 4.0f);
+    }
+
+    // Barili, giare e le loro schegge
+    const Vec3 clay(0.62f, 0.36f, 0.24f);
+    for (size_t i = 0; i < w.props.size() && i < g.broken.size(); i++) {
+        const Prop& prop = w.props[i];
+        if (g.broken[i] || length(prop.pos - cam.eye) > 70.0f) continue;
+        const Vec3 p = prop.pos;
+        const float turn = (float)i * 1.3f;
+        if (prop.type == 0) {
+            r.draw(MESH_BARREL, scaling({0.72f, 1.0f, 0.72f}) * rotY(turn) * translation(p + Vec3(0, 0.49f, 0)), kWoodTint, Material(MAT_WOOD));
+            for (float y : {0.16f, 0.82f})
+                r.draw(MESH_CYL, scaling({0.685f, 0.055f, 0.685f}) * translation(p + Vec3(0, y, 0)), kBlackIron, iron);
+        } else {
+            r.draw(MESH_SPHERE, scaling({0.64f, 0.74f, 0.64f}) * translation(p + Vec3(0, 0.40f, 0)), clay, Material(MAT_BONE));
+            r.draw(MESH_CYL, scaling({0.30f, 0.06f, 0.30f}) * translation(p + Vec3(0, 0.03f, 0)), clay, Material(MAT_BONE));
+            r.draw(MESH_CYL, scaling({0.24f, 0.24f, 0.24f}) * translation(p + Vec3(0, 0.82f, 0)), clay, Material(MAT_BONE));
+            r.draw(MESH_CYL, scaling({0.38f, 0.055f, 0.38f}) * translation(p + Vec3(0, 0.96f, 0)), clay, Material(MAT_BONE));
+        }
+    }
+    for (const Debris& d : g.debris) {
+        if (length(d.pos - cam.eye) > 60.0f) continue;
+        const Vec3 size = d.size * minf(1.0f, d.life);
+        r.draw(MESH_BOX, scaling(size) * rotX(d.rot.x) * rotZ(d.rot.z) * rotY(d.rot.y) * translation(d.pos), d.type == 0 ? kWoodTint : clay,
+               Material(d.type == 0 ? MAT_WOOD : MAT_BONE));
+    }
+
+    // Muri di nebbia
+    static const Vec3 veilColor[3] = {{0.80f, 0.74f, 0.55f}, {0.80f, 0.28f, 0.22f}, {0.52f, 0.40f, 0.90f}};
+    for (int k = 0; k < 3; k++) {
+        if (g.bossDead[k]) continue;
+        const Arena& a = w.arenas[k];
+        float alpha = g.activeBoss == k ? 0.8f : 0.55f;
+        for (float side : {-1.0f, 1.0f}) {
+            float z = a.z + side * (a.radius - 0.35f);
+            // Se la nebbia sta fra la camera e il Vegliante diventa quasi trasparente.
+            float camSide = cam.eye.z - z, playerSide = g.player().pos.z - z;
+            float seeThrough = camSide * playerSide < 0 ? 0.07f : clampf(std::fabs(camSide) / 3.0f, 0.15f, 1.0f);
+            r.veil(scaling({9.4f, 7.0f, 0.4f}) * translation({a.x, 3.5f, z}), veilColor[k], alpha * seeThrough);
+        }
+    }
+
+    // Stendardi appesi alle aste
+    g.cosmetics.banners.resize(w.banners.size());
+    for (size_t i = 0; i < w.banners.size(); i++) {
+        const Banner& b = w.banners[i];
+        if (length(b.top - cam.eye) > 70.0f) continue;
+        Cloth& cloth = g.cosmetics.banners[i];
+        if (cloth.p.empty()) cloth.init(7, 12, 1.15f, 1.15f, 2.4f);
+        Vec3 side = yawRight(b.yaw) * 0.575f, face = yawDir(b.yaw);
+        Vec3 wind = face * (-1.6f - 1.2f * std::sin(g.time * 0.9f + b.top.z)) + side * (1.0f * std::sin(g.time * 1.3f + b.top.x));
+        for (int n = 0; n < steps; n++) cloth.step(b.top - side, b.top + side, -face, wind, nullptr, 0, nullptr, 0.0f);
+        static MeshData mesh;
+        mesh.v.clear();
+        mesh.i.clear();
+        // Sul ponte i colori delle due parti.
+        cloth.build(mesh, b.top.x < 0 ? Vec3(0.08f, 0.14f, 0.52f) : Vec3(0.55f, 0.08f, 0.07f), MAT_CLOTH);
+        r.dynamicMesh(mesh);
+    }
+
+    // Echi perduti
+    if (g.dropActive && g.mode != M_TITLE) {
+        Vec3 p = g.dropPos + Vec3(0, 0.55f + 0.1f * std::sin(g.time * 3.0f), 0);
+        r.glow(MESH_SPHERE, scaling({0.32f, 0.32f, 0.32f}) * translation(p), {0.45f, 0.9f, 1.0f}, 5.0f);
+        r.particle(p, 1.7f, {0.35f, 0.8f, 1.0f}, 0.5f, true);
+        for (int j = 0; j < 8; j++) {
+            float u = std::fmod(g.time * 0.6f + j * 0.125f, 1.0f);
+            r.particle(p + Vec3(std::sin(j * 2.1f + g.time) * 0.4f, u * 1.4f - 0.3f, std::cos(j * 2.1f + g.time) * 0.4f), 0.14f,
+                       {0.5f, 0.95f, 1.0f}, 1.0f - u, true);
+        }
+        r.light(p, {0.7f, 1.8f, 2.4f}, 6.0f);
+    }
+
+    // Proiettili
+    for (const Projectile& s : g.projectiles) {
+        if (s.style == 1) {
+            // Rintocco: una mezzaluna di luce, convessa nel verso di marcia.
+            const float yaw = yawOf(s.vel);
+            const Vec3 ahead = yawDir(yaw), side = yawRight(yaw);
+            for (int i = -7; i <= 7; i++) {
+                const float u = i / 7.0f, taper = 1.0f - u * u * 0.8f;
+                const Vec3 at = s.pos + side * (u * s.radius * 1.35f) - ahead * (u * u * 0.9f) + Vec3(0, u * 0.28f, 0);
+                r.glow(MESH_SPHERE, scaling({0.52f, 0.17f * taper, 0.24f * taper}) * rotY(yaw + u * 0.9f) * translation(at), s.color,
+                       2.2f * taper);
+                r.particle(at - ahead * 0.35f, 0.55f * taper, s.color, 0.28f * taper, true);
+            }
+        } else if (s.style == 2) {
+            // Freccia di Kinzica: asta di luce lungo la traiettoria.
+            const Vec3 dir = normalize(s.vel);
+            for (int i = 0; i < 9; i++) {
+                const Vec3 at = s.pos - dir * (i * 0.16f);
+                r.glow(MESH_SPHERE, scaling(Vec3(1, 1, 1) * (0.13f - i * 0.010f)) * translation(at), s.color, 3.5f);
+                if (i % 2 == 0) r.particle(at, 0.25f, s.color, 0.3f, true);
+            }
+        } else if (s.wave) {
+            r.glow(MESH_SPHERE, scaling({s.radius * 2.2f, 0.8f, 0.3f}) * rotY(yawOf(s.vel)) * translation(s.pos), s.color, 1.3f);
+        } else {
+            r.glow(MESH_SPHERE, scaling(Vec3(1, 1, 1) * (s.radius * 2.0f)) * translation(s.pos), s.color, 3.0f);
+            r.glow(MESH_SPHERE, scaling(Vec3(1, 1, 1) * (s.radius * 0.9f)) * translation(s.pos), {1, 1, 1}, 4.0f);
+        }
+        r.light(s.pos, s.color * 2.2f, 5.0f);
+    }
+    // Aree di pericolo
+    for (const Hazard& h : g.hazards) {
+        float dia = h.radius * 2.0f;
+        Vec3 at = h.pos + Vec3(0, 0.07f, 0);
+        if (!h.done) {
+            float u = h.delay > 0 ? saturate(h.age / h.delay) : 1.0f;
+            r.glow(MESH_RING, scaling({dia, 1, dia}) * translation(at), h.color, 2.0f);
+            r.glow(MESH_DISC, scaling({dia * u, 1, dia * u}) * translation(at + Vec3(0, 0.01f, 0)), h.color, 0.5f);
+        } else {
+            float fade = saturate(1.0f - (h.age - h.delay) / 0.35f);
+            r.glow(MESH_CONE, scaling({dia * 0.8f, 1.3f * fade + 0.2f, dia * 0.8f}) * translation(at + Vec3(0, 0.65f * fade, 0)), h.color, 0.45f * fade);
+            r.light(at + Vec3(0, 1.0f, 0), h.color * (2.2f * fade), h.radius * 3.0f);
+        }
+    }
+    for (const ShockRing& s : g.rings) {
+        if (s.r <= 0) continue;
+        float dia = s.r * 2.0f;
+        float fade = saturate((s.maxR - s.r) / 2.5f);
+        r.glow(MESH_RING, scaling({dia, 1, dia}) * translation(s.pos + Vec3(0, 0.14f, 0)), s.color, 2.4f * fade);
+        int n = (int)minf(90.0f, s.r * 11.0f);
+        for (int i = 0; i < n; i++) {
+            float ang = TAU * i / n;
+            Vec3 p = s.pos + Vec3(std::sin(ang) * s.r, 0.25f + 0.12f * std::sin(i * 3.1f + g.time * 20.0f), std::cos(ang) * s.r);
+            r.particle(p, 0.55f, s.color, 0.55f * fade, true);
+        }
+    }
+
+    drawTower(g, r);
+    drawStoryThings(g, r, cam);
+}
+
+}  // namespace
+
+void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::function<void(float)>& progress) {
+    int dressed = 0;
+    // La barra avanza a ogni personaggio pronto.
+    auto upload = [&](const SkinnedMesh& mesh) {
+        const int id = r.addSkinned(mesh);
+        if (progress) progress(minf(1.0f, ++dressed / 16.0f));
+        return id;
+    };
+    const ULONGLONG start = GetTickCount64();
+    loadGait(assetDir);
+    CharacterLib lib;
+    if (!lib.load(assetDir)) return;
+    Mat4 rest[kBones];
+    skeletonBones(buildSkeleton({0, 0, 0}, 0, 1.0f, Pose{}), rest);
+    for (int i = 0; i < kBones; i++) gSculpted.restInverse[i] = inverse(rest[i]);
+    const Vec3 headRest = transformPoint({0, 0, 0}, rest[2]);
+    // Occhi: dove stanno rispetto all'osso della testa, e se brillano.
+    auto eyes = [&](Kind kind, Build build, const Vec3& colour = Vec3(), float intensity = 0) {
+        Vec3 right, left;
+        if (!lib.eyes(build, right, left)) return;
+        gSculpted.eyeR[kind] = right - headRest;
+        gSculpted.eyeL[kind] = left - headRest;
+        gSculpted.eyeColour[kind] = colour;
+        gSculpted.eyeGlow[kind] = intensity;
+    };
+    const Vec3 amber(0.9f, 0.72f, 0.30f);
+
+    const wchar_t* young = L"young_caucasian_male\\young_lightskinned_male_diffuse.png";
+    const wchar_t* middle = L"middleage_caucasian_male\\middleage_lightskinned_male_diffuse.png";
+    const wchar_t* old = L"old_caucasian_male\\old_lightskinned_male_diffuse.png";
+    const wchar_t* female = L"young_caucasian_female\\young_lightskinned_female_diffuse.png";
+
+    // ---- Armature.
+    auto armour = [&](Kind kind, int emblem, bool helmet = true, Build build = BUILD_STRONG) {
+        ArmorStyle style;
+        style.build = build;
+        style.helmet = helmet;
+        style.emblem = emblem;
+        eyes(kind, build);
+        return lib.knight(kindDef(kind).look, style);
+    };
+    gSculpted.add(K_PLAYER, upload(armour(K_PLAYER, 0)));
+    gSculpted.add(K_KNIGHT, upload(armour(K_KNIGHT, 1)));
+    gSculpted.add(K_CAMPIONE, upload(armour(K_CAMPIONE, 2)));
+    gSculpted.add(K_PENDENTE, upload(armour(K_PENDENTE, 0)));
+    gSculpted.add(K_BRUTE, upload(lib.statue(kindDef(K_BRUTE).look)));
+    eyes(K_BRUTE, BUILD_STRONG, {1.0f, 0.45f, 0.15f}, 2.2f);
+
+    // Kinzica Scordata: l'armatura senza elmo, con la sua testa.
+    {
+        SkinnedMesh m = armour(K_KINZICA_LOST, 0, false, BUILD_WOMAN);
+        PersonSpec s;
+        s.build = BUILD_WOMAN;
+        s.skin = female;
+        s.skinParts = SKIN_HEAD;
+        s.skinTint = {0.72f, 0.76f, 0.70f};
+        s.skinPale = 0.75f;
+        s.hair = L"long01";
+        s.hairTint = {0.55f, 0.32f, 0.18f};
+        s.brows = L"eyebrow006";
+        s.eyes = L"grey_eye";
+        CharacterLib::append(m, lib.person(s));
+        CharacterLib::append(m, lib.hood(BUILD_WOMAN, kindDef(K_KINZICA_LOST).look.cloth));
+        gSculpted.add(K_KINZICA_LOST, upload(m));
+        eyes(K_KINZICA_LOST, BUILD_WOMAN, kindDef(K_KINZICA_LOST).look.trim, 2.0f);
+    }
+
+    // ---- Gli Scordati: gente qualunque, smagrita e ingrigita, ognuno con i suoi vestiti.
+    PersonSpec s;
+    s.build = BUILD_GAUNT;
+    s.skin = middle;
+    s.skinTint = {0.62f, 0.66f, 0.60f};
+    s.skinPale = 0.85f;
+    s.grime = 0.9f;
+    s.hairTint = {0.45f, 0.42f, 0.36f};
+    s.wear = {{L"male_casualsuit03", {0.85f, 0.80f, 0.76f}}, {L"shoes01", {0.5f, 0.45f, 0.4f}}};
+    s.hair = L"short04";
+    s.brows = L"eyebrow001";
+    s.eyes = L"grey_eye";
+    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
+    s.wear = {{L"male_worksuit01", {0.70f, 0.66f, 0.62f}}, {L"shoes02", {0.5f, 0.45f, 0.4f}}};
+    s.hair = nullptr;
+    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
+    s.skin = young;
+    s.wear = {{L"male_casualsuit05", {0.85f, 0.80f, 0.72f}}, {L"shoes04", {0.5f, 0.45f, 0.4f}}};
+    s.hair = L"short01";
+    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
+    eyes(K_HOLLOW, BUILD_GAUNT, amber, 2.2f);
+
+    // ---- Vesti lunghe: la tonaca, poi testa, mani, scarpe ed eventuale barba.
+    auto robed = [&](Kind kind, PersonSpec spec, float beard, const Vec3& beardColour) {
+        spec.skinParts = SKIN_HEAD_HANDS;
+        spec.wear = {{L"shoes01", {0.45f, 0.38f, 0.32f}}};
+        SkinnedMesh m = lib.robe(kindDef(kind).look, spec.build);
+        CharacterLib::append(m, lib.person(spec));
+        if (beard > 0) CharacterLib::append(m, lib.beard(spec.build, beardColour, beard));
+        const Head head = kindDef(kind).look.head;
+        if (head == HD_HOOD || head == HD_VEIL) CharacterLib::append(m, lib.hood(spec.build, kindDef(kind).look.cloth));
+        gSculpted.add(kind, upload(m));
+        eyes(kind, spec.build);
+    };
+    {
+        PersonSpec monk;   // il Campanaro Cavo
+        monk.build = BUILD_GAUNT;
+        monk.skin = old;
+        monk.skinTint = {0.55f, 0.68f, 0.62f};
+        monk.skinPale = 0.9f;
+        monk.eyes = L"grey_eye";
+        robed(K_MONK, monk, 0, Vec3());
+        eyes(K_MONK, BUILD_GAUNT, kindDef(K_MONK).look.trim, 2.5f);
+
+        PersonSpec conte = monk;   // il Conte, consumato dalla fame
+        conte.build = BUILD_OLD;
+        conte.skinTint = {0.70f, 0.64f, 0.60f};
+        conte.brows = L"eyebrow001";
+        conte.hairTint = {1.5f, 1.5f, 1.5f};
+        conte.hairPale = 1.0f;
+        robed(K_CONTE, conte, 0.20f, {0.42f, 0.40f, 0.38f});
+        eyes(K_CONTE, BUILD_OLD, kindDef(K_CONTE).look.trim, 3.5f);
+
+        PersonSpec galileo;
+        galileo.build = BUILD_MAN;
+        galileo.skin = middle;
+        galileo.hair = L"short04";
+        galileo.hairTint = {0.70f, 0.48f, 0.32f};
+        galileo.brows = L"eyebrow001";
+        galileo.eyes = L"brown_eye";
+        robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair);
+
+        PersonSpec kinzica;
+        kinzica.build = BUILD_WOMAN;
+        kinzica.skin = female;
+        kinzica.skinTint = {0.80f, 0.63f, 0.52f};
+        kinzica.hair = L"long01";
+        kinzica.hairTint = {0.75f, 0.45f, 0.26f};
+        kinzica.brows = L"eyebrow006";
+        kinzica.eyes = L"grey_eye";
+        robed(K_KINZICA, kinzica, 0, Vec3());
+
+        PersonSpec ugolino;
+        ugolino.build = BUILD_OLD;
+        ugolino.skin = old;
+        ugolino.hair = L"short04";
+        ugolino.hairTint = {1.7f, 1.7f, 1.7f};
+        ugolino.hairPale = 1.0f;
+        ugolino.brows = L"eyebrow001";
+        ugolino.eyes = L"grey_eye";
+        robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair);
+    }
+
+    // ---- La gente del laboratorio, com'era alle 21:16.
+    PersonSpec elia;
+    elia.build = BUILD_MAN;
+    elia.skin = young;
+    elia.wear = {{L"male_elegantsuit01", {0.75f, 0.80f, 1.0f}}, {L"shoes04"}};
+    elia.hair = L"short02";
+    elia.brows = L"eyebrow001";
+    elia.eyes = L"brown_eye";
+    elia.hairTint = {0.55f, 0.40f, 0.28f};
+    gSculpted.add(K_ELIA, upload(lib.person(elia)));
+    eyes(K_ELIA, BUILD_MAN);
+    {
+        PersonSpec ghelardi;
+        ghelardi.build = BUILD_WOMAN;
+        ghelardi.skin = female;
+        ghelardi.skinTint = {0.93f, 0.82f, 0.74f};
+        ghelardi.wear = {{L"female_elegantsuit01", {0.65f, 0.75f, 0.85f}}, {L"shoes04"}};
+        ghelardi.hair = L"ponytail01";
+        ghelardi.brows = L"eyebrow006";
+        ghelardi.eyes = L"green_eye";
+        ghelardi.hairTint = {1.9f, 1.9f, 1.9f};
+        ghelardi.hairPale = 1.0f;
+        SkinnedMesh m = lib.person(ghelardi);
+        CharacterLib::append(m, lib.coat(BUILD_WOMAN, {1.55f, 1.58f, 1.60f}));
+        gSculpted.add(K_GHELARDI, upload(m));
+        eyes(K_GHELARDI, BUILD_WOMAN);
+    }
+    logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
+}
+
+// Solo per le misure di costo: veste tutti con la mesh di uno Scordato o del Vegliante.
+void dressEveryoneForBenchmark() {
+    const int hollow = gSculpted.mesh[K_HOLLOW][0], knight = gSculpted.mesh[K_PLAYER][0];
+    for (int k = 0; k < K_COUNT; k++) {
+        gSculpted.variants[k] = 1;
+        gSculpted.mesh[k][0] = k == K_PLAYER ? knight : hollow;
+        gSculpted.eyeGlow[k] = 0;
+    }
+}
+
+void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
+    g.screenW = r.width();
+    g.screenH = r.height();
+    if (g.mode != M_PLAY || g.hitstop > 0) alpha = 1.0f;   // simulazione ferma: niente interpolazione
+    Camera cam = g.makeCamera(alpha, dt);
+    bool titleLike = g.titleBackdrop();
+    const Actor& p = g.player();
+    Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);
+    if (g.mode == M_ENDING) focus = g.world.bellPos - Vec3(0, 0, 8);
+    if (g.mode == M_INTRO) focus = cam.target;
+    Environment env = makeEnvironment(focus.z, g.dawn, g.time, g.story.count == CT_HUNGER && !titleLike);
+
+    env.pusher = focus;
+    r.begin(cam, env);
+    // Passi delle simulazioni estetiche (ferme quando il gioco è in pausa).
+    int steps = 0;
+    bool frozen = g.mode == M_PAUSE || ((g.optionPage() || g.helpPage()) && g.returnMode == M_PAUSE);
+    if (!frozen && g.hitstop <= 0) {
+        g.cosmetics.accumulator = minf(g.cosmetics.accumulator + dt, 4 * kStep);
+        for (; g.cosmetics.accumulator >= kStep; g.cosmetics.accumulator -= kStep) steps++;
+    }
+    g.cosmetics.capes.resize(g.actors.size());
+    g.cosmetics.dolls.resize(g.actors.size());
+    for (int i = 0; i < (int)g.actors.size(); i++) {
+        const Actor& a = g.actors[i];
+        if (i == 0 && g.mode == M_ENDING) continue;
+        if (i == 0 && g.mode == M_INTRO && g.introShot < kIntroBlast) continue;   // Elia non ha ancora l'armatura
+        // Prima dell'esplosione non c'e ancora nessun mostro.
+        if (i > 0 && g.mode == M_INTRO && g.introShot <= kIntroBlast) continue;
+        if (distXZ(a.pos, cam.eye) > 90.0f) continue;
+        drawActor(g, r, a, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
+    }
+    drawNpcs(g, r, cam, alpha, steps);
+    drawWorldObjects(g, r, cam, steps);
+    for (const Particle& q : g.particles) {
+        float k = saturate(q.life / q.maxLife * 2.0f) * saturate((q.maxLife - q.life) * 6.0f);
+        r.particle(q.pos, q.size, q.color, q.alpha * k, q.additive);
+    }
+
+    PostFx fx;
+    fx.fade = saturate(g.fade);
+    fx.damage = g.hurtFlash * 0.55f;
+    if (g.mode == M_PLAY && p.alive() && p.hp < p.maxHp * 0.3f) fx.lowHp = 1.0f - p.hp / (p.maxHp * 0.3f);
+    if (p.alive() && g.slowTime > 0) fx.saturation = 1.0f - 0.55f * saturate(g.slowTime / 0.3f);
+    if (!p.alive() && g.mode != M_TITLE) {
+        fx.saturation = 1.0f - 0.8f * saturate(g.deathTime / 1.5f);
+        fx.fade = maxf(fx.fade, saturate((g.deathTime - 3.6f) / 1.3f));
+    }
+    r.render(fx);
+    drawHud(g, r);
+    r.flushUi();
+}

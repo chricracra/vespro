@@ -1,0 +1,158 @@
+# VESPRO — L'Ora Pendente
+
+Un souls-like originale in 3D, con motore grafico, audio, fisica e meccaniche scritti da zero in
+C++17 (Win32 + Direct3D 11, nessuna libreria di terze parti). Ambienti, armature, suoni e musiche sono
+generati dal codice. In `assets\` ci sono i materiali che il codice non inventa: texture e cieli di
+[Poly Haven](https://polyhaven.com), corpi, vestiti e capelli di MakeHuman (entrambi CC0) e la
+camminata e la corsa registrate dal laboratorio di motion capture della Carnegie Mellon (uso libero).
+Elenco completo in `assets\CREDITI.txt`.
+
+**Pisa, 16 giugno 2031, sera della Luminara.** Sotto la città si accende per la prima volta il
+Pendolo Isocrono, una macchina per tornare indietro di sessanta secondi. Qualcosa va storto: quando
+riapri gli occhi tutti gli orologi segnano le 21:17, e per strada ci sono solo gli Scordati.
+
+> La trama completa, con scelte e finali, è in `docs\STORIA.md`: **contiene tutti i colpi di scena**.
+> Se vuoi giocarla senza saperli, non aprire quel file (né `src\game\story.cpp`).
+
+## Giocare
+
+Doppio clic su `build\Vespro.exe` (dopo un clone l'eseguibile non c'è ancora: vedi
+[Compilare](#compilare)). Requisiti: Windows 10/11 a 64 bit, scheda con Direct3D 11.
+La cartella `assets` deve restare accanto a `build` (senza, il gioco parte ma con superfici in tinta
+unita).
+
+Il gioco parte a schermo intero (**Alt + Invio** per la finestra). Al primo avvio compila gli shader
+e li conserva: le volte successive il caricamento è più rapido.
+
+| Azione | Tastiera e mouse | Controller |
+|---|---|---|
+| Muoversi / camera | WASD / mouse | stick sinistro / destro |
+| Correre | Shift | tieni premuto B |
+| Accovacciarsi | Ctrl | L3 |
+| Schivata (senza direzione: passo indietro) | Spazio | B |
+| Salto | C | A |
+| Attacco leggero (combo di 3) / pesante | click sinistro / F | RB / RT |
+| Rintocco | V | LT |
+| Parata; all'ultimo istante devia | click destro | LB |
+| Aggancia il bersaglio | Q o click centrale | R3 |
+| Fiala di luce (cura) | R | X |
+| Parla, leggi, fermati al lumino | E | Y |
+| Avanti nei dialoghi / scegli | Invio, E o click | A |
+| Salta introduzione o battute | Esc | B |
+| Pausa (Diario, Opzioni, Comandi) | Esc | Start |
+
+### Tecniche
+
+In gioco: **Comandi → Tecniche di combattimento**.
+
+| Tecnica | Come si fa |
+|---|---|
+| Colpo caricato | tieni premuto F finché la lama brilla, poi rilascia (una schivata annulla) |
+| Affondo in corsa | click sinistro mentre corri |
+| Fendente di rimessa | click sinistro alla fine di una schivata |
+| Colpo in salto / schianto | in aria: click sinistro / F (lo schianto colpisce tutt'attorno) |
+| Contrattacco di guardia | F subito dopo aver parato |
+| Pugnalata alle spalle | click sinistro dietro un nemico (non un guardiano) |
+| Schivata perfetta | schiva all'ultimo: il tempo rallenta e il colpo seguente fa più danno |
+| Rintocco | V, costa 50 di Slancio (barra dorata: si riempie colpendo e schivando) |
+| Furtività | accovacciato i nemici ti notano molto più tardi |
+
+**Fisica:** il movimento ha inerzia, il salto conserva lo slancio, si può salire su barili e
+ostacoli bassi, barili e giare si sfondano con la spada o rotolandoci contro. Mantelli, stendardi,
+cadute dei corpi e schegge sono simulati.
+
+## La partita
+
+**Il percorso:** i Lungarni e il Ponte di Mezzo → Borgo Stretto e Piazza dei Cavalieri → Via Santa
+Maria e Piazza dei Miracoli → la Torre. Tre guardiani, uno per regione. I **lumini** curano, fanno
+tornare i nemici, permettono di potenziarsi con gli **echi** e di spostarsi. Morendo, gli echi
+restano dove si cade: si ha una sola occasione di recuperarli.
+
+**Scelte:** durante la partita alcune persone chiedono qualcosa. Le risposte cambiano cosa si
+ottiene, chi si incontra dopo, l'aiuto ricevuto nei combattimenti, il cielo e il finale (quattro in
+tutto). Esc non sceglie mai al posto tuo.
+
+**Frammenti:** dieci documenti sparsi per la città raccontano quello che nessuno dice. Si rileggono
+nel **Diario** (menu di pausa). Uno di loro serve per arrivare al finale migliore.
+
+Salvataggi, opzioni e log: `%LOCALAPPDATA%\Vespro\` (questa storia salva in `save_pisa.txt`).
+
+## Grafica
+
+In **Opzioni** si sceglie la qualità (Bassa / Media / Alta / Ultra), la risoluzione 3D (50–150 %),
+V-Sync e schermo intero. In **Opzioni → Effetti grafici** ogni effetto si accende e spegne da solo:
+ombre (tre cascate), texture fotografiche, rilievo dei pavimenti, occlusione ambientale, riflessi,
+luce volumetrica, nebbia, erba, anti-aliasing (temporale / FXAA / no), bloom, vignettatura, luci
+dinamiche, **Personaggi** (Scolpiti / Classici).
+
+Il motore usa illuminazione PBR con luce ambientale ricavata dai cieli HDR, ombre con penombra che si
+allarga allontanandosi da chi le fa, e riflessi in spazio schermo (riflettono solo ciò che è visibile
+nell'inquadratura).
+
+**Personaggi:** corpi con scheletro, volti, capelli e vestiti; armature a piastre, tonache di panno e
+statue costruite dal codice sulla stessa corporatura. Camminando e correndo usano movimenti
+registrati da persone vere. Il movimento registrato riguarda solo il disegno: colpi e collisioni sono
+identici con i personaggi classici.
+
+**Città:** facciate con cornici, persiane, balconi, botteghe e tetti a coppi; Duomo, Battistero,
+Camposanto e Torre con arcate e loggiati. I dettagli minuti si disegnano entro circa 75 m.
+
+Se il gioco va a scatti, in ordine: **Risoluzione 3D** più bassa, **Ombre** Medie, **Erba** Rada,
+**Riflessi** spenti, **Personaggi** Classici.
+
+## Compilare
+
+Serve dopo un clone e dopo ogni modifica al codice. Il repository non contiene né l'eseguibile né il
+compilatore: scarica l'archivio `ucrt-x86_64` di
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) ed estrailo in `tools\`.
+
+Poi doppio clic su `build.bat`: compila, e premendo un tasto avvia il gioco (`build.bat nopause`
+compila soltanto).
+
+La cartella `assets` è nel repository. Se si rovina o manca, si riscarica (circa 500 MB, ogni file
+verificato con la sua impronta) con
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\fetch-assets.ps1
+```
+
+Con `-SoloPersonaggi` scarica solo corpi e movimenti.
+
+## Verifiche automatiche
+
+```powershell
+.\build\Vespro.exe --test     C:\percorso\cartella   # un bot gioca la partita; scrive test_report.txt
+.\build\Vespro.exe --shots    C:\percorso\cartella   # schermate delle scene principali e tempi GPU
+.\build\Vespro.exe --tecniche C:\percorso\cartella   # solo le schermate delle tecniche (più leggero)
+.\build\Vespro.exe --motion   C:\percorso\cartella   # fotogrammi presi durante il movimento
+.\build\Vespro.exe --personaggi C:\percorso\cartella # personaggi, passi, monumenti (classico e scolpito)
+```
+
+Sono programmi senza console: in PowerShell usare `Start-Process ... -Wait`.
+Il test controlla comandi (messaggi di tastiera e mouse), tecniche, fisica, difesa, morte contro un
+boss, la partita intera fino al finale, tutte le combinazioni di scelte e il salvataggio. Il bot però
+abbatte i boss da invulnerabile: verifica che tutto funzioni, **non** che sia bilanciato.
+
+## Struttura
+
+```
+src/
+  core/       matematica, rumore, log
+  platform/   finestra, input (tastiera, mouse, XInput), audio sintetizzato
+  render/     renderer D3D11, shader HLSL, caricamento texture e cieli, mesh procedurali, testo
+  game/       dati e bilanciamento (data.cpp), storia e dialoghi (story*.cpp), animazioni, mondo,
+              combattimento, IA, menu, HUD, mantelli e cadute simulate (cosmetics.cpp)
+  tests.cpp   bot di verifica e cattura schermate
+  unity.cpp   elenco dei sorgenti compilati (aggiungere qui i nuovi .cpp)
+```
+
+Per ritoccare la difficoltà basta modificare `src/game/data.cpp` (salute, danni, tempi degli attacchi).
+
+## Limiti noti e prossimi passi
+
+- Sono registrate **solo camminata e corsa**. Attacchi, schivate, parate, cadute e gesti sono ancora
+  calcolati dal codice.
+- I volti non si muovono (niente espressioni né labiale).
+- Le tonache seguono le gambe ma non sono stoffa simulata; solo i mantelli lo sono.
+- La città è modellata dal codice: da vicino restano forme squadrate.
+- Le prestazioni con la grafica attuale non sono state misurate.

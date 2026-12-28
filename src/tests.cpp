@@ -1,0 +1,1829 @@
+// Verifica automatica.
+//   Vespro.exe --test <cartella>   simula il gioco senza grafica, pilotandolo con gli stessi input del giocatore
+//   Vespro.exe --shots <cartella>  salva schermate delle scene principali
+#include <cstdarg>
+#include <functional>
+#include <string>
+#include "game/input_map.h"
+#include "game/scene.h"
+#include "platform/window.h"
+
+namespace {
+
+struct Report {
+    FILE* f = nullptr;
+    int failures = 0;
+    void line(const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(f, fmt, ap);
+        va_end(ap);
+        fputc('\n', f);
+        fflush(f);
+    }
+    bool check(bool ok, const char* what) {
+        line("[%s] %s", ok ? " OK " : "FAIL", what);
+        if (!ok) failures++;
+        return ok;
+    }
+};
+
+struct Bot {
+    Game& g;
+    GameInput in;
+    int ticks = 0;
+    void step(int n = 1) {
+        for (int i = 0; i < n; i++) {
+            g.update(in, kStep);
+            in.clearEdges();
+            ticks++;
+        }
+    }
+    void idle(float seconds) {
+        in = GameInput();
+        step((int)(seconds / kStep));
+    }
+    // Sfoglia intro, pagine e battute senza scelte; si ferma davanti a una scelta.
+    void skipTalk() {
+        for (int i = 0; i < 80; i++) {
+            const bool plain = g.mode == M_INTRO || g.mode == M_NOTE || (g.mode == M_DIALOG && g.dialog.options.empty()) ||
+                               (g.mode == M_DIALOG && g.dialogLine < (int)g.dialog.lines.size() - 1);
+            if (!plain) return;
+            idle(0.2f);
+            if (g.mode == M_INTRO) in.back = true;
+            else in.confirm = true;
+            step();
+            in = GameInput();
+        }
+    }
+    // Risponde a una scelta aperta.
+    bool choose(int option) {
+        skipTalk();
+        if (g.mode != M_DIALOG || option >= (int)g.dialog.options.size()) return false;
+        idle(0.5f);
+        for (int i = 0; i < 8 && g.menuSel != option; i++) {
+            in.down = true;
+            step();
+            in = GameInput();
+        }
+        in.confirm = true;
+        step();
+        in = GameInput();
+        return true;
+    }
+    void newGame() {
+        g.newGame();
+        skipTalk();
+    }
+    // Cammina in linea retta usando la camera; se si incastra prova a scartare di lato.
+    bool walkTo(float x, float z, float tol, float timeout) {
+        in = GameInput();
+        Vec3 last = g.player().pos;
+        int side = 1;
+        for (int i = 0; i < (int)(timeout / kStep); i++) {
+            if (g.mode == M_DIALOG) {
+                skipTalk();
+                // Davanti al Conte, per ora, si prende tempo (ultima voce); Galileo si ascolta.
+                if (g.mode == M_DIALOG && g.dialog.id == DLG_COUNT) choose(2);
+                else if (g.mode == M_DIALOG && g.dialog.id == DLG_CONFESS) choose(0);
+                skipTalk();
+                in = GameInput();
+            }
+            Vec3 to = Vec3(x, 0, z) - g.player().pos;
+            to.y = 0;
+            if (length(to) < tol) {
+                idle(0.1f);
+                return true;
+            }
+            if (g.mode != M_PLAY || !g.player().alive()) return false;
+            g.camYaw = yawOf(to);
+            in.moveY = 1;
+            in.sprint = g.stamina > 20;
+            if (i % 90 == 89) {
+                if (distXZ(last, g.player().pos) < 0.8f) {
+                    in.moveX = (float)side;
+                    in.moveY = 0;
+                    step(45);
+                    in.moveX = 0;
+                    side = -side;
+                }
+                last = g.player().pos;
+            }
+            step();
+        }
+        return false;
+    }
+    // Aggancia e colpisce finché il bersaglio muore.
+    bool fight(int target, float timeout) {
+        in = GameInput();
+        for (int i = 0; i < (int)(timeout / kStep); i++) {
+            if (!g.actors[target].alive()) return true;
+            skipTalk();
+            if (!g.player().alive() || g.mode != M_PLAY) return false;
+            const Actor& e = g.actors[target];
+            float dist = distXZ(e.pos, g.player().pos);
+            float reach = kindDef(e.kind).radius + 1.35f;
+            in = GameInput();
+            if (g.lockTarget != target) g.lockTarget = target;
+            if (dist > reach) {
+                g.camYaw = yawOf(e.pos - g.player().pos);
+                in.moveY = 1;
+            } else if (i % 18 == 0) {
+                in.light = true;
+            }
+            step();
+        }
+        return false;
+    }
+};
+
+// Ogni colpo d'arma deve raggiungere un bersaglio fermo alla sua portata.
+static void testReach(Report& rep) {
+    rep.line("\n== Portata degli attacchi (C = colpito, - = mancato) ==");
+    static Game g;
+    g.init(false);
+    for (int kind = 0; kind < K_COUNT; kind++) {
+        const KindDef& d = kindDef((Kind)kind);
+        for (int k = 0; k < (int)d.attacks.size(); k++) {
+            const Attack& atk = d.attacks[k];
+            if (atk.type != AT_MELEE && atk.type != AT_CHARGE && atk.type != AT_SHOCK) continue;
+            char marks[8] = {0};
+            float dists[3];
+            float contact = d.radius + 0.4f + 0.1f;
+            if (kind == K_PLAYER) { dists[0] = 0.85f; dists[1] = 1.4f; dists[2] = 2.0f; }
+            else if (atk.type == AT_CHARGE) { dists[0] = maxf(contact, atk.minR); dists[1] = (atk.minR + atk.maxR) * 0.5f; dists[2] = atk.maxR - 0.5f; }
+            else { dists[0] = contact; dists[1] = (contact + atk.maxR * 0.75f) * 0.5f; dists[2] = atk.maxR * 0.75f; }
+            for (int n = 0; n < 3; n++) {
+                g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = false;
+                g.spawnActors();
+                int other = -1;
+                for (int i = 1; i < (int)g.actors.size(); i++)
+                    if (g.actors[i].kind == (kind == K_PLAYER ? K_HOLLOW : (Kind)kind)) { other = i; break; }
+                if (other < 0) {   // nemici che compaiono solo con certe scelte
+                    other = (int)g.actors.size();
+                    g.actors.push_back(makeActor((Kind)kind, {0, 0, 118}, PI));
+                }
+                for (int i = 1; i < (int)g.actors.size(); i++) g.actors[i].active = i == other;
+                int attacker = kind == K_PLAYER ? 0 : other, target = kind == K_PLAYER ? other : 0;
+                Actor& a = g.actors[attacker];
+                Actor& t = g.actors[target];
+                a.pos = a.prevPos = {0, 0, 118};
+                a.yaw = 0;
+                a.arena = -1;
+                t.pos = t.prevPos = {0, 0, 118 + dists[n]};
+                t.yaw = PI;
+                t.hp = t.maxHp = 1e6f;
+                t.poise = t.maxPoise = 1e6f;
+                g.startAttack(attacker, k);
+                for (int i = 0; i < 600 && g.actors[attacker].state == ST_ATTACK && g.actors[attacker].attack == k; i++) {
+                    g.actors[attacker].t += kStep;
+                    g.updateAttack(attacker, kStep);
+                }
+                marks[n] = g.actors[target].hp < 1e6f ? 'C' : '-';
+            }
+            rep.line("  %-28s attacco %d  a %.1f/%.1f/%.1f m: %s", d.name, k, dists[0], dists[1], dists[2], marks);
+            if (marks[0] != 'C' || marks[1] != 'C') rep.check(false, "  l'attacco manca un bersaglio ravvicinato");
+        }
+    }
+}
+
+// Un Vuoto attacca il giocatore; 'react' viene chiamata poco prima dell'impatto.
+static void duel(Game& g, Bot& bot, float lead, const std::function<void()>& react) {
+    g.spawnActors();
+    g.mode = M_PLAY;
+    for (int i = 2; i < (int)g.actors.size(); i++) g.actors[i].active = false;
+    Actor& p = g.player();
+    p.pos = p.prevPos = {0, g.world.ground(0, 20), 20};
+    p.yaw = g.camYaw = 0;
+    Actor& e = g.actors[1];
+    e.pos = e.prevPos = e.home = {0, g.world.ground(0, 21.3f), 21.3f};
+    e.yaw = PI;
+    e.aggro = true;
+    e.cooldown = 100;
+    bot.in = GameInput();
+    g.startAttack(1, 0);
+    float windup = kindDef(K_HOLLOW).attacks[0].windup;
+    while (g.actors[1].state == ST_ATTACK && g.actors[1].t < windup - lead) bot.step();
+    react();
+    for (int i = 0; i < 40; i++) bot.step();
+}
+
+static void testDefence(Report& rep) {
+    rep.line("\n== Difesa ==");
+    static Game g;
+    g.init(false);
+    Bot bot{g, {}};
+
+    duel(g, bot, 0.1f, [] {});
+    float full = g.player().maxHp - g.player().hp;
+    rep.check(full > 10, "senza difendersi si subisce il colpo");
+
+    duel(g, bot, 0.45f, [&] { bot.in.block = true; });
+    rep.check(g.player().maxHp - g.player().hp < full * 0.3f && g.stamina < g.maxStamina, "la parata assorbe il colpo e consuma stamina");
+
+    duel(g, bot, 0.05f, [&] { bot.in.block = true; bot.in.blockPressed = true; });
+    rep.check(g.player().hp == g.player().maxHp && g.actors[1].state == ST_STAGGER, "la parata all'ultimo istante devia e sbilancia");
+    bot.in = GameInput();
+    bot.in.light = true;
+    bot.step(60);
+    rep.check(!g.actors[1].alive(), "il contrattacco uccide lo Scordato sbilanciato");
+
+    duel(g, bot, 0.08f, [&] { bot.in.moveY = 1; bot.in.dodge = true; });
+    rep.check(g.player().hp == g.player().maxHp, "la schivata evita il colpo");
+}
+
+// Vegliante e un Vuoto immobile a 'dist' metri (yaw del Vuoto: PI = di fronte, 0 = di spalle).
+static void stage(Game& g, Bot& bot, float dist, float enemyYaw, bool aware) {
+    g.spawnActors();
+    g.mode = M_PLAY;
+    g.hitstop = 0;
+    g.fervor = 0;
+    g.stamina = g.maxStamina;
+    for (int i = 2; i < (int)g.actors.size(); i++) g.actors[i].active = false;
+    Actor& p = g.player();
+    p.pos = p.prevPos = {0, g.world.ground(0, 20), 20};
+    p.yaw = g.camYaw = 0;
+    Actor& e = g.actors[1];
+    e.pos = e.prevPos = e.home = {0, g.world.ground(0, 20 + dist), 20 + dist};
+    e.yaw = e.homeYaw = enemyYaw;
+    e.aggro = aware;
+    e.cooldown = 100;
+    e.hp = e.maxHp = 1000;
+    e.poise = e.maxPoise = 1000;
+    bot.in = GameInput();
+}
+static float wounds(const Game& g, int i = 1) { return g.actors[i].maxHp - g.actors[i].hp; }
+
+static void testTechniques(Report& rep) {
+    rep.line("\n== Tecniche ==");
+    static Game g;
+    g.init(false);
+    Bot bot{g, {}};
+    auto press = [&](bool GameInput::*key) {
+        bot.in.*key = true;
+        bot.step();
+    };
+
+    stage(g, bot, 1.4f, PI, true);
+    press(&GameInput::heavy);
+    bot.step(100);
+    rep.check(std::fabs(wounds(g) - 58) < 1, "il colpo pesante a tocco resta invariato");
+
+    stage(g, bot, 1.4f, PI, true);
+    g.lockTarget = 1;   // il nemico gira attorno: la carica lo segue solo se agganciato
+    bot.in.heavyHeld = true;
+    press(&GameInput::heavy);
+    bot.step(60);
+    rep.check(g.player().state == ST_ATTACK && g.charge >= kChargeNeeded && wounds(g) == 0, "tenendo F il colpo si carica e resta sospeso");
+    bot.in.heavyHeld = false;
+    bot.step();
+    rep.check(g.player().attack == PA_CHARGED, "rilasciando parte il colpo caricato");
+    bot.step(80);
+    rep.check(wounds(g) > 90, "il colpo caricato fa molto piu danno");
+    rep.check(g.fervor > 0, "colpire accumula Slancio");
+
+    stage(g, bot, 14.0f, 0, false);
+    bot.in.moveY = 1;
+    bot.in.sprint = true;
+    bot.step(40);
+    press(&GameInput::light);
+    rep.check(g.player().state == ST_ATTACK && g.player().attack == PA_SPRINT, "correndo, il click fa un affondo");
+
+    stage(g, bot, 14.0f, 0, false);
+    bot.in.moveY = 1;
+    press(&GameInput::dodge);
+    bot.step(31);
+    press(&GameInput::light);
+    bot.step(4);
+    rep.check(g.player().state == ST_ATTACK && g.player().attack == PA_ROLL, "dopo la schivata il click fa un fendente rapido");
+
+    stage(g, bot, 1.2f, PI, true);
+    g.lockTarget = 1;
+    press(&GameInput::jump);
+    bot.step(8);
+    press(&GameInput::light);
+    rep.check(g.player().attack == PA_AIR && g.player().air > 0.4f, "si attacca anche in salto");
+    bot.step(80);
+    rep.check(g.player().air == 0 && g.player().state == ST_IDLE && wounds(g) > 0, "il colpo aereo ferisce e si atterra");
+
+    stage(g, bot, 1.6f, PI, true);
+    {
+        Actor& second = g.actors[2];
+        second.active = true;
+        second.pos = second.prevPos = second.home = {1.9f, g.world.ground(1.9f, 20), 20};
+        second.aggro = true;
+        second.cooldown = 100;
+        second.hp = second.maxHp = 1000;
+        second.poise = second.maxPoise = 1000;
+    }
+    press(&GameInput::jump);
+    bot.step(10);
+    press(&GameInput::heavy);
+    rep.check(g.player().attack == PA_PLUNGE, "F in salto prepara lo schianto");
+    bot.step(80);
+    rep.check(wounds(g, 1) > 50 && wounds(g, 2) > 50 && g.player().air == 0, "lo schianto colpisce tutti i nemici attorno");
+
+    stage(g, bot, 1.4f, PI, true);
+    bot.in.block = true;
+    bot.step(20);
+    g.damage(0, 10, 10, g.actors[1].pos, DF_MELEE, 1);
+    bot.step(4);
+    press(&GameInput::heavy);
+    rep.check(g.player().attack == PA_GUARD, "F subito dopo una parata contrattacca");
+
+    stage(g, bot, 1.2f, 0, false);
+    press(&GameInput::light);
+    rep.check(g.player().attack == PA_BACKSTAB, "alle spalle parte la pugnalata");
+    bot.step(70);
+    rep.check(wounds(g) >= 89, "la pugnalata infligge danno critico");
+    stage(g, bot, 1.2f, PI, true);
+    press(&GameInput::light);
+    rep.check(g.player().attack == PA_LIGHT1, "di fronte non c'e pugnalata");
+
+    stage(g, bot, 8.0f, 0, false);
+    g.fervor = 40;
+    press(&GameInput::art);
+    rep.check(g.player().state == ST_IDLE && g.fervor == 40, "senza Slancio il Rintocco non parte");
+    g.fervor = 60;
+    press(&GameInput::art);
+    rep.check(g.player().attack == PA_ART && g.fervor == 10, "V lancia il Rintocco spendendo Slancio");
+    bot.step(90);
+    rep.check(wounds(g) > 50, "il Rintocco ferisce un nemico lontano");
+
+    stage(g, bot, 14.0f, 0, false);
+    {
+        Vec3 from = g.player().pos + Vec3(0, 1.0f, 3.0f);
+        g.projectiles.push_back({from, {0, 0, -10}, 2.0f, 0.3f, 20, 10, 0, 1, false, {1, 1, 1}});
+        bot.step(30);
+        rep.check(g.player().hp < g.player().maxHp, "i dardi nemici colpiscono ancora");
+    }
+
+    stage(g, bot, 1.4f, PI, true);
+    bot.in.moveX = 1;
+    press(&GameInput::dodge);
+    bot.step(3);
+    g.damage(0, 30, 10, g.actors[1].pos, DF_MELEE, 1);
+    rep.check(g.player().hp == g.player().maxHp && g.fervor == 20 && g.slowTime > 0 && g.boostTime > 0, "la schivata perfetta rallenta e potenzia");
+    g.damage(0, 30, 10, g.actors[1].pos, DF_MELEE, 1);
+    rep.check(g.fervor == 20, "una sola ricompensa per schivata");
+    stage(g, bot, 1.4f, PI, true);
+    bot.in.moveX = 1;
+    press(&GameInput::dodge);
+    bot.step(20);
+    g.damage(0, 30, 10, g.actors[1].pos, DF_MELEE, 1);
+    rep.check(g.player().hp == g.player().maxHp && g.fervor == 0, "schivare in anticipo protegge ma non premia");
+
+    stage(g, bot, 10.0f, PI, false);
+    press(&GameInput::crouch);
+    bot.step(30);
+    rep.check(g.player().crouching && !g.actors[1].aggro, "accovacciati non si viene notati a distanza");
+    press(&GameInput::crouch);
+    bot.step(10);
+    rep.check(!g.player().crouching && g.actors[1].aggro, "in piedi alla stessa distanza si");
+
+    rep.line("\n== Fisica ==");
+    // Solo barili e giare come ostacoli, per non dipendere da massi casuali.
+    auto nearProp = [&](int index, float back) {
+        stage(g, bot, 40.0f, 0, false);
+        g.actors[1].active = false;
+        for (Collider& c : g.world.colliders) c.enabled = false;
+        for (const Prop& prop : g.world.props) g.world.colliders[prop.collider].enabled = true;
+        const Prop& prop = g.world.props[index];
+        Actor& p = g.player();
+        p.pos = p.prevPos = {prop.pos.x, g.world.ground(prop.pos.x, prop.pos.z - back), prop.pos.z - back};
+    };
+    nearProp(5, 2.4f);
+    bot.in.moveY = 1;
+    press(&GameInput::jump);
+    bot.step(28);
+    bot.in = GameInput();
+    bot.step(30);
+    rep.check(g.player().state == ST_IDLE && g.player().air > 0.7f && !g.broken[5], "si salta sopra un barile e ci si resta");
+    bot.in.moveY = 1;
+    bot.step(40);
+    rep.check(g.player().air == 0, "scendendo si torna a terra");
+
+    nearProp(5, 1.6f);
+    bot.in.moveY = 1;
+    bot.step(30);
+    rep.check(!g.broken[5] && distXZ(g.player().pos, g.world.props[5].pos) > 0.7f, "camminando il barile blocca");
+    press(&GameInput::dodge);
+    bot.step(20);
+    rep.check(g.broken[5] && !g.debris.empty(), "rotolandoci contro si fracassa");
+    nearProp(5, 1.3f);
+    press(&GameInput::light);
+    bot.step(50);
+    rep.check(g.broken[5] != 0, "anche la spada lo sfonda");
+    bot.in = GameInput();
+    bot.step(600);
+    rep.check(g.debris.empty(), "le schegge svaniscono");
+    g.spawnActors();
+    rep.check(!g.broken[5] && g.world.colliders[g.world.props[5].collider].enabled, "al riposo gli oggetti tornano interi");
+}
+// Rinascendo a una lanterna nessuno deve aggredire il giocatore fermo.
+static void testLanterns(Report& rep) {
+    rep.line("\n== Lanterne ==");
+    static Game g;
+    g.init(false);
+    Bot bot{g, {}};
+    for (int k = 0; k < (int)g.world.lanterns.size(); k++) {
+        g.curLantern = k;
+        g.spawnActors();
+        g.mode = M_PLAY;
+        bot.idle(8.0f);
+        bool safe = g.player().hp == g.player().maxHp;
+        for (const Actor& a : g.actors)
+            if (a.kind != K_PLAYER && a.aggro) safe = false;
+        rep.check(safe, g.world.lanterns[k].name);
+    }
+}
+
+// Morire contro un boss deve riportare tutto allo stato iniziale, senza bloccare la partita.
+static void testBossDeath(Report& rep) {
+    rep.line("\n== Morte contro un boss ==");
+    static Game g;
+    g.init(false);
+    Bot bot{g, {}};
+    bot.newGame();
+    g.curLantern = 1;
+    g.spawnActors();
+    g.echoes = 500;
+    const Arena& ar = g.world.arenas[0];
+
+    auto enter = [&] {
+        Actor& p = g.player();
+        p.pos = p.prevPos = {0, g.world.ground(0, 105), 105};
+        return bot.walkTo(0, 113, 1.2f, 15) && g.activeBoss == 0;
+    };
+    auto standAndDie = [&] {
+        g.god = false;
+        bot.in = GameInput();
+        for (int i = 0; i < 60 * 120 && g.player().alive(); i++) bot.step();
+        return !g.player().alive();
+    };
+    auto checkReset = [&] {
+        bot.idle(6.0f);
+        bot.skipTalk();
+        const Actor& boss = g.actors[g.bossActor[0]];
+        rep.check(g.mode == M_PLAY && g.player().alive() && g.player().hp == g.player().maxHp && g.activeBoss == -1,
+                  "si rinasce e lo scontro si chiude");
+        rep.check(boss.alive() && boss.hp == boss.maxHp && boss.phase == 0 && !boss.aggro && distXZ(boss.pos, boss.home) < 0.5f,
+                  "il boss torna integro, in fase 1, al suo posto");
+        rep.check(g.hazards.empty() && g.rings.empty() && g.projectiles.empty(), "nessun incantesimo resta a terra");
+        rep.check(!g.world.colliders[ar.entryCol].enabled && g.world.colliders[ar.exitCol].enabled,
+                  "la nebbia d'ingresso si riapre, quella d'uscita resta");
+    };
+    auto recover = [&](int expected) {
+        g.god = true;
+        rep.check(enter(), "rientrando lo scontro ricomincia");
+        rep.check(bot.walkTo(g.dropPos.x, g.dropPos.z, 1.2f, 20), "raggiunge gli echi nell'arena");
+        bot.in.interact = true;
+        bot.step(2);
+        for (int i = 0; i < 120 && g.dropActive; i++) {   // se era in un'animazione, riprova
+            bot.in.interact = true;
+            bot.step(2);
+        }
+        rep.check(!g.dropActive && g.echoes == expected, "recupera gli echi durante lo scontro");
+    };
+
+    rep.check(enter(), "lo scontro inizia");
+    bot.fight(g.bossActor[0], 6.0f);
+    rep.check(g.actors[g.bossActor[0]].hp < g.actors[g.bossActor[0]].maxHp, "il boss viene ferito");
+    rep.check(standAndDie(), "il boss uccide il giocatore fermo (fase 1)");
+    rep.check(g.dropActive && g.dropAmount == 500 && distXZ(g.dropPos, {ar.x, 0, ar.z}) < ar.radius, "gli echi restano nell'arena");
+    checkReset();
+    recover(500);
+
+    Actor& boss = g.actors[g.bossActor[0]];
+    boss.hp = boss.maxHp * 0.45f;
+    for (int i = 0; i < 60 * 20 && g.actors[g.bossActor[0]].phase == 0; i++) bot.step();
+    rep.check(g.actors[g.bossActor[0]].phase == 1, "passa alla fase 2");
+    rep.check(standAndDie(), "il boss uccide il giocatore fermo (fase 2)");
+    checkReset();
+    recover(500);
+
+    rep.check(bot.fight(g.bossActor[0], 300) && g.bossDead[0], "dopo le morte il boss si può ancora abbattere");
+    rep.check(!g.world.colliders[ar.exitCol].enabled, "la nebbia si dissolve");
+    g.god = false;
+    g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
+    bot.idle(6.0f);
+    bot.skipTalk();
+    rep.check(g.player().alive() && g.bossActor[0] < 0 && !g.world.colliders[ar.exitCol].enabled,
+              "morendo dopo, il boss abbattuto non ritorna");
+}
+
+// La catena reale dei comandi (messaggi Windows -> finestra -> traduttore -> partita), a finestra nascosta.
+static void testInput(Report& rep) {
+    rep.line("\n== Tastiera e mouse ==");
+    static Window w;
+    if (!rep.check(w.create(L"Vespro input", 1280, 720, false), "finestra di prova")) return;
+    w.usePad = false;
+    static Game g;
+    g.init(false);
+    g.god = true;   // qui si verificano i comandi: i nemici non devono interrompere
+    g.screenW = 1280;
+    g.screenH = 720;
+    InputMapper mapper;
+    GameInput in;
+    auto frames = [&](int n) {
+        for (int i = 0; i < n; i++) {
+            w.pump();
+            mapper.gather(w.in, w.captured, kStep, in);
+            g.update(in, kStep);
+            in.clearEdges();
+            w.captured = g.mode == M_PLAY;
+        }
+    };
+    auto down = [&](WPARAM vk) { PostMessageW(w.hwnd, WM_KEYDOWN, vk, 0); };
+    auto up = [&](WPARAM vk) { PostMessageW(w.hwnd, WM_KEYUP, vk, (LPARAM)0xC0000000u); };
+    auto tap = [&](WPARAM vk) {
+        down(vk);
+        frames(2);
+        up(vk);
+    };
+    auto click = [&](UINT press, UINT release) {
+        PostMessageW(w.hwnd, press, 0, MAKELPARAM(640, 360));
+        frames(2);
+        PostMessageW(w.hwnd, release, 0, MAKELPARAM(640, 360));
+    };
+
+    tap(VK_RETURN);
+    rep.check(g.mode == M_INTRO, "Invio avvia la nuova partita con l'introduzione");
+    frames(40);
+    tap(VK_ESCAPE);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_AWAKE, "Esc salta l'introduzione e arriva il primo dialogo");
+    for (int i = 0; i < 20 && g.mode == M_DIALOG; i++) {
+        frames(12);
+        tap(VK_RETURN);
+    }
+    rep.check(g.mode == M_PLAY && g.story.hasSeen(SEEN_AWAKE), "Invio sfoglia il dialogo fino al gioco");
+    rep.check(g.player().state != ST_ATTACK, "chiudere il dialogo non fa attaccare");
+    frames(90);
+    float z0 = g.player().pos.z;
+    down('W');
+    frames(60);
+    up('W');
+    float walked = g.player().pos.z - z0;
+    rep.check(walked > 2.0f, "W fa camminare");
+    frames(30);
+    float z1 = g.player().pos.z;
+    frames(30);
+    rep.check(std::fabs(g.player().pos.z - z1) < 0.05f, "rilasciando W ci si ferma");
+    down(VK_SHIFT);
+    down('W');
+    z0 = g.player().pos.z;
+    frames(60);
+    rep.check(g.player().pos.z - z0 > walked * 1.15f, "Shift fa correre");
+    up('W');
+    up(VK_SHIFT);
+    frames(90);
+
+    click(WM_LBUTTONDOWN, WM_LBUTTONUP);
+    rep.check(g.player().state == ST_ATTACK && g.player().attack == 0, "il click sinistro attacca");
+    frames(120);
+    tap('F');
+    rep.check(g.player().state == ST_ATTACK && g.player().attack == 3, "F esegue l'attacco pesante");
+    frames(150);
+    tap(VK_SPACE);
+    rep.check(g.player().state == ST_ROLL || g.player().state == ST_BACKSTEP, "Spazio schiva");
+    frames(120);
+    tap('C');
+    rep.check(g.player().state == ST_JUMP, "C salta");
+    frames(120);
+    PostMessageW(w.hwnd, WM_RBUTTONDOWN, 0, MAKELPARAM(640, 360));
+    frames(10);
+    rep.check(g.player().blocking, "il click destro tenuto para");
+    PostMessageW(w.hwnd, WM_RBUTTONUP, 0, MAKELPARAM(640, 360));
+    frames(30);
+    rep.check(!g.player().blocking, "rilasciandolo la guardia si abbassa");
+    g.player().hp = 40;
+    tap('R');
+    frames(90);
+    rep.check(g.player().hp > 40, "R beve la fiala");
+    frames(60);
+    tap(VK_ESCAPE);
+    rep.check(g.mode == M_PAUSE, "Esc mette in pausa");
+    frames(5);
+    tap(VK_ESCAPE);
+    rep.check(g.mode == M_PLAY, "Esc riprende");
+
+    down('W');
+    frames(5);
+    PostMessageW(w.hwnd, WM_KILLFOCUS, 0, 0);
+    frames(2);
+    rep.check(!w.focused && in.moveY == 0, "perdendo il primo piano i tasti si rilasciano");
+    // Un controller collegato non deve muovere il gioco mentre si sta usando un altro programma.
+    w.in.ly = w.in.rx = 1.0f;
+    w.in.rt = w.in.lt = true;
+    frames(1);
+    rep.check(in.moveY == 0 && !in.heavyHeld && w.in.ly == 0 && w.in.rx == 0 && !w.in.lt, "anche stick e grilletti si azzerano");
+    PostMessageW(w.hwnd, WM_SYSKEYDOWN, VK_RETURN, 0);
+    frames(1);
+    rep.check(w.toggleFullscreen, "Alt+Invio chiede di cambiare modalità");
+    w.destroy();
+}
+
+static void testGame(Report& rep, const std::wstring& dir) {
+    rep.line("\n== Partita completa ==");
+    DeleteFileW((dir + L"\\save_pisa.txt").c_str());
+    static Game g;
+    g.init(false);
+    g.persist = true;
+    g.saveDir = dir;
+    Bot bot{g, {}};
+
+    rep.check(g.mode == M_TITLE, "avvio sul titolo");
+    bot.in.confirm = true;
+    bot.step();
+    rep.check(g.mode == M_INTRO && g.hasSave(), "Nuova partita crea il salvataggio e apre l'introduzione");
+    bot.skipTalk();
+    rep.check(g.mode == M_PLAY, "dopo introduzione e risveglio si gioca");
+    bot.idle(1.5f);
+
+    bot.in.pause = true;
+    bot.step();
+    rep.check(g.mode == M_PAUSE, "Esc mette in pausa");
+    bot.in.confirm = true;
+    bot.step();
+    rep.check(g.mode == M_PLAY, "Riprendi torna al gioco");
+
+    // Salto e schivata
+    bot.in.jump = true;
+    bot.step(12);
+    rep.check(g.player().air > 0.4f, "il salto solleva da terra");
+    bot.idle(1.0f);
+    float z0 = g.player().pos.z;
+    bot.in.moveY = 1;
+    bot.in.dodge = true;
+    bot.step(2);
+    rep.check(g.player().state == ST_ROLL && g.stamina < g.maxStamina, "la schivata consuma stamina");
+    bot.step(45);
+    rep.check(g.player().pos.z - z0 > 2.5f, "la schivata percorre distanza");
+    bot.idle(2.0f);
+
+    // Combattimento senza invulnerabilità
+    rep.check(bot.walkTo(-6, 22, 1.5f, 20), "raggiunge il primo nemico");
+    bool won = bot.fight(1, 40);
+    rep.check(won, "uccide uno Scordato con attacchi normali");
+    rep.line("       salute rimasta %.0f/%.0f, echi %d", g.player().hp, g.player().maxHp, g.echoes);
+    rep.check(g.echoes >= 70, "il nemico rilascia echi");
+
+    // Fiala
+    g.player().hp = 40;
+    bot.idle(1.0f);
+    bot.in.heal = true;
+    bot.step(90);
+    rep.check(g.player().hp > 70 && g.flasks == g.maxFlasks - 1, "la fiala cura");
+
+    // Morte, ritorno e recupero degli echi
+    int carried = g.echoes;
+    rep.check(bot.walkTo(8, 38, 1.5f, 20), "si avvicina al secondo nemico");
+    bot.in = GameInput();
+    for (int i = 0; i < 60 * 90 && g.player().alive(); i++) bot.step();
+    rep.check(!g.player().alive(), "restando fermo il giocatore muore");
+    rep.check(g.echoes == 0 && g.dropActive && g.dropAmount == carried, "gli echi restano dove si cade");
+    Vec3 drop = g.dropPos;
+    bot.idle(6.0f);
+    rep.check(g.player().alive() && g.player().hp == g.player().maxHp && distXZ(g.player().pos, g.world.lanterns[0].pos) < 3,
+              "rinasce alla lanterna con la salute piena");
+    rep.check(g.actors[1].alive(), "i nemici ritornano");
+    g.god = true;
+    rep.check(bot.walkTo(drop.x, drop.z, 1.2f, 30), "torna sul luogo della caduta");
+    bot.in.interact = true;
+    bot.step(2);
+    rep.check(g.echoes == carried && !g.dropActive, "recupera gli echi");
+
+    // Lanterna e potenziamento
+    rep.check(bot.walkTo(-9, 94.4f, 1.0f, 40), "raggiunge la seconda lanterna");
+    bot.in.interact = true;
+    bot.step(2);
+    rep.check(g.mode == M_LANTERN && g.curLantern == 1, "riposa alla lanterna");
+    g.echoes = 5000;
+    bot.in.confirm = true;   // Potenzia
+    bot.step();
+    rep.check(g.mode == M_LEVELUP, "apre il potenziamento");
+    float hpBefore = g.player().maxHp;
+    bot.in.confirm = true;   // Vigore
+    bot.step();
+    rep.check(g.vigor == 11 && g.echoes < 5000 && g.player().maxHp > hpBefore, "aumenta il Vigore");
+    bot.in.back = true;
+    bot.step();
+    bot.in.back = true;
+    bot.step();
+    rep.check(g.mode == M_PLAY, "si rialza dalla lanterna");
+    bot.idle(0.5f);
+
+    // Il verbale del 2019 (serve per il vero finale)
+    rep.check(bot.walkTo(-10, 90, 1.5f, 30) && bot.walkTo(-23.5f, 101, 1.3f, 30), "raggiunge il verbale accanto alla volante");
+    bot.in.interact = true;
+    bot.step(2);
+    rep.check(g.mode == M_NOTE && g.story.hasNote(NT_VERBALE), "il verbale si legge e finisce nel Diario");
+    bot.skipTalk();
+
+    // Kinzica: la si aiuta
+    rep.check(bot.walkTo(0, 82, 2.0f, 30) && bot.walkTo(18.2f, 72, 1.2f, 30), "raggiunge Kinzica");
+    bot.in.interact = true;
+    bot.step(2);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_KINZICA, "Kinzica chiede aiuto");
+    rep.check(bot.choose(0), "si sceglie di coprirla");
+    bot.skipTalk();
+    rep.check(g.mode == M_PLAY && g.defending && g.defenders.size() == 3, "arrivano tre Scordati");
+    for (int i : std::vector<int>(g.defenders)) bot.fight(i, 40);
+    bot.idle(0.5f);
+    bot.skipTalk();
+    rep.check(g.story.kinzica == KZ_HELPED && !g.defending && g.maxFlasks == 6 && g.flasks == 6, "salvata Kinzica: una fiala in piu");
+
+    // Le tre regioni
+    struct Leg { std::vector<std::pair<float, float>> path; int boss; };
+    const Leg legs[] = {
+        {{{8, 82}, {0, 97}, {0, 104}, {0, 113}}, 0},
+        {{{0, 132}, {0, 146}, {0, 156}, {0, 172}, {0, 200}, {0, 228}, {0, 237}, {0, 245}}, 1},
+        {{{0, 262}, {0, 275}, {0, 282}, {0, 300}, {0, 325}, {0, 350}, {0, 362}, {0, 371}}, 2},
+    };
+    for (const Leg& leg : legs) {
+        bool walked = true;
+        for (auto& wp : leg.path)
+            if (!bot.walkTo(wp.first, wp.second, 1.6f, 45)) {
+                rep.line("       bloccato a (%.1f, %.1f) andando verso (%.1f, %.1f)", g.player().pos.x, g.player().pos.z, wp.first, wp.second);
+                walked = false;
+                break;
+            }
+        bot.skipTalk();
+        rep.check(walked, "percorso fino all'arena del boss");
+        rep.check(g.activeBoss == leg.boss, "lo scontro con il boss inizia");
+        rep.check(g.world.colliders[g.world.arenas[leg.boss].entryCol].enabled, "la nebbia chiude l'arena");
+        int boss = g.bossActor[leg.boss];
+        int start = bot.ticks;
+        bool killed = boss > 0 && bot.fight(boss, 300);
+        rep.check(killed && g.bossDead[leg.boss], kindDef(g.world.arenas[leg.boss].boss).name);
+        rep.line("       (bot invulnerabile: %.0f s, fase %d)", (bot.ticks - start) * kStep, boss > 0 ? g.actors[boss].phase + 1 : 0);
+        const Collider& exit = g.world.colliders[g.world.arenas[leg.boss].exitCol];
+        if (leg.boss == 0) {
+            rep.check(!exit.enabled, "la nebbia si dissolve");
+            bot.idle(5.0f);
+            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_SABOTAGE, "il registro rivela chi ha cambiato destinazione");
+            bot.skipTalk();
+        } else if (leg.boss == 1) {
+            bot.idle(5.0f);
+            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT && exit.enabled, "il Conte pone la sua scelta: l'uscita resta chiusa");
+            bot.skipTalk();
+            rep.check(!g.dialog.options[0].enabled, "senza aver letto la lapide i nomi non si possono dire");
+            rep.check(bot.choose(2) && g.mode == M_PLAY && g.story.count == CT_NONE, "si puo prendere tempo");
+            rep.check(bot.walkTo(-15.4f, 256, 1.2f, 30), "va alla lapide");
+            bot.in.interact = true;
+            bot.step(2);
+            rep.check(g.mode == M_NOTE && g.story.hasNote(NT_LAPIDE), "legge i nomi");
+            bot.skipTalk();
+            rep.check(bot.walkTo(0, 258, 1.2f, 30), "torna dal Conte");
+            bot.in.interact = true;
+            bot.step(2);
+            rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "il Conte aspetta ancora");
+            rep.check(bot.choose(0) && g.story.count == CT_NAMES, "si dicono i quattro nomi");
+            bot.skipTalk();
+            rep.check(!exit.enabled, "la nebbia si dissolve");
+        } else {
+            rep.check(!exit.enabled, "la nebbia si dissolve");
+        }
+        bot.idle(1.0f);
+        bot.skipTalk();
+    }
+    rep.check(g.story.galileo == GL_LISTEN, "Galileo ha confessato ed e stato ascoltato");
+    rep.check(g.countUsed, "il Conte ha trattenuto il Pendente");
+
+    rep.check(bot.walkTo(0, 396, 1.6f, 40) && bot.walkTo(0, 408, 1.6f, 30) && bot.walkTo(0, 413.5f, 1.2f, 20), "raggiunge il Pendolo");
+    bot.in.interact = true;
+    bot.step(2);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_FINAL, "ai piedi della Torre si sceglie il finale");
+    bot.skipTalk();
+    rep.check(g.dialog.options.size() == 4 && g.dialog.options[2].enabled, "con tutte le condizioni si puo tuffarsi");
+    rep.check(bot.choose(2) && g.mode == M_ENDING && g.story.ending == END_GIFT && g.finished, "il tuffo porta al finale Il Dono");
+    bot.idle(30.0f);
+    bot.in.confirm = true;
+    bot.step();
+    rep.check(g.mode == M_TITLE, "dal finale si torna al titolo");
+    static Game g2;
+    g2.init(false);
+    g2.persist = true;
+    g2.saveDir = dir;
+    rep.check(g2.loadGame() && g2.bossDead[0] && g2.bossDead[1] && g2.bossDead[2] && g2.finished && g2.vigor == 11 &&
+                  g2.echoes == g.echoes && g2.curLantern == g.curLantern && g2.lanternMask == g.lanternMask &&
+                  g2.story.kinzica == g.story.kinzica && g2.story.count == g.story.count && g2.story.galileo == g.story.galileo &&
+                  g2.story.ending == g.story.ending && g2.story.notes == g.story.notes && g2.story.seen == g.story.seen,
+              "il salvataggio si ricarica identico");
+
+    // Opzioni
+    g.settings.gfx.shadows = 1;
+    g.settings.gfx.ssao = false;
+    g.settings.music = 3;
+    g.saveSettings();
+    g2.loadSettings();
+    rep.check(g2.settings.gfx.shadows == 1 && !g2.settings.gfx.ssao && g2.settings.music == 3, "le opzioni si salvano");
+}
+
+// Tutte le combinazioni di scelte, e le strade che la partita completa non percorre.
+static void testStory(Report& rep, const std::wstring& dir) {
+    rep.line("\n== Scelte e finali ==");
+    int combos = 0, bad = 0, gifts = 0;
+    for (int kz = 0; kz <= KZ_LEFT; kz++)
+        for (int ct = 0; ct <= CT_HUNGER; ct++)
+            for (int gl = 0; gl <= GL_SNUFF; gl++)
+                for (int verbale = 0; verbale < 2; verbale++) {
+                    StoryState s;
+                    s.kinzica = kz;
+                    s.count = ct;
+                    s.galileo = gl;
+                    if (verbale) s.notes |= 1u << NT_VERBALE;
+                    const Dialog d = makeDialog(DLG_FINAL, s, 2);
+                    const bool should = kz == KZ_HELPED && ct == CT_NAMES && gl == GL_LISTEN && verbale;
+                    bad += d.options.size() != 4 || d.options[2].enabled != should;
+                    for (int choice = FINAL_STOP; choice <= FINAL_DIVE; choice++) {
+                        const Ending e = resolveEnding(s, choice);
+                        combos++;
+                        gifts += e == END_GIFT;
+                        bad += e == END_NONE || endingLines(e, s).size() < 3 || !endingName(e)[0];
+                        bad += choice == FINAL_SWING && e != END_CYCLE;
+                        bad += choice == FINAL_STOP && e != (ct == CT_HUNGER && gl == GL_SNUFF ? END_STONE : END_MEMORY);
+                        bad += e == END_GIFT && !should;
+                    }
+                }
+    rep.line("       %d combinazioni, %d portano al Dono", combos, gifts);
+    rep.check(bad == 0 && gifts == 1, "ogni combinazione da un solo finale coerente");
+    for (int id = DLG_AWAKE; id < DLG_IDS; id++) {
+        StoryState s;
+        for (int region = 0; region < 3; region++)
+            if (makeDialog(id, s, region).lines.empty()) rep.check(false, "un dialogo e vuoto");
+    }
+
+    static Game g;
+    g.init(false);
+    g.persist = true;
+    g.saveDir = dir;
+    g.god = true;
+    Bot bot{g, {}};
+    auto put = [&](float x, float z) {
+        Actor& p = g.player();
+        p.pos = p.prevPos = {x, g.world.ground(x, z), z};
+    };
+    auto find = [&](Kind k) {
+        for (int i = 1; i < (int)g.actors.size(); i++)
+            if (g.actors[i].kind == k && g.actors[i].alive()) return i;
+        return -1;
+    };
+    auto interact = [&] {
+        bot.idle(0.1f);
+        bot.in.interact = true;
+        bot.step(2);
+        bot.in = GameInput();
+    };
+
+    // Abbandonare Kinzica
+    bot.newGame();
+    put(18.2f, 72);
+    interact();
+    rep.check(bot.choose(1), "si puo lasciare Kinzica al suo destino");
+    bot.skipTalk();
+    rep.check(g.story.kinzica == KZ_LEFT && g.echoes == 600 && g.maxFlasks == 5 && find(K_KINZICA_LOST) > 0,
+              "si ottengono 600 echi e compare la Kinzica Scordata");
+    g.restAt(0);
+    bot.idle(0.5f);
+    rep.check(find(K_KINZICA_LOST) > 0 && g.npcs().size() == 3, "riposando resta perduta e non torna a chiedere aiuto");
+
+    // Morire durante la difesa: si puo riprovare
+    bot.newGame();
+    put(18.2f, 72);
+    interact();
+    bot.choose(0);
+    bot.skipTalk();
+    rep.check(g.defending, "la difesa inizia");
+    g.god = false;
+    g.damage(0, 100000, 0, g.player().pos + Vec3(0, 0, 1), DF_UNPARRYABLE, 1);
+    bot.idle(6.0f);
+    g.god = true;
+    rep.check(g.player().alive() && !g.defending && g.story.kinzica == KZ_NONE && g.npcs().size() == 4,
+              "dopo la caduta Kinzica e di nuovo li");
+
+    // Chiudere il gioco fra un guardiano e la scelta del Conte
+    bot.newGame();
+    g.bossDead[0] = g.bossDead[1] = true;
+    g.story.markSeen(SEEN_SABOTAGE);
+    g.saveGame();
+    static Game g2;
+    g2.init(false);
+    g2.persist = true;
+    g2.saveDir = dir;
+    const bool loaded = g2.loadGame();
+    g2.spawnActors();
+    g2.setArenaWalls();
+    rep.check(loaded && g2.story.count == CT_NONE && g2.world.colliders[g2.world.arenas[1].exitCol].enabled &&
+                  g2.npcs().back().type == NPC_COUNT,
+              "ricaricando, il Conte e ancora li e l'uscita e chiusa");
+    g.curLantern = 3;
+    g.spawnActors();
+    g.mode = M_PLAY;
+    put(0, 250);
+    bot.idle(5.0f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_COUNT, "la scelta viene riproposta");
+    bot.skipTalk();
+    bot.in.back = true;
+    bot.idle(0.0f);
+    bot.in.back = true;
+    bot.step();
+    bot.in = GameInput();
+    rep.check(g.mode == M_DIALOG && g.story.count == CT_NONE, "Esc non sceglie al posto del giocatore");
+    rep.check(bot.choose(1) && g.story.count == CT_HUNGER, "si puo prendere la sua fame");
+    bot.skipTalk();
+    rep.check(std::fabs(g.damageScale() - 1.2f) < 0.01f && !g.world.colliders[g.world.arenas[1].exitCol].enabled,
+              "danni +20% e la via si apre");
+
+    // La lampada di Galileo, spenta: piu stamina, niente piu Galileo
+    const float stamina = g.maxStamina;
+    put(0.6f, 358);
+    bot.idle(0.5f);
+    rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_CONFESS, "Galileo ferma chi entra ai Miracoli");
+    bot.skipTalk();
+    rep.check(bot.choose(1) && g.story.galileo == GL_SNUFF, "si puo spegnere la lampada");
+    bot.skipTalk();
+    rep.check(g.maxStamina > stamina && g.npcs().empty(), "tempra +3 e Galileo sparisce");
+    g.restAt(5);
+    int strong = find(K_KNIGHT);
+    rep.check(strong > 0 && g.actors[strong].maxHp >= kindDef(K_KNIGHT).hp, "i nemici dei Miracoli ci sono");
+
+    // Senza Conte ne Galileo, fermando il Pendolo si diventa pietra
+    g.bossDead[2] = true;
+    g.spawnActors();
+    g.mode = M_PLAY;
+    put(0, 413.5f);
+    interact();
+    rep.check(bot.choose(0) && g.story.ending == END_STONE, "finale La Pietra");
+
+    // Premere di continuo conferma (tasti e click al centro) non deve mai decidere nulla.
+    {
+        auto mash = [&](int dialogId) {
+            bot.newGame();
+            g.story.notes = 0x3FF;
+            const StoryState before = g.story;
+            g.openDialog(dialogId);
+            for (int i = 0; i < 77; i++) {   // una pressione ogni 0,13 s per 10 s
+                bot.in = GameInput();
+                bot.in.confirm = bot.in.click = true;
+                bot.in.mouseX = g.screenW * 0.5f;
+                bot.in.mouseY = g.screenH * 0.5f;
+                bot.step();
+                bot.idle(0.12f);
+            }
+            return g.mode == M_DIALOG && g.story.kinzica == before.kinzica && g.story.count == before.count &&
+                   g.story.galileo == before.galileo && g.story.ending == END_NONE;
+        };
+        rep.check(mash(DLG_KINZICA), "premendo di fretta non si decide per Kinzica");
+        rep.check(mash(DLG_COUNT), "premendo di fretta non si decide per il Conte");
+        rep.check(mash(DLG_CONFESS), "premendo di fretta non si spegne la lampada");
+        rep.check(mash(DLG_FINAL), "premendo di fretta non si sceglie il finale");
+        rep.check(bot.choose(3) && g.mode == M_PLAY && g.story.ending == END_NONE, "al Pendolo si puo dire non ancora");
+
+        // Chi invece muove il mouse su una voce e clicca, sceglie.
+        g.openDialog(DLG_FINAL);
+        bot.skipTalk();
+        bot.idle(0.5f);
+        const std::vector<MenuRect> rects = g.menuRects(4);
+        bot.in.mouseX = rects[3].x + rects[3].w * 0.5f;
+        bot.in.mouseY = rects[3].y + rects[3].h * 0.5f;
+        bot.in.mouseMoved = bot.in.click = true;
+        bot.step();
+        bot.in = GameInput();
+        rep.check(g.mode == M_PLAY && g.story.ending == END_NONE, "il mouse mosso sulla voce e il click scelgono");
+    }
+
+    // Gli altri due finali, giocati.
+    for (const int choice : {0, 1}) {
+        bot.newGame();
+        g.bossDead[0] = g.bossDead[1] = g.bossDead[2] = true;
+        g.spawnActors();
+        g.mode = M_PLAY;
+        put(0, 413.5f);
+        interact();
+        const bool chosen = bot.choose(choice);
+        const Ending expected = choice == 0 ? END_MEMORY : END_CYCLE;
+        rep.check(chosen && g.mode == M_ENDING && g.story.ending == expected,
+                  choice == 0 ? "finale La Memoria" : "finale Il Ciclo");
+        bot.idle(45.0f);
+        bot.in.confirm = true;
+        bot.step();
+        rep.check(g.mode == M_TITLE, "e si torna al titolo");
+    }
+
+    // Frammenti: ogni punto e raggiungibile e si legge
+    bot.newGame();
+    g.god = true;
+    for (int i = 1; i < (int)g.actors.size(); i++) g.actors[i].active = false;
+    int readable = 0;
+    for (int i = 0; i < (int)g.world.notes.size(); i++) {
+        const Vec3 at = g.world.notes[i].pos;
+        bool reached = false;
+        for (int k = 0; k < 8 && !reached; k++) {   // prova da piu lati
+            Vec3 from = at + yawDir(k * TAU / 8) * 1.2f;
+            Vec3 moved = from;
+            g.world.collide(moved, 0.4f, 0);
+            reached = distXZ(moved, at) < 1.9f && distXZ(moved, from) < 0.5f;
+        }
+        readable += reached;
+        if (!reached) rep.line("       frammento irraggiungibile: %s", noteText(g.world.notes[i].id).title);
+    }
+    rep.check(readable == NT_COUNT, "tutti i frammenti del diario si possono raggiungere");
+}
+
+}  // namespace
+
+int runTests(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    Report rep;
+    rep.f = _wfopen((dir + L"\\test_report.txt").c_str(), L"wb");
+    if (!rep.f) return 2;
+    testReach(rep);
+    testDefence(rep);
+    testTechniques(rep);
+    testLanterns(rep);
+    testInput(rep);
+    testBossDeath(rep);
+    testGame(rep, dir);
+    testStory(rep, dir);
+    rep.line("\nRisultato: %d controlli falliti", rep.failures);
+    fclose(rep.f);
+    return rep.failures ? 1 : 0;
+}
+
+int runShots(const std::wstring& dir, bool onlyTechniques) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\shots.log");
+    Window window;
+    if (!window.create(L"Vespro shots", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a);
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    r.finish();
+    QueryPerformanceCounter(&b);
+    logf("Caricamento: %.1f s", (double)(b.QuadPart - a.QuadPart) / f.QuadPart);
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
+    r.setGrass(g.world.grass);
+    r.applySettings(g.settings.gfx);
+    Bot bot{g, {}};
+    g.screenW = 1280;
+    g.screenH = 720;
+
+    auto run = [&](float seconds) {
+        for (int i = 0; i < (int)(seconds / kStep); i++) {
+            bot.step();
+            g.makeCamera(1.0f, kStep);   // fa avanzare lo smorzamento della camera
+        }
+    };
+    // Qualche fotogramma di riscaldamento, così anti-aliasing temporale e riflessi hanno uno storico.
+    auto shot = [&](const wchar_t* name) {
+        r.resetHistory();
+        for (int i = 0; i < (onlyTechniques ? 6 : 24); i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        drawFrame(g, r, 1.0f, kStep);
+        r.screenshot(dir + L"\\" + name + L".png");
+        r.present(false);
+    };
+    auto teleport = [&](float x, float z, float yaw) {
+        Actor& p = g.player();
+        p.pos = p.prevPos = {x, g.world.ground(x, z), z};
+        p.yaw = p.prevYaw = yaw;
+        g.camYaw = yaw;
+        g.camPitch = 0.22f;
+    };
+    auto measure = [&](const char* label) {
+        // Con un altro gioco aperto i tempi non valgono nulla e il carico lo rallenterebbe.
+        if (GetEnvironmentVariableW(L"VESPRO_SENZA_TEMPI", nullptr, 0) > 0) return;
+        for (int i = 0; i < 40; i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        r.finish();
+        LARGE_INTEGER t0, t1;
+        QueryPerformanceCounter(&t0);
+        for (int i = 0; i < 200; i++) {
+            drawFrame(g, r, 1.0f, kStep);
+            r.present(false);
+        }
+        r.finish();
+        QueryPerformanceCounter(&t1);
+        logf("%s (%dx%d): %.2f ms per fotogramma", label, r.width(), r.height(),
+             1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 200.0);
+        for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+    };
+
+    // Tecniche e oggetti fragili: barile o giara, schegge, colpo in carica, onda.
+    auto techniqueShots = [&]() {
+        g.spawnActors();
+        g.mode = M_PLAY;
+        g.god = true;
+        g.activeBoss = g.lockTarget = -1;
+        bot.in = GameInput();
+        for (const Prop& prop : g.world.props) {
+            if (prop.pos.z < 15 || prop.pos.z > 90) continue;
+            const Vec3 at = prop.pos;
+            for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+            g.player().state = ST_IDLE;
+            teleport(at.x + 0.9f, at.z - 2.2f, 0);
+            run(1.0f);
+            shot(L"20_giara");
+            teleport(at.x - 0.55f, at.z - 1.2f, 0);
+            run(0.5f);
+            bot.in.light = true;
+            run(0.55f);
+            shot(L"21_schegge");
+            run(1.5f);
+            teleport(0, at.z, 0);
+            g.camYaw = -0.6f;   // di tre quarti, per vedere la lama
+            run(0.6f);
+            bot.in.heavyHeld = true;
+            bot.in.heavy = true;
+            run(0.85f);
+            shot(L"22_carica");
+            bot.in.heavyHeld = false;
+            run(1.6f);
+            g.fervor = 100;
+            bot.in.art = true;
+            run(0.62f);
+            shot(L"23_onda");
+            logf("Onda: fervore %.0f, proiettili %d, stato %d", g.fervor, (int)g.projectiles.size(), (int)g.player().state);
+
+            run(2.0f);
+            teleport(0, at.z, 0);
+            g.camYaw = 1.2f;
+            bot.in.crouch = true;
+            run(1.0f);
+            shot(L"24_accovacciato");
+            bot.in.moveY = 1;
+            // Disegnando a ogni passo il mantello viene simulato come in partita.
+            for (int i = 1; i <= 100; i++) {
+                bot.step();
+                g.makeCamera(1.0f, kStep);
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+                if (i == 33 || i == 100) {
+                    r.screenshot(dir + (i == 33 ? L"\\25_accovacciato_passo.png" : L"\\25b_accovacciato_passo.png"));
+                    r.present(false);
+                }
+            }
+            bot.in.moveY = 0;
+            bot.in.crouch = true;
+            run(1.0f);
+
+            bot.in.moveX = 1;
+            bot.in.dodge = true;
+            run(0.05f);
+            g.damage(0, 30, 10, g.player().pos + Vec3(0, 0, 1), DF_MELEE, 1);
+            bot.in.moveX = 0;
+            run(0.45f);
+            shot(L"26_schivata_perfetta");
+            logf("Schivata: lenta %.2f, spinta %.2f", g.slowTime, g.boostTime);
+            run(2.0f);
+            break;
+        }
+        // In piedi sul masso basso più vicino alla partenza.
+        int best = -1;
+        for (int i = 0; i < (int)g.world.colliders.size(); i++) {
+            const Collider& c = g.world.colliders[i];
+            bool isProp = false;
+            for (const Prop& prop : g.world.props) isProp = isProp || prop.collider == i;
+            if (isProp || !c.circle || !c.enabled || c.height > 1.2f || c.height < 0.6f || c.z < 12 || c.z > 95) continue;
+            if (best < 0 || c.radius > g.world.colliders[best].radius) best = i;
+        }
+        if (best >= 0) {
+            const Collider c = g.world.colliders[best];
+            teleport(c.x, c.z, 0);
+            g.player().pos.y = g.player().prevPos.y = g.world.ground(c.x, c.z) + c.height;
+            g.player().air = c.height;
+            g.camYaw = 1.4f;
+            g.camPitch = 0.1f;
+            run(1.0f);
+            shot(L"27_sul_masso");
+            logf("Masso: raggio %.2f alto %.2f, piedi a %.2f", c.radius, c.height, g.player().air);
+        } else {
+            logf("Nessun masso basso nella brughiera");
+        }
+    };
+    if (onlyTechniques) {
+        bot.newGame();
+        run(5.0f);
+        techniqueShots();
+        r.shutdown();
+        window.destroy();
+        return 0;
+    }
+
+    run(1.5f);
+    shot(L"01_titolo");
+    // L'introduzione, un'inquadratura alla volta.
+    g.newGame();
+    const int intros = (int)introShots().size();
+    for (int i = 0; i < intros; i++) {
+        g.introShot = i;
+        g.introTime = 0;
+        run(i == kIntroBlast ? 1.6f : introShots()[i].duration * 0.6f);
+        g.introShot = i;
+        wchar_t name[32];
+        swprintf(name, 32, L"02_intro_%d", i);
+        shot(name);
+    }
+    bot.in.back = true;
+    bot.step();
+    bot.in = GameInput();
+    run(0.5f);
+    shot(L"03_risveglio");
+    bot.skipTalk();
+    run(1.2f);
+    shot(L"04_corso");
+    // Stessa inquadratura con tutti gli effetti spenti: verifica che ogni opzione funzioni.
+    GraphicsSettings off = g.settings.gfx;
+    off.shadows = 0;
+    off.textures = off.parallax = off.ssao = off.ssr = off.volumetric = off.taa = off.fxaa = false;
+    off.bloom = off.fog = off.vignette = off.dynamicLights = false;
+    off.grass = 0;
+    off.renderScale = 50;
+    r.applySettings(off);
+    shot(L"04b_effetti_spenti");
+    r.applySettings(g.settings.gfx);
+
+    auto look = [&](float x, float z, float yaw, float pitch, const wchar_t* name) {
+        teleport(x, z, yaw);
+        g.camPitch = pitch;
+        g.lockTarget = -1;
+        g.activeBoss = -1;
+        g.hazards.clear();
+        g.projectiles.clear();
+        g.rings.clear();
+        for (Actor& a : g.actors)
+            if (a.kind != K_PLAYER) a.aggro = false;
+        g.setArenaWalls();
+        run(1.6f);
+        bot.skipTalk();
+        g.barkTime = g.bannerTime = g.toastTime = 0;
+        shot(name);
+    };
+    teleport(-4, 23, -0.25f);
+    run(1.2f);
+    bot.in.lock = true;
+    run(1.0f);
+    shot(L"05_scordato");
+    bot.in.light = true;
+    run(0.27f);
+    shot(L"06_attacco");
+    look(0, 62, 0.0f, 0.10f, L"07_lungarno");
+    look(12, 100, -0.35f, 0.06f, L"08_arno");
+    look(-18, 99, -1.2f, 0.20f, L"09_verbale");
+    look(17.5f, 71, 1.45f, 0.18f, L"10_kinzica");
+    look(-3.6f, 34, 0.0f, 0.15f, L"11_bambina");
+    teleport(0, 113, 0);
+    run(0.6f);
+    bot.in.lock = true;
+    run(2.2f);
+    shot(L"12_boss1");
+    look(0, 156, 0, 0.12f, L"13_borgo");
+    teleport(0, 244, 0);
+    run(0.6f);
+    bot.in.lock = true;
+    run(2.6f);
+    shot(L"14_boss2");
+    // Il Conte vinto e la sua scelta.
+    g.bossDead[0] = g.bossDead[1] = true;
+    g.story.markSeen(SEEN_SABOTAGE);
+    g.story.count = CT_NONE;
+    g.curLantern = 3;
+    g.spawnActors();
+    g.mode = M_PLAY;
+    teleport(0, 256, 0);
+    g.countOffered = false;
+    run(4.6f);
+    for (int i = 0; i < 3; i++) {   // fino alle voci della scelta
+        g.dialogLine = (int)g.dialog.lines.size() - 1;
+        run(0.2f);
+    }
+    shot(L"15_scelta_conte");
+    g.mode = M_PLAY;
+    g.story.count = CT_NAMES;
+    look(-11, 256, -1.55f, 0.02f, L"16_muda");
+    look(0, 292, 0, 0.10f, L"17_santa_maria");
+    look(0, 322, 0, 0.02f, L"18_miracoli");
+    look(-3, 357, 0.1f, 0.12f, L"19_galileo");
+    g.story.galileo = GL_LISTEN;
+    teleport(0, 371, 0);
+    run(0.6f);
+    bot.skipTalk();
+    bot.in.lock = true;
+    run(1.8f);
+    shot(L"20_pendente");
+    g.actors[g.bossActor[2]].hp = g.actors[g.bossActor[2]].maxHp * 0.45f;
+    run(3.6f);
+    shot(L"21_pendente_fase2");
+    g.story.count = CT_HUNGER;
+    shot(L"21b_cielo_rosso");
+    g.story.count = CT_NAMES;
+
+    bot.in.pause = true;
+    bot.step();
+    shot(L"22_pausa");
+    g.story.notes = 0x3FF;
+    g.mode = M_JOURNAL;
+    g.menuSel = 2;
+    shot(L"23_diario");
+    g.openNote = 0;
+    for (int i = 1; i < NT_COUNT; i++)
+        if (strlen(noteText(i).body) > strlen(noteText(g.openNote).body)) g.openNote = i;
+    g.noteReturn = M_JOURNAL;
+    g.mode = M_NOTE;
+    shot(L"24_frammento");
+    g.mode = M_OPTIONS;
+    g.returnMode = M_PAUSE;
+    shot(L"25_opzioni");
+    g.mode = M_GRAPHICS;
+    shot(L"25b_effetti_grafici");
+    g.mode = M_CONTROLS;
+    shot(L"26_comandi");
+    g.mode = M_TECHNIQUES;
+    shot(L"26b_tecniche");
+    g.god = false;
+    g.mode = M_PLAY;
+    g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
+    run(2.6f);
+    shot(L"27_morte");
+    run(3.0f);
+    g.restAt(1);
+    run(1.0f);
+    shot(L"28_lumino");
+    for (bool& d : g.bossDead) d = true;
+    g.spawnActors();
+    g.mode = M_PLAY;
+    look(0, 403, 0, 0.0f, L"29_torre");
+    g.story.kinzica = KZ_HELPED;
+    g.story.ending = END_GIFT;
+    g.mode = M_ENDING;
+    g.endTime = 0;
+    g.dawn = 0;
+    run(12.0f);
+    shot(L"30_dono_torre_dritta");
+    run(11.0f);
+    shot(L"31_dono_fine");
+    for (const auto& end : {std::make_pair(END_MEMORY, std::wstring(L"31b_memoria")), std::make_pair(END_STONE, std::wstring(L"31c_pietra")),
+                            std::make_pair(END_CYCLE, std::wstring(L"31d_ciclo"))}) {
+        g.story.ending = end.first;
+        g.story.kinzica = end.first == END_MEMORY ? KZ_HELPED : KZ_NONE;
+        g.story.count = end.first == END_MEMORY ? CT_NAMES : CT_HUNGER;
+        g.story.galileo = end.first == END_STONE ? GL_SNUFF : GL_LISTEN;
+        g.mode = M_ENDING;
+        g.endTime = 0;
+        g.dawn = 0;
+        run(23.0f);
+        shot(end.second.c_str());
+    }
+
+    g.mode = M_PLAY;
+    g.dawn = 0;   // nel gioco la azzerano titolo, nuova partita e continua
+    g.story = StoryState();
+    g.story.markSeen(SEEN_AWAKE);
+    for (bool& d : g.bossDead) d = false;
+    g.curLantern = 0;
+    g.spawnActors();
+    techniqueShots();
+    teleport(0, 62, 0);
+    run(1.0f);
+    measure("Lungarno");
+    // Scena più pesante (ultimo boss, fase 2) e brughiera alla risoluzione reale dello schermo.
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    r.resize(sw, sh);
+    g.screenW = sw;
+    g.screenH = sh;
+    teleport(0, 62, 0);
+    run(1.0f);
+    bot.skipTalk();
+    measure("Lungarno nativa");
+    shot(L"32_lungarno_nativa");
+    for (bool& d : g.bossDead) d = false;
+    g.curLantern = 5;
+    g.story.markSeen(SEEN_PENDENTE);
+    g.spawnActors();
+    g.mode = M_PLAY;
+    g.god = true;
+    teleport(0, 371, 0);
+    run(0.6f);
+    bot.skipTalk();
+    bot.in.lock = true;
+    run(1.8f);
+    g.actors[g.bossActor[2]].hp = g.actors[g.bossActor[2]].maxHp * 0.45f;
+    run(3.6f);
+    measure("Boss finale nativa");
+    shot(L"33_boss_finale_nativa");
+    r.shutdown();
+    window.destroy();
+    return 0;
+}
+
+// Fotogrammi catturati mentre si gioca, con lo stesso ciclo della partita a 160 Hz (passi fissi e interpolazione):
+// servono a controllare scie, mantelli e cadute, che da fermo non si vedono.
+int runMotion(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\motion.log");
+    Window window;
+    if (!window.create(L"Vespro motion", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
+    r.setGrass(g.world.grass);
+    r.applySettings(g.settings.gfx);
+    Bot bot{g, {}};
+    g.screenW = 1280;
+    g.screenH = 720;
+    bot.newGame();
+
+    const float dt = 1.0f / 160.0f;
+    float acc = 0;
+    auto frame = [&] {
+        window.pump();
+        acc += dt;
+        while (acc >= kStep) {
+            bot.step();
+            acc -= kStep;
+        }
+        drawFrame(g, r, acc / kStep, dt);
+    };
+    auto play = [&](float seconds) {
+        for (int i = 0; i < (int)(seconds / dt); i++) {
+            frame();
+            r.present(false);
+        }
+    };
+    auto grab = [&](const wchar_t* name) {
+        frame();
+        r.screenshot(dir + L"\\" + name + L".png");
+        r.present(false);
+    };
+    auto teleport = [&](float x, float z, float yaw) {
+        Actor& p = g.player();
+        p.pos = p.prevPos = {x, g.world.ground(x, z), z};
+        p.yaw = p.prevYaw = yaw;
+        g.camYaw = yaw;
+        g.camPitch = 0.22f;
+        r.resetHistory();
+    };
+
+    teleport(0, 30, 0);
+    play(1.0f);
+    bot.in.moveY = 1;
+    bot.in.sprint = true;
+    play(0.9f);
+    grab(L"a_corsa");
+    bot.in.moveX = 1;
+    play(0.35f);
+    grab(L"b_corsa_in_curva");
+    bot.in = GameInput();
+    bot.in.moveY = 1;
+    bot.in.dodge = true;
+    play(0.15f);
+    grab(L"c_schivata_1");
+    play(0.18f);
+    grab(L"d_schivata_2");
+    bot.in = GameInput();
+    play(1.0f);
+    bot.in.jump = true;
+    play(0.25f);
+    grab(L"e_salto");
+    play(1.0f);
+
+    // Un nemico che attacca.
+    int foe = -1;
+    for (int i = 1; i < (int)g.actors.size(); i++)
+        if (g.actors[i].alive() && !kindDef(g.actors[i].kind).boss) { foe = i; break; }
+    if (foe >= 0) {
+        Actor& e = g.actors[foe];
+        Vec3 front = e.pos + yawDir(e.yaw) * 2.6f;
+        teleport(front.x, front.z, yawOf(e.pos - front));
+        bot.in.lock = true;
+        for (int i = 0; i < 1200 && g.actors[foe].state != ST_ATTACK; i++) play(dt);
+        play(0.30f);
+        grab(L"f_nemico_attacca");
+        play(0.20f);
+        grab(L"g_nemico_colpisce");
+        // La sua caduta.
+        g.damage(foe, 100000, 0, g.player().pos, DF_MELEE, 0);
+        play(0.15f);
+        grab(L"h_nemico_cade_1");
+        play(0.35f);
+        grab(L"i_nemico_cade_2");
+        play(1.2f);
+        grab(L"l_nemico_a_terra");
+    }
+
+    // La caduta di Elia.
+    teleport(0, 40, 0);
+    play(1.0f);
+    g.god = false;
+    g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
+    play(0.10f);
+    grab(L"m_caduta_1");
+    play(0.30f);
+    grab(L"n_caduta_2");
+    play(0.60f);
+    grab(L"o_caduta_3");
+    play(1.0f);
+    grab(L"p_caduta_4");
+    r.shutdown();
+    window.destroy();
+    return 0;
+}
+
+// Confronto fra il personaggio classico e quello scolpito: stessa posa, stessa camera.
+int runCharacters(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\personaggi.log");
+    Window window;
+    if (!window.create(L"Vespro personaggi", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    g.god = true;
+    loadCharacters(r, findAssets());
+    for (const StaticChunk& c : g.world.chunks) r.addStatic(c.mesh, c.mat, c.detail);
+    r.setGrass(g.world.grass);
+    g.screenW = 1280;
+    g.screenH = 720;
+    Bot bot{g, {}};
+    bot.newGame();
+    g.photoCam = true;
+
+    const bool gentle = GetEnvironmentVariableW(L"VESPRO_SENZA_TEMPI", nullptr, 0) > 0;
+    auto frame = [&](float dt) {
+        window.pump();
+        drawFrame(g, r, 1.0f, dt);
+        if (gentle) Sleep(12);   // c'e un altro gioco aperto: la scheda video resta quasi tutta a lui
+    };
+    auto run = [&](float seconds) {
+        for (int i = 0; i < (int)(seconds / kStep); i++) {
+            bot.step();
+            frame(kStep);
+            r.present(false);
+        }
+    };
+    // yaw: da che parte guarda la camera rispetto al personaggio (0 = di fronte).
+    auto aim = [&](float angle, float dist, float height, float look) {
+        const Actor& p = g.player();
+        g.photoEye = p.pos + yawDir(p.yaw + angle) * dist + Vec3(0, height, 0);
+        g.photoTarget = p.pos + Vec3(0, look, 0);
+    };
+    auto both = [&](const std::wstring& name) {
+        for (int sculpted = 0; sculpted < 2; sculpted++) {
+            g.settings.gfx.sculpted = sculpted != 0;
+            r.applySettings(g.settings.gfx);
+            r.resetHistory();
+            for (int i = 0; i < 10; i++) {
+                frame(0);
+                r.present(false);
+            }
+            frame(0);
+            r.screenshot(dir + L"\\" + name + (sculpted ? L"_b" : L"_a") + L".png");
+            r.present(false);
+        }
+    };
+    auto reset = [&] {
+        g.spawnActors();
+        g.mode = M_PLAY;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        Actor& p = g.player();
+        p.pos = p.prevPos = {0, g.world.ground(0, 334), 334};
+        p.yaw = p.prevYaw = PI;   // verso il sole basso
+        g.camYaw = PI;
+        bot.in = GameInput();
+        aim(PI, 4.6f, 2.4f, 1.3f);   // le simulazioni girano solo vicino alla camera
+        run(1.2f);
+    };
+
+    reset();
+    const struct {
+        const wchar_t* name;
+        float angle, dist, height, look;
+    } views[] = {{L"01_fronte", 0.0f, 2.7f, 1.35f, 1.05f},  {L"02_tre_quarti", 0.75f, 2.7f, 1.5f, 1.05f},
+                 {L"03_fianco", PI * 0.5f, 2.7f, 1.3f, 1.05f}, {L"04_spalle", PI, 2.7f, 1.6f, 1.05f},
+                 {L"05_busto", 0.45f, 1.25f, 1.7f, 1.45f},   {L"06_gioco", PI, 4.6f, 2.4f, 1.3f},
+                 {L"14_mani", 0.9f, 1.15f, 1.2f, 0.95f},     {L"15_piedi", 0.7f, 1.05f, 0.62f, 0.14f},
+                 {L"16_mantello", PI * 0.72f, 2.8f, 1.6f, 1.0f}};
+    for (const auto& v : views) {
+        aim(v.angle, v.dist, v.height, v.look);
+        both(v.name);
+    }
+    auto pose = [&](const wchar_t* name, float seconds, float angle, const std::function<void()>& act) {
+        reset();
+        act();
+        run(seconds);
+        aim(angle, 4.8f, 2.5f, 1.2f);   // distanza della camera di gioco
+        both(name);
+    };
+    pose(L"07_corsa", 0.55f, PI * 0.5f, [&] { bot.in.moveY = 1; bot.in.sprint = true; });
+    pose(L"08_schivata", 0.22f, PI * 0.6f, [&] { bot.in.moveY = 1; bot.in.dodge = true; });
+    pose(L"09_attacco", 0.26f, 0.8f, [&] { bot.in.light = true; });
+    pose(L"10_attacco_pesante", 0.55f, -0.8f, [&] { bot.in.heavy = true; });
+    pose(L"11_parata", 0.45f, 0.6f, [&] { bot.in.block = true; bot.in.blockPressed = true; });
+    reset();
+    g.restAt(0);
+    g.mode = M_PLAY;
+    for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+    aim(0.8f, 2.8f, 1.3f, 0.7f);
+    run(1.2f);
+    aim(0.8f, 2.8f, 1.3f, 0.7f);
+    both(L"12_seduto");
+    reset();
+    g.god = false;
+    g.damage(0, 100000, 0, g.player().pos + yawDir(g.player().yaw), DF_UNPARRYABLE, 1);
+    run(1.6f);
+    aim(PI * 0.5f, 3.0f, 2.0f, 0.3f);
+    both(L"13_caduta");
+    // Tutti i tipi, in due file davanti alla camera (senza simulazione: stanno fermi).
+    {
+        const Kind rows[2][7] = {{K_HOLLOW, K_HOLLOW, K_HOLLOW, K_ELIA, K_GHELARDI, K_GALILEO, K_KINZICA},
+                                 {K_MONK, K_BRUTE, K_KNIGHT, K_CAMPIONE, K_CONTE, K_PENDENTE, K_KINZICA_LOST}};
+        const Vec3 homes[] = {{0, 0, 0}, {0.5f, 0, 0}, {0.7f, 0, 0.1f}};
+        auto photo = [&](const std::wstring& name, const Vec3& eye, const Vec3& look) {
+            g.photoEye = eye;
+            g.photoTarget = look;
+            both(name);
+        };
+        for (int row = 0; row < 2; row++) {
+            reset();
+            g.player().pos = g.player().prevPos = {0, g.world.ground(0, 345), 345};
+            const float gap = row ? 1.7f : 0.95f, z = 333;
+            for (int i = 0; i < 7 && i + 1 < (int)g.actors.size(); i++) {
+                Actor& a = g.actors[i + 1];
+                a.kind = rows[row][i];
+                a.active = true;
+                a.state = ST_IDLE;
+                a.phase = 0;
+                a.home = i < 3 && !row ? homes[i] : Vec3();
+                const float x = (3 - i) * gap;
+                a.pos = a.prevPos = {x, g.world.ground(x, z), z};
+                a.yaw = a.prevYaw = 0;   // guardano verso +Z, dove sta la camera
+            }
+            const float y = g.world.ground(0, z);
+            const std::wstring tag = row ? L"_b" : L"_a";
+            photo(L"18_fila" + tag, {0, y + (row ? 2.6f : 1.7f), z + (row ? 9.0f : 5.6f)}, {0, y + (row ? 1.5f : 0.95f), z});
+            for (int i = 0; i < 7; i++) {
+                const float x = (3 - i) * gap, s = kindDef(rows[row][i]).scale;
+                photo(L"19_volto" + tag + std::to_wstring(i), {x + 0.22f * s, y + 1.72f * s, z + 0.95f * s}, {x, y + 1.65f * s, z});
+            }
+        }
+    }
+    // Le vesti lunghe in movimento: la gonna deve seguire le gambe.
+    {
+        reset();
+        g.player().pos = g.player().prevPos = {0, g.world.ground(0, 345), 345};
+        Actor& a = g.actors[1];
+        a.active = true;
+        a.home = Vec3();
+        a.pos = a.prevPos = {0, g.world.ground(0, 333), 333};
+        a.yaw = a.prevYaw = 0;
+        const float y = g.world.ground(0, 333);
+        g.photoEye = {3.1f, y + 1.3f, 335.6f};
+        g.photoTarget = {0, y + 0.85f, 333};
+        const std::pair<Kind, const wchar_t*> robed[] = {{K_MONK, L"monaco"}, {K_KINZICA, L"kinzica"}};
+        for (const auto& who : robed) {
+            a.kind = who.first;
+            a.state = ST_IDLE;
+            a.t = 0;
+            a.speed = 4.5f;
+            for (int i = 0; i < 2; i++) {
+                a.walkPhase = 1.0f + i * 3.14f;
+                both(std::wstring(L"21_") + who.second + L"_corsa" + std::to_wstring(i));
+            }
+            a.speed = 0;
+        }
+        a.kind = K_MONK;
+        a.state = ST_ATTACK;
+        a.attack = 0;
+        a.t = 1.05f;
+        both(L"21_monaco_attacco");
+        a.state = ST_IDLE;
+        a.t = 0;
+    }
+    // Il passo registrato a sei istanti, di lato: prima al passo, poi di corsa, disarmato e armato.
+    {
+        const std::pair<Kind, float> strips[] = {{K_ELIA, 1.7f}, {K_ELIA, 5.0f}, {K_HOLLOW, 1.7f}, {K_HOLLOW, 5.0f}};
+        for (int s = 0; s < 4; s++) {
+            reset();
+            g.player().pos = g.player().prevPos = {12, g.world.ground(12, 333), 333};
+            for (int i = 0; i < 6; i++) {
+                Actor& a = g.actors[1 + i];
+                a.active = true;
+                a.kind = strips[s].first;
+                a.home = Vec3();
+                a.state = ST_IDLE;
+                a.t = 0;
+                a.speed = strips[s].second;
+                a.walkPhase = TAU * i / 6.0f;
+                const float z = 333 + (i - 2.5f) * 1.35f;
+                a.pos = a.prevPos = {0, g.world.ground(0, z), z};
+                a.yaw = a.prevYaw = 0;
+            }
+            const float y = g.world.ground(0, 333);
+            g.photoEye = {6.2f, y + 1.15f, 333};
+            g.photoTarget = {0, y + 0.95f, 333};
+            both(L"27_passo" + std::to_wstring(s));
+            for (int i = 0; i < 6; i++) g.actors[1 + i].speed = 0;
+        }
+    }
+    // Monumenti, lampioni e auto da vicino.
+    {
+        reset();
+        g.settings.gfx.sculpted = true;
+        r.applySettings(g.settings.gfx);
+        auto photo = [&](const std::wstring& name, const Vec3& eye, const Vec3& look) {
+            g.player().pos = g.player().prevPos = {eye.x, g.world.ground(eye.x, eye.z - 8.0f), eye.z - 8.0f};
+            g.photoEye = eye;
+            g.photoTarget = look;
+            r.resetHistory();
+            for (int i = 0; i < 10; i++) {
+                frame(0);
+                r.present(false);
+            }
+            frame(0);
+            r.screenshot(dir + L"\\" + name + L".png");
+            r.present(false);
+            logf("%ls: triangoli ombre %lld / %lld / %lld, scena %lld (minuteria scartata %lld)", name.c_str(), r.statTriangles[0],
+                 r.statTriangles[1], r.statTriangles[2], r.statTriangles[3], r.statTriangles[4]);
+        };
+        photo(L"28_lontano", {0, 7.0f, 236}, {16, 9.0f, 340});
+        photo(L"29_tetti", {4, 9.0f, 150}, {-10, 5.0f, 215});
+        photo(L"22_duomo", {20, 1.8f, 321.5f}, {38, 10.0f, 332});
+        photo(L"23_battistero", {-18, 2.0f, 358}, {-39, 8.5f, 338});
+        photo(L"24_lampione_auto", {-8.5f, 1.8f, 290}, {-13.5f, 1.3f, 297});
+        photo(L"25_camposanto", {-22, 2.0f, 392}, {-35, 5.0f, 400});
+        photo(L"26_borgo_portico", {-6, 2.2f, 166}, {-14, 4.0f, 178});
+    }
+    // Costo di 16 personaggi scolpiti alla risoluzione dello schermo (non con altri giochi aperti).
+    if (GetEnvironmentVariableW(L"VESPRO_SENZA_TEMPI", nullptr, 0) == 0) {
+        dressEveryoneForBenchmark();
+        r.resize(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        g.screenW = r.width();
+        g.screenH = r.height();
+        g.god = true;
+        reset();
+        for (size_t i = 1; i < g.actors.size() && i <= 15; i++) {
+            Actor& a = g.actors[i];
+            const float x = ((int)(i - 1) % 5 - 2) * 1.6f, z = 327.0f - (float)((i - 1) / 5) * 2.2f;
+            a.active = true;
+            a.pos = a.prevPos = {x, g.world.ground(x, z), z};
+        }
+        aim(PI, 6.0f, 3.0f, 1.0f);
+        for (int sculpted = 0; sculpted < 2; sculpted++) {
+            g.settings.gfx.sculpted = sculpted != 0;
+            r.applySettings(g.settings.gfx);
+            for (int i = 0; i < 40; i++) {
+                frame(kStep);
+                r.present(false);
+            }
+            r.finish();
+            LARGE_INTEGER f, t0, t1;
+            QueryPerformanceFrequency(&f);
+            QueryPerformanceCounter(&t0);
+            for (int i = 0; i < 200; i++) {
+                frame(kStep);
+                r.present(false);
+            }
+            r.finish();
+            QueryPerformanceCounter(&t1);
+            logf("Folla %s (%dx%d): %.2f ms per fotogramma", sculpted ? "scolpita" : "classica", r.width(), r.height(),
+                 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 200.0);
+            for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+            r.screenshot(dir + L"\\17_folla" + (sculpted ? L"_b" : L"_a") + L".png");
+            r.present(false);
+        }
+    }
+    r.shutdown();
+    window.destroy();
+    return 0;
+}

@@ -13,7 +13,11 @@ enum ModuleId {
     MOD_FRAME, MOD_FRAME_ARCH, MOD_FRAME_SMALL, MOD_SHUTTER_OPEN, MOD_SHUTTER_CLOSED, MOD_DOOR, MOD_SHOP, MOD_AWNING,
     MOD_BALCONY, MOD_LUMINARIA, MOD_LUMINARIA_LIGHTS, MOD_CHIMNEY, MOD_EAVE_TILES, MOD_WALL_LANTERN, MOD_LANTERN_GLASS,
     MOD_STREET_LAMP, MOD_LAMP_GLASS, MOD_PLANE_TREE, MOD_PINE, MOD_CYPRESS, MOD_TREE_FAR, MOD_BENCH, MOD_BOLLARD,
-    MOD_CAR, MOD_MERLON, MOD_SIGN, MOD_COUNT = MOD_SIGN + 6
+    MOD_CAR, MOD_MERLON, MOD_SIGN,
+    // La vita di strada (props.cpp).
+    MOD_FLOWERBOX = MOD_SIGN + 6, MOD_FLOWERS, MOD_IVY, MOD_POSTER, MOD_POSTER_WIDE, MOD_HANGING_SIGN, MOD_ROPE,
+    MOD_SHIRT, MOD_SHEET, MOD_TROUSERS, MOD_PENNANT, MOD_BULB, MOD_POT, MOD_BIKE, MOD_CRATES, MOD_CAFE, MOD_SEAT,
+    MOD_BIN, MOD_CASK, MOD_COUNT
 };
 
 // Riferimento locale di un monumento: x verso destra, z in avanti (la facciata guarda verso -z).
@@ -25,8 +29,18 @@ struct Frame {
     Mat4 matrix() const { return rotY(yaw) * translation(origin); }
 };
 
+// Una facciata sulla via, annotata mentre si costruisce, per arredarla dopo aver piazzato lumini e persone.
+struct Front {
+    P2 a, dir, n;            // n: verso la strada
+    float len, height;
+    bool lungarno;           // qui le finestre hanno gia i telai della Luminara
+    struct Hole { float u0, u1, v0, v1; int type, row; };
+    std::vector<Hole> holes;
+};
+
 struct CityBuilder {
     static constexpr float kCell = 64.0f, kFarCell = 192.0f;
+    std::vector<Front> fronts;
     World& w;
     MeshData prim[MESH_COUNT];
     Rng rng{4242};   // estetica: stessa citta a ogni avvio
@@ -97,6 +111,7 @@ std::vector<P2> offsetRing(const std::vector<P2>& ring, float d);
 void buildModules(CityBuilder& b);
 void buildClosures(CityBuilder& b, const std::vector<float>& height);   // muri fra le case (closures.cpp)
 void buildCity(CityBuilder& b);       // suolo, Arno, ponti, mura, edifici, alberi, arredo
+void buildStreetLife(CityBuilder& b); // fiori, edera, manifesti, panni stesi, festoni e oggetti (props.cpp)
 void buildLandmarks(CityBuilder& b);  // Torre, Logge, rottami e arredi della storia
 bool buildMonument(CityBuilder& b, const MapBuilding& m);   // chiese e Miracoli (monuments.cpp)
 // Lesene e arcate cieche per le chiese qualunque.

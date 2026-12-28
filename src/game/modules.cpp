@@ -20,6 +20,11 @@ struct Shape {
     void box(const Vec3& c, const Vec3& s, const Vec3& tint, int mat, float yaw = 0, float pitch = 0, float roll = 0) {
         part(MESH_BOX, c, s, tint, mat, yaw, pitch, roll);
     }
+    // Una pallina da poche facce (70 triangoli contro i 768 di MESH_SPHERE): per le cose piccole e ripetute.
+    void ball(const Vec3& c, const Vec3& s, const Vec3& tint, int mat) {
+        static const MeshData low = sphere(7, 5);
+        appendMesh(m, low, s, translation(c), tint, mat, {rng.range(0, 9), rng.range(0, 9), rng.range(0, 9)});
+    }
     // Un cilindro da 'a' a 'c'.
     void rod(const Vec3& a, const Vec3& c, float radius, const Vec3& tint, int mat) {
         const Vec3 d = c - a;
@@ -106,7 +111,7 @@ void door(Shape& s) {
             s.box({x, y, -0.105f}, {0.34f, y > 2.0f ? 0.46f : 0.58f, 0.025f}, kMdWood * 0.9f, MAT_WOOD);
         }
     s.box({0, 1.45f, -0.12f}, {0.03f, 2.90f, 0.02f}, {0.05f, 0.04f, 0.03f}, MAT_PLAIN);
-    for (float x : {-0.12f, 0.12f}) s.part(MESH_SPHERE, {x, 1.30f, -0.09f}, {0.08f, 0.08f, 0.07f}, kMdGold, MAT_GOLD);
+    for (float x : {-0.12f, 0.12f}) s.ball({x, 1.30f, -0.09f}, {0.08f, 0.08f, 0.07f}, kMdGold, MAT_GOLD);
     for (float x : {-0.81f, 0.81f}) s.box({x, 1.45f, 0.01f}, {0.21f, 2.90f, 0.11f}, kMdMarble, MAT_MARBLE);
     s.box({0, 3.01f, 0.03f}, {1.86f, 0.20f, 0.15f}, kMdMarble, MAT_MARBLE);
     s.part(MESH_ARCH, {0, 3.11f, 0.02f}, {1.66f, 1.15f, 0.14f}, kMdMarble, MAT_MARBLE);
@@ -170,6 +175,7 @@ void sign(Shape& s, const char* word) {
         case 'R': return "0004 0414 1423 2312 1202 1220";
         case 'S': return "2414 1403 0312 1221 2110 1000";
         case 'T': return "0424 1410";
+        case 'U': return "0401 0110 1021 2124";
         case 'V': return "0410 1024";
         case 'M': return "0004 0412 1224 2420";
         default: return "";
@@ -265,7 +271,7 @@ void streetLamp(Shape& s) {
     auto turn = [&](float y, float h, float r) { s.part(MESH_CYL, {0, y, 0}, {r * 2, h, r * 2}, kMdIron, MAT_METAL); };
     s.box({0, 0.07f, 0}, {0.44f, 0.14f, 0.44f}, kMdIron, MAT_METAL, PI * 0.25f);
     turn(0.28f, 0.28f, 0.15f);
-    s.part(MESH_SPHERE, {0, 0.48f, 0}, {0.30f, 0.20f, 0.30f}, kMdIron, MAT_METAL);
+    s.ball({0, 0.48f, 0}, {0.30f, 0.20f, 0.30f}, kMdIron, MAT_METAL);
     turn(0.80f, 0.56f, 0.095f);
     turn(1.12f, 0.08f, 0.125f);
     turn(2.55f, 2.80f, 0.060f);
@@ -276,7 +282,7 @@ void streetLamp(Shape& s) {
         for (float z : {-0.135f, 0.135f}) s.box({x, 4.63f, z}, {0.028f, 0.46f, 0.028f}, kMdIron, MAT_METAL);
     s.box({0, 4.88f, 0}, {0.36f, 0.06f, 0.36f}, kMdIron, MAT_METAL);
     s.part(MESH_CONE, {0, 5.02f, 0}, {0.46f, 0.24f, 0.46f}, kMdIron, MAT_METAL);
-    s.part(MESH_SPHERE, {0, 5.17f, 0}, {0.09f, 0.11f, 0.09f}, kMdGold, MAT_GOLD);
+    s.ball({0, 5.17f, 0}, {0.09f, 0.11f, 0.09f}, kMdGold, MAT_GOLD);
 }
 
 const Vec3 kMdBark(0.55f, 0.50f, 0.40f);
@@ -369,6 +375,194 @@ void car(Shape& s) {
     s.box({0, 0.58f, -2.10f}, {0.52f, 0.12f, 0.02f}, {0.75f, 0.76f, 0.78f}, MAT_PLASTER);   // targa senza numeri
 }
 
+// ---------------------------------------------------------------- La vita di strada
+
+// Un cartoncino di foglie appoggiato al muro (piano x-y), ritagliato dalla shader come i ciuffi degli alberi.
+void card(Shape& s, const Vec3& c, float size, const Vec3& tint) {
+    const float a = s.rng.range(0, TAU);
+    const Vec3 u(std::cos(a) * size, std::sin(a) * size, 0), v(-u.y, u.x, 0), n(0, 0, 1);
+    const float seed = s.rng.f();
+    const uint32_t base = (uint32_t)s.m.v.size(), col = packColor(tint), mat = MAT_LEAF | (MAT_LEAF << 8);
+    const Vec3 corner[4] = {c - u - v, c + u - v, c + u + v, c - u + v};
+    const float x[4] = {-1, 1, 1, -1}, y[4] = {-1, -1, 1, 1};
+    for (int k = 0; k < 4; k++) s.m.v.push_back({corner[k], n, col, {x[k], y[k], seed}, n, mat});
+    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) s.m.i.push_back(base + i);
+}
+
+void flowerbox(Shape& s) {
+    s.box({0, 0.07f, 0.14f}, {1.0f, 0.15f, 0.18f}, kMdTerracotta, MAT_ROOF);
+    for (int i = 0; i < 26; i++)
+        card(s, {s.rng.range(-0.48f, 0.48f), s.rng.range(0.13f, 0.27f), s.rng.range(0.17f, 0.24f)}, 0.085f, {0.20f, 0.36f, 0.10f});
+    for (int i = 0; i < 10; i++)   // qualche ramo che pende
+        card(s, {s.rng.range(-0.45f, 0.45f), s.rng.range(-0.10f, 0.06f), 0.245f}, 0.06f, {0.17f, 0.32f, 0.09f});
+}
+
+void flowers(Shape& s) {   // bianchi: il colore lo mette la copia
+    for (int i = 0; i < 22; i++)
+        s.ball({s.rng.range(-0.46f, 0.46f), s.rng.range(0.17f, 0.34f), s.rng.range(0.20f, 0.27f)},
+               {0.065f, 0.055f, 0.05f}, {1, 1, 1}, MAT_CLOTH);
+}
+
+void ivy(Shape& s) {   // scende dall'alto: largo 1.4, alto 2.6
+    for (int i = 0; i < 170; i++) {
+        const float t = s.rng.f() * s.rng.f();   // piu fitta in cima
+        const float y = -2.6f * (0.15f * s.rng.f() + 0.85f * t * 1.15f);
+        const float wide = 0.72f * (1.0f - 0.55f * minf(1.0f, -y / 2.6f));
+        card(s, {s.rng.range(-wide, wide), y, s.rng.range(0.012f, 0.07f)}, s.rng.range(0.09f, 0.16f),
+             Vec3(0.14f, 0.28f, 0.09f) * s.rng.range(0.75f, 1.25f));
+    }
+    for (float x : {-0.35f, 0.05f, 0.42f}) s.box({x, -0.9f, 0.012f}, {0.022f, 1.8f, 0.018f}, {0.24f, 0.17f, 0.10f}, MAT_WOOD, 0, 0, x * 0.25f);
+}
+
+void poster(Shape& s) {   // carta bianca: la copia la tinge
+    s.box({0, 0, 0.012f}, {0.70f, 0.98f, 0.008f}, {0.92f, 0.88f, 0.76f}, MAT_CLOTH);
+    s.box({0, 0.32f, 0.018f}, {0.60f, 0.20f, 0.004f}, {0.55f, 0.12f, 0.10f}, MAT_CLOTH);
+    s.box({0, 0.02f, 0.018f}, {0.42f, 0.30f, 0.004f}, {0.20f, 0.24f, 0.44f}, MAT_CLOTH);
+    for (int k = 0; k < 3; k++) s.box({0, -0.22f - 0.08f * k, 0.018f}, {0.56f - 0.09f * k, 0.028f, 0.004f}, {0.12f, 0.10f, 0.08f}, MAT_PLAIN);
+}
+
+void posterWide(Shape& s) {
+    s.box({0, 0, 0.012f}, {2.20f, 0.66f, 0.008f}, {0.13f, 0.14f, 0.34f}, MAT_CLOTH);
+    for (float y : {-0.29f, 0.29f}) s.box({0, y, 0.018f}, {2.08f, 0.022f, 0.004f}, kMdGold, MAT_GOLD);
+    Shape word(s.b, 4);
+    sign(word, "LUMINARA");   // le lettere nascono all'altezza delle insegne: si riportano al centro
+    appendMesh(s.m, word.m, {1.0f, 1.0f, 1.0f}, translation({0, -3.22f, -0.064f}), kMdGold, MAT_GOLD);
+}
+
+void hangingSign(Shape& s) {
+    s.box({0, 0.44f, 0.38f}, {0.030f, 0.030f, 0.76f}, kMdIron, MAT_METAL);
+    s.box({0, 0.30f, 0.17f}, {0.022f, 0.022f, 0.40f}, kMdIron, MAT_METAL, 0, -0.72f);
+    for (float z : {0.30f, 0.70f}) s.box({0, 0.37f, z}, {0.012f, 0.14f, 0.012f}, kMdIron, MAT_METAL);
+    s.box({0, 0.06f, 0.50f}, {0.050f, 0.48f, 0.54f}, {1, 1, 1}, MAT_WOOD);
+    for (float x : {-0.030f, 0.030f}) s.ball({x, 0.06f, 0.50f}, {0.012f, 0.24f, 0.24f}, kMdGold, MAT_GOLD);
+}
+
+// Una corda lunga 1 lungo x, che pende di 0.25 m al centro (la copia la allunga solo in x).
+void rope(Shape& s) {
+    const int parts = 10;
+    for (int k = 0; k < parts; k++) {
+        const float x0 = (float)k / parts - 0.5f, x1 = (float)(k + 1) / parts - 0.5f;
+        const float y0 = -0.25f * (1 - 4 * x0 * x0), y1 = -0.25f * (1 - 4 * x1 * x1);
+        s.box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0}, {x1 - x0 + 0.002f, 0.022f, 0.022f}, kMdIron, MAT_METAL, 0, 0, std::atan2(y1 - y0, x1 - x0));
+    }
+}
+
+void shirt(Shape& s) {
+    const Vec3 white(1, 1, 1);
+    s.box({0, -0.36f, 0}, {0.46f, 0.62f, 0.02f}, white, MAT_CLOTH);
+    for (float x : {-0.31f, 0.31f}) s.box({x, -0.23f, 0}, {0.17f, 0.34f, 0.018f}, white, MAT_CLOTH, 0, 0, x * 1.6f);
+    for (float x : {-0.17f, 0.17f}) s.box({x, -0.03f, 0}, {0.035f, 0.09f, 0.045f}, kMdWood, MAT_WOOD);
+}
+
+void sheet(Shape& s) {
+    const Vec3 white(1, 1, 1);
+    s.box({0, -0.50f, 0}, {0.90f, 0.96f, 0.014f}, white, MAT_CLOTH, 0, 0.05f);
+    for (float x : {-0.38f, 0.38f}) s.box({x, -0.03f, 0}, {0.035f, 0.09f, 0.05f}, kMdWood, MAT_WOOD);
+}
+
+void trousers(Shape& s) {
+    const Vec3 white(1, 1, 1);
+    s.box({0, -0.12f, 0}, {0.40f, 0.18f, 0.026f}, white, MAT_CLOTH);
+    for (float x : {-0.105f, 0.105f}) s.box({x, -0.55f, 0}, {0.17f, 0.72f, 0.022f}, white, MAT_CLOTH, 0, 0, x * 0.35f);
+    for (float x : {-0.14f, 0.14f}) s.box({x, -0.03f, 0}, {0.035f, 0.09f, 0.05f}, kMdWood, MAT_WOOD);
+}
+
+void pennant(Shape& s) {
+    const uint32_t col = packColor({1, 1, 1}), mat = MAT_CLOTH | (MAT_CLOTH << 8);
+    const Vec3 p[3] = {{-0.15f, 0, 0}, {0.15f, 0, 0}, {0, -0.36f, 0}};
+    for (float side : {1.0f, -1.0f}) {
+        const uint32_t base = (uint32_t)s.m.v.size();
+        const Vec3 n(0, 0, side);
+        for (const Vec3& q : p) s.m.v.push_back({q, n, col, q, n, mat});
+        if (side > 0) for (uint32_t i : {0u, 1u, 2u}) s.m.i.push_back(base + i);
+        else for (uint32_t i : {0u, 2u, 1u}) s.m.i.push_back(base + i);
+    }
+}
+
+void flowerPot(Shape& s) {
+    s.part(MESH_CYL, {0, 0.20f, 0}, {0.40f, 0.40f, 0.40f}, kMdTerracotta, MAT_ROOF);
+    s.part(MESH_CYL, {0, 0.41f, 0}, {0.48f, 0.07f, 0.48f}, kMdTerracotta * 1.1f, MAT_ROOF);
+    s.crown({0, 0.72f, 0}, {0.30f, 0.34f, 0.30f}, 60, 0.11f, {0.22f, 0.38f, 0.12f});
+}
+
+// Un tratto sottile nel piano x-y (per la bicicletta).
+void bar(Shape& s, float x0, float y0, float x1, float y1, float thick, const Vec3& tint, int mat, float z = 0) {
+    const float dx = x1 - x0, dy = y1 - y0;
+    s.box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, z}, {std::sqrt(dx * dx + dy * dy) + thick * 0.5f, thick, thick}, tint, mat, 0, 0, std::atan2(dy, dx));
+}
+
+void bicycle(Shape& s) {   // il telaio e bianco: la copia lo tinge
+    const Vec3 tyre(0.05f, 0.05f, 0.05f), paint(1, 1, 1), chrome(0.6f, 0.62f, 0.64f);
+    for (float cx : {-0.54f, 0.54f}) {
+        for (int k = 0; k < 14; k++) {
+            const float a = TAU * k / 14, b = TAU * (k + 1) / 14;
+            bar(s, cx + std::cos(a) * 0.33f, 0.35f + std::sin(a) * 0.33f, cx + std::cos(b) * 0.33f, 0.35f + std::sin(b) * 0.33f, 0.045f, tyre, MAT_LEATHER);
+        }
+        for (int k = 0; k < 4; k++) {
+            const float a = PI * k / 4;
+            bar(s, cx - std::cos(a) * 0.31f, 0.35f - std::sin(a) * 0.31f, cx + std::cos(a) * 0.31f, 0.35f + std::sin(a) * 0.31f, 0.010f, chrome, MAT_METAL);
+        }
+    }
+    bar(s, -0.54f, 0.35f, -0.08f, 0.33f, 0.035f, paint, MAT_GLOSS);
+    bar(s, -0.54f, 0.35f, -0.20f, 0.78f, 0.035f, paint, MAT_GLOSS);
+    bar(s, -0.08f, 0.33f, -0.22f, 0.84f, 0.038f, paint, MAT_GLOSS);
+    bar(s, -0.08f, 0.33f, 0.36f, 0.76f, 0.038f, paint, MAT_GLOSS);
+    bar(s, -0.20f, 0.76f, 0.36f, 0.78f, 0.035f, paint, MAT_GLOSS);
+    bar(s, 0.54f, 0.35f, 0.34f, 0.92f, 0.035f, paint, MAT_GLOSS);
+    bar(s, 0.34f, 0.92f, 0.22f, 0.96f, 0.030f, chrome, MAT_METAL);
+    s.box({0.22f, 0.97f, 0}, {0.05f, 0.03f, 0.36f}, chrome, MAT_METAL);
+    s.box({-0.24f, 0.87f, 0}, {0.26f, 0.055f, 0.10f}, {0.22f, 0.12f, 0.07f}, MAT_LEATHER);
+    s.box({0.60f, 0.76f, 0}, {0.30f, 0.20f, 0.26f}, {0.55f, 0.40f, 0.22f}, MAT_WOOD);   // cestino
+}
+
+void crates(Shape& s) {
+    static const Vec3 fruit[3] = {{0.85f, 0.45f, 0.05f}, {0.65f, 0.07f, 0.06f}, {0.55f, 0.62f, 0.10f}};
+    const Vec3 at[3] = {{-0.36f, 0, 0}, {0.34f, 0, 0}, {-0.02f, 0.40f, -0.02f}};
+    for (int i = 0; i < 3; i++) {
+        const Vec3 c = at[i];
+        s.box(c + Vec3(0, 0.19f, 0), {0.62f, 0.34f, 0.42f}, kMdWood * 1.6f, MAT_WOOD);
+        for (float y : {0.07f, 0.19f, 0.31f}) s.box(c + Vec3(0, y, 0.215f), {0.64f, 0.075f, 0.012f}, kMdWood * 2.0f, MAT_WOOD);
+        for (int k = 0; k < 11; k++)
+            s.ball(c + Vec3(s.rng.range(-0.23f, 0.23f), 0.37f + s.rng.range(0, 0.04f), s.rng.range(-0.13f, 0.13f)),
+                   {0.12f, 0.11f, 0.12f}, fruit[i], MAT_GLOSS);
+    }
+}
+
+void cafeTable(Shape& s) {
+    s.part(MESH_CYL, {0, 0.73f, 0}, {0.70f, 0.04f, 0.70f}, {0.86f, 0.84f, 0.80f}, MAT_MARBLE);
+    s.part(MESH_CYL, {0, 0.37f, 0}, {0.06f, 0.72f, 0.06f}, kMdIron, MAT_METAL);
+    for (float side : {-1.0f, 1.0f}) {
+        const float x = side * 0.62f;
+        s.box({x, 0.45f, 0}, {0.38f, 0.04f, 0.38f}, kMdWood * 1.5f, MAT_WOOD);
+        for (float lx : {-0.16f, 0.16f})
+            for (float lz : {-0.16f, 0.16f}) s.box({x + lx, 0.22f, lz}, {0.035f, 0.45f, 0.035f}, kMdIron, MAT_METAL);
+        s.box({x + side * 0.17f, 0.72f, 0}, {0.035f, 0.52f, 0.36f}, kMdWood * 1.5f, MAT_WOOD, 0, 0, -side * 0.12f);
+    }
+    s.part(MESH_CYL, {0, 1.45f, 0}, {0.045f, 1.45f, 0.045f}, kMdIron, MAT_METAL);
+    s.part(MESH_CONE, {0, 2.24f, 0}, {1.80f, 0.42f, 1.80f}, {0.72f, 0.14f, 0.10f}, MAT_CLOTH);   // sotto le tende delle botteghe
+    s.ball({0, 2.47f, 0}, {0.09f, 0.09f, 0.09f}, kMdGold, MAT_GOLD);
+}
+
+void seat(Shape& s) {   // panchina di legno con lo schienale verso il muro (z negativo)
+    const Vec3 green(0.16f, 0.30f, 0.18f);
+    for (float z : {-0.09f, 0.05f, 0.19f}) s.box({0, 0.45f, z}, {1.70f, 0.045f, 0.12f}, green, MAT_WOOD);
+    for (float y : {0.64f, 0.82f}) s.box({0, y, -0.20f}, {1.70f, 0.13f, 0.035f}, green, MAT_WOOD, 0, -0.14f);
+    for (float x : {-0.74f, 0.74f}) {
+        for (float z : {-0.15f, 0.21f}) s.box({x, 0.22f, z}, {0.06f, 0.45f, 0.06f}, kMdIron, MAT_METAL);
+        s.box({x, 0.66f, -0.18f}, {0.05f, 0.48f, 0.05f}, kMdIron, MAT_METAL);
+    }
+}
+
+void bin(Shape& s) {
+    s.part(MESH_CYL, {0, 0.47f, 0}, {0.46f, 0.90f, 0.46f}, {0.14f, 0.26f, 0.20f}, MAT_METAL);
+    s.part(MESH_CYL, {0, 0.95f, 0}, {0.52f, 0.07f, 0.52f}, kMdIron * 1.4f, MAT_METAL);
+    for (float y : {0.22f, 0.72f}) s.part(MESH_CYL, {0, y, 0}, {0.48f, 0.04f, 0.48f}, kMdIron, MAT_METAL);
+}
+
+void cask(Shape& s) {
+    s.part(MESH_BARREL, {0, 0.44f, 0}, {0.62f, 0.88f, 0.62f}, kMdWood * 1.5f, MAT_WOOD);
+    for (float y : {0.16f, 0.72f}) s.part(MESH_CYL, {0, y, 0}, {0.60f, 0.045f, 0.60f}, kMdIron, MAT_METAL);
+}
 }  // namespace
 
 void buildModules(CityBuilder& b) {
@@ -428,9 +622,9 @@ void buildModules(CityBuilder& b) {
     {
         Shape s(b, 17);
         const Vec3 white(1, 1, 1);
-        s.box({0, 3.02f, 0.47f}, {2.50f, 0.04f, 0.98f}, white, MAT_CLOTH, 0, 0.36f);
-        for (float x = -1.14f; x < 1.2f; x += 0.228f) s.box({x, 2.76f, 0.94f}, {0.19f, 0.17f, 0.02f}, white, MAT_CLOTH);
-        for (float x : {-1.2f, 1.2f}) s.rod({x, 2.55f, 0.02f}, {x, 2.86f, 0.92f}, 0.014f, kMdIron, MAT_METAL);
+        s.box({0, 2.86f, 0.47f}, {2.50f, 0.04f, 0.98f}, white, MAT_CLOTH, 0, 0.36f);   // sotto l'insegna, senza coprirla
+        for (float x = -1.14f; x < 1.2f; x += 0.228f) s.box({x, 2.60f, 0.94f}, {0.19f, 0.17f, 0.02f}, white, MAT_CLOTH);
+        for (float x : {-1.2f, 1.2f}) s.rod({x, 2.39f, 0.02f}, {x, 2.70f, 0.92f}, 0.014f, kMdIron, MAT_METAL);
         add(MOD_AWNING, s.m, kNearRange);
     }
     {
@@ -513,7 +707,7 @@ void buildModules(CityBuilder& b) {
     {
         Shape s(b, 32);
         s.part(MESH_CYL, {0, 0.42f, 0}, {0.26f, 0.84f, 0.26f}, kMdMarble, MAT_MARBLE);
-        s.part(MESH_SPHERE, {0, 0.89f, 0}, {0.30f, 0.24f, 0.30f}, kMdMarble, MAT_MARBLE);
+        s.ball({0, 0.89f, 0}, {0.30f, 0.24f, 0.30f}, kMdMarble, MAT_MARBLE);
         add(MOD_BOLLARD, s.m, 120.0f);
     }
     {
@@ -527,4 +721,33 @@ void buildModules(CityBuilder& b) {
         s.box({0, 0.94f, 0}, {0.92f, 0.09f, 0.62f}, kMdStone, MAT_RUIN);
         add(MOD_MERLON, s.m, 600.0f);
     }
+    // La vita di strada: si vede da vicino, poco oltre gli oggetti a terra.
+    auto street = [&](int id, uint32_t seed, void (*shape)(Shape&), float range, bool shadow = true) {
+        Shape s(b, seed);
+        shape(s);
+        add(id, s.m, range, 0.0f, shadow);
+    };
+    street(MOD_FLOWERBOX, 60, flowerbox, 75.0f, false);
+    street(MOD_FLOWERS, 61, flowers, 75.0f, false);
+    street(MOD_IVY, 62, ivy, kNearRange, false);
+    street(MOD_POSTER, 63, poster, 60.0f, false);
+    street(MOD_POSTER_WIDE, 64, posterWide, 60.0f, false);
+    street(MOD_HANGING_SIGN, 65, hangingSign, 70.0f);
+    street(MOD_ROPE, 66, rope, 80.0f, false);
+    street(MOD_SHIRT, 67, shirt, 80.0f);
+    street(MOD_SHEET, 68, sheet, 80.0f);
+    street(MOD_TROUSERS, 69, trousers, 80.0f);
+    street(MOD_PENNANT, 70, pennant, 80.0f, false);
+    {
+        Shape s(b, 71);
+        s.ball({0, -0.06f, 0}, {0.095f, 0.12f, 0.095f}, kMdWarm, MAT_PLAIN);
+        add(MOD_BULB, s.m, 110.0f, 0, false);
+    }
+    street(MOD_POT, 72, flowerPot, 80.0f);
+    street(MOD_BIKE, 73, bicycle, 70.0f);
+    street(MOD_CRATES, 74, crates, 70.0f);
+    street(MOD_CAFE, 75, cafeTable, 100.0f);
+    street(MOD_SEAT, 76, seat, 80.0f);
+    street(MOD_BIN, 77, bin, 70.0f);
+    street(MOD_CASK, 78, cask, 70.0f);
 }

@@ -945,6 +945,11 @@ struct Town {
                     if (e.lungarno) farTrim(e, s, list, arcade ? kPortico : 0.0f);
                     voltMouth(e, s, gaps, passH, arcade ? kPortico : 0.0f);
                     fittings(e, s, list, arcade ? kPortico : 0.0f);
+                    if (!arcade && m.kind == 0) {
+                        Front front{e.a, e.dir, e.n, e.len, s.height, e.lungarno, {}};
+                        for (const Opening& o : list) front.holes.push_back({o.u0, o.u1, o.v0, o.v1, o.type, o.row});
+                        b.fronts.push_back(front);
+                    }
                     if (e.lungarno) farLumini(e, list);
                     cornices(e, s);
                     if (m.kind != 2) eaves(e, s);

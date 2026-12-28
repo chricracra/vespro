@@ -501,6 +501,8 @@ void World::build() {
     placeEnemies(*this);
     placeStory(*this);
     buildLandmarks(b);
+    indexColliders();
+    buildStreetLife(b);
     b.finish();
     indexColliders();
 

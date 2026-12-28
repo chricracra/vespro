@@ -44,6 +44,8 @@ void appendMesh(MeshData& dst, const MeshData& src, const Vec3& scale, const Mat
 
 // Mesh mossa da uno scheletro: ogni vertice segue fino a quattro ossa.
 constexpr int kBones = 57;   // vedi game/rig.h: scheletro completo con colonna, piedi, dita e visiera
+// Espressioni del viso: quante forme si possono miscelare (vedi game/characters.h).
+constexpr int kFaceMorphs = 12;
 // Tinte per personaggio: il vertice dice a quale appartiene (bit 8..15 di mat).
 enum TintSlot { TINT_ARMOR, TINT_CLOTH, TINT_TRIM, TINT_SKIN, TINT_LEATHER, TINT_HAIR, TINT_COUNT };
 struct SkinVertex {
@@ -56,6 +58,8 @@ struct SkinPart {
     uint32_t first = 0, count = 0;
     std::wstring texture, normal;    // percorsi dei file, vuoti se non ci sono
     bool cutout = false;             // il canale alfa ritaglia (capelli, sopracciglia)
+    float threshold = 0.45f;         // sotto questa trasparenza il punto si scarta (piu bassa per peli sottili)
+    float blur = 1.2f;               // quanto il cartone ammorbidisce la texture (poco sul viso, o i lineamenti spariscono)
     float rough = 0.8f;
     float pale = 0, grime = 0;       // pelle smorta e sporco che consuma (gli Scordati)
 };
@@ -63,6 +67,8 @@ struct SkinnedMesh {
     std::vector<SkinVertex> v;
     std::vector<uint32_t> i;
     std::vector<SkinPart> parts;     // vuoto: tutta la mesh, senza texture
+    // Spostamenti del viso: kFaceMorphs per vertice espressivo. I bit 16..31 di mat dicono quale (0 = nessuno).
+    std::vector<Vec3> morphs;
 };
 
 struct Material {
@@ -178,7 +184,7 @@ public:
     void dynamicMesh(const MeshData& mesh);            // geometria ricostruita ogni fotogramma (mantelli)
     int addSkinned(const SkinnedMesh& mesh);           // -1 se non si puo caricare
     // bones: kBones matrici dalla posa di riposo al mondo; tints: TINT_COUNT moltiplicatori, o nullo.
-    void skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost = 0.0f);
+    void skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost = 0.0f, const float* face = nullptr);
     void glow(MeshId id, const Mat4& world, const Vec3& color, float intensity);
     void veil(const Mat4& world, const Vec3& color, float alpha);
     void light(const Vec3& pos, const Vec3& color, float radius);
@@ -330,17 +336,19 @@ private:
     struct SkinDraw {
         Mat4 bones[kBones];
         float tints[TINT_COUNT][4], params[4];
+        float face[kFaceMorphs];
         int mesh;
     };
     struct SkinPartGpu {
         UINT first, count;
         ID3D11ShaderResourceView *texture, *normal;
         bool cutout;
-        float rough, pale, grime;
+        float rough, pale, grime, threshold = 0.45f, blur = 1.2f;
     };
     struct SkinGpu {
         ID3D11Buffer* vb = nullptr;
         ID3D11Buffer* ib = nullptr;
+        ID3D11ShaderResourceView* morphs = nullptr;   // spostamenti del viso
         std::vector<SkinPartGpu> parts;
     };
     std::vector<SkinGpu> skins;

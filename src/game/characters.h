@@ -14,6 +14,18 @@ void skeletonBones(const Skeleton& k, Mat4 out[kBones]);
 enum Build { BUILD_MAN, BUILD_STRONG, BUILD_GAUNT, BUILD_OLD, BUILD_WOMAN, BUILD_CHILD,
              BUILD_CIVIL_MAN, BUILD_CIVIL_OLD, BUILD_CIVIL_WOMAN, BUILD_COUNT };   // civili: in giacca le spalle da armatura gonfiano
 
+// Il viso di ognuno (ovale, naso, mento, zigomi) e le espressioni che puo fare, miscelabili tra loro.
+enum FaceShape {
+    SHAPE_PLAIN, SHAPE_ELIA, SHAPE_ELIA_BOY, SHAPE_GALILEO, SHAPE_CONTE, SHAPE_UGOLINO, SHAPE_BRUNO, SHAPE_GHELARDI, SHAPE_KINZICA,
+    SHAPE_ADA, SHAPE_ROSA, SHAPE_NINA, SHAPE_TOMMASO, SHAPE_CITIZEN_A, SHAPE_CITIZEN_B, SHAPE_CITIZEN_C, SHAPE_HOLLOW, SHAPE_MONK,
+    SHAPE_LAVANDAIA, SHAPE_COUNT
+};
+enum Expression {
+    EXPR_BLINK, EXPR_SMILE, EXPR_SAD, EXPR_ANGRY, EXPR_SURPRISE, EXPR_PAIN,
+    EXPR_AA, EXPR_E, EXPR_O, EXPR_U, EXPR_PP, EXPR_FF, EXPR_COUNT   // le ultime sei sono forme della bocca
+};
+static_assert(EXPR_COUNT == kFaceMorphs, "le espressioni e i pesi del disegno devono coincidere");
+
 struct Worn {
     const wchar_t* name;           // cartella in assets\chars\clothes
     Vec3 tint = Vec3(1, 1, 1);
@@ -27,15 +39,18 @@ struct ArmorStyle {
     Build build = BUILD_STRONG;
     bool helmet = true;
     int emblem = 0;   // 1 croce di Santo Stefano, 2 fasce del Gioco del Ponte
+    FaceShape face = SHAPE_PLAIN;   // la testa su cui si misura l'elmo
 };
 
 struct PersonSpec {
     Build build = BUILD_MAN;
+    FaceShape face = SHAPE_PLAIN;
     const wchar_t* skin = nullptr;    // percorso sotto assets\chars\skins
     std::vector<Worn> wear;
     const wchar_t* hair = nullptr;    // cartella in assets\chars\hair
     const wchar_t* brows = nullptr;   // cartella in assets\chars\eyebrows
     const wchar_t* eyes = nullptr;    // colore in assets\chars\eyes\materials
+    const wchar_t* lashes = nullptr;  // cartella in assets\chars\eyelashes; con le ciglia arrivano anche denti e lingua
     Vec3 skinTint = Vec3(1, 1, 1), hairTint = Vec3(1, 1, 1);
     float skinPale = 0, grime = 0;    // pelle smorta, abiti consumati
     float hairPale = 0;               // capelli ingrigiti
@@ -58,17 +73,17 @@ public:
     SkinnedMesh statue(const Look& look) const;                // Colosso di marmo
     SkinnedMesh dress(Build build, const Vec3& colour, const Vec3& trim) const;   // vestito estivo al ginocchio
     SkinnedMesh apron(Build build, const Vec3& colour) const;  // grembiule
-    SkinnedMesh beard(Build build, const Vec3& colour, float length) const;
+    SkinnedMesh beard(Build build, const Vec3& colour, float length, FaceShape face = SHAPE_PLAIN) const;
     // Una persona vestita.
     SkinnedMesh person(const PersonSpec& spec) const;
     // Posizione degli occhi nella posa di riposo.
-    bool eyes(Build build, Vec3& right, Vec3& left) const;
+    bool eyes(Build build, Vec3& right, Vec3& left, FaceShape face = SHAPE_PLAIN) const;
     // I giunti di una corporatura nella posa di riposo (nullo se mancano i file).
     const Rig* rig(Build build) const;
     // Accoda 'more' a 'mesh', tenendo separate le parti con texture diverse.
     static void append(SkinnedMesh& mesh, const SkinnedMesh& more);
 
 private:
-    BodyData* body(Build build) const;
+    BodyData* body(Build build, FaceShape face = SHAPE_PLAIN) const;
     LibData* data = nullptr;
 };

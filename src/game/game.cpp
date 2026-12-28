@@ -924,6 +924,50 @@ void Game::menuBack() {
 
 // ---------------------------------------------------------------- Camera
 
+bool Game::closeUp(Camera& c) const {
+    const int last = (int)dialog.lines.size() - 1;
+    if (dialogLine < 0 || dialogLine > last || (dialogLine >= last && !dialog.options.empty())) return false;
+    const DialogLine& line = dialog.lines[dialogLine];
+    // La prima battuta comincia larga, per far vedere dove si e; poi si stringe sul viso.
+    if (!line.who[0] || (dialogLine == 0 && dialogTime < 1.1f)) return false;
+    const HeadSpot* speaker = nullptr;
+    for (const HeadSpot& h : cosmetics.heads)
+        if (speakerIs(line.who, h.kind, h.index) && distXZ(h.feet, actors[0].pos) < 9.0f) speaker = &h;
+    if (!speaker) return false;
+    const HeadSpot* listener = nullptr;
+    float nearest = 1e9f;
+    for (const HeadSpot& h : cosmetics.heads) {
+        const float d = speaker->index == 0 ? distXZ(h.feet, dialogTarget) : (h.index == 0 ? 0.0f : 1e9f);
+        if (&h != speaker && d < nearest) listener = &h, nearest = d;
+    }
+    const Vec3 face = speaker->face;
+    const float facing = yawOf(Vec3(speaker->ahead.x, 0, speaker->ahead.z));
+    float towards = facing;
+    if (listener && distXZ(listener->feet, speaker->feet) < 6.0f) {
+        const float other = yawOf(Vec3(listener->feet.x - speaker->feet.x, 0, listener->feet.z - speaker->feet.z));
+        float turn = other - facing;
+        while (turn > PI) turn -= TAU;
+        while (turn < -PI) turn += TAU;
+        if (std::fabs(turn) < 1.7f) towards = other;   // se guarda altrove, meglio riprenderlo di faccia
+    }
+    // Di tre quarti, dal lato della ripresa larga; se li c'e un muro, dall'altro.
+    Vec3 best;
+    float score = -1e9f;
+    for (float side : {0.45f, -0.45f, 0.2f, -0.2f}) {
+        // Se ha il capo chino si scende, per guardarlo in faccia da sotto.
+        Vec3 eye = face + yawDir(towards + side) * 1.1f + Vec3(0, clampf(speaker->ahead.y * 0.9f + 0.03f, -0.5f, 0.15f), 0);
+        eye.y = maxf(eye.y, world.ground(eye.x, eye.z) + 0.25f);
+        if (world.solidAt(eye, 0.12f, true) || !world.clearLine(P2(face), P2(eye))) continue;
+        const float value = -length(eye - dialogEye) + std::fabs(side);
+        if (value > score) score = value, best = eye;
+    }
+    if (score <= -1e9f) return false;
+    c.eye = best;
+    c.target = face + Vec3(0, -0.11f, 0);
+    c.fovY = 40.0f * DEG;
+    return true;
+}
+
 Camera Game::makeCamera(float alpha, float dt) {
     Camera c;
     if (photoCam) {
@@ -1023,6 +1067,8 @@ Camera Game::makeCamera(float alpha, float dt) {
         c.eye = dialogEye;
         c.eye.y = maxf(c.eye.y, world.ground(c.eye.x, c.eye.z) + 0.4f);
         c.target = dialogTarget;
+        Camera near_ = c;
+        if (closeUp(near_)) return near_;
         return c;
     }
     if (mode == M_ENDING) {

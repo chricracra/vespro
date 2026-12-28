@@ -31,6 +31,8 @@ sky/dawn.hdr : https://polyhaven.com/a/qwantani_sunrise_puresky
 Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).
   https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)
   https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)
+  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e
+  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.
 
 Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne
   (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.

@@ -512,7 +512,8 @@ bool Map::walkable(const P2& a, const P2& b, bool bridge) const {
                 for (const auto& w : xGrid[(size_t)j * gw + i])
                     if (cross2(b - a, w.first - a) * cross2(b - a, w.second - a) < 0 &&
                         cross2(w.second - w.first, a - w.first) * cross2(w.second - w.first, b - w.first) < 0)
-                        return false;    const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.8f));
+                        return false;
+    const int steps = std::max(2, (int)std::ceil(len2(b - a) / 0.8f));
     for (int i = 1; i < steps; i++) {
         const P2 p = a + (b - a) * (i / (float)steps);
         const int k = buildingAt(p);

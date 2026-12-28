@@ -110,19 +110,78 @@ foreach ($name in $targets.Keys) {
     Get-File "$mpfb/src/mpfb/data/targets/macrodetails/$name.target.gz" (Join-Path $chars "$name.target") $targets[$name]
 }
 
+# ---------------------------------------------------------------- forme dei visi ed espressioni (MakeHuman, CC0)
+$face = Join-Path $chars 'face'
+Write-Host 'forme dei visi'
+$shapes = [ordered]@{
+    'head/head-oval' = '0A722D5C5FF16A7CE6D95F45E67F27AD28E76AD1D4296006434F301E2BE2D0AD'
+    'head/head-round' = '515378F597462CF281E836A6122F12C8C401F5394FBA38A2E1A3F6C361361344'
+    'head/head-square' = 'CBF0E86EE824758AC5FE996CC45A8CDFB0D95117B9F3A74F5BCA7B8B94570EEB'
+    'head/head-rectangular' = '022201E8CB0AC605AF38D167BCDA41D0C0AB2D4F56ADBD9D0A2EB7FFB2089173'
+    'head/head-diamond' = 'BD4EAE04FE81A5CBF9D4AC2B87321E7F037045955BF50744AD09CBD728D7C2E8'
+    'head/head-invertedtriangular' = '326E6CA9F40BBB0A70312E4A67F51A16FF3B45A0FE0D7945C0014141CEC2A8D2'
+    'head/head-triangular' = 'AA2832244FF1C310A7EA7A0D984E27E6C4C8ABD38304D51817624741DD2CAC83'
+    'head/head-fat-incr' = 'C0BBDDA66B645913F9266C1DFD0E4C38F26C767AB020EE6E79D6C439DF15B929'
+    'nose/nose-hump-incr' = '78FD8FB31D970A26002DD5EEF7F8388FB42EFD041763E748093C53A5761FDB51'
+    'nose/nose-volume-incr' = '90BCE33E3E1E9EA59B343590D13DF48064488E667ABB9B176B0CC493DB8C9CC4'
+    'nose/nose-scale-vert-incr' = '5355430B594D3FDDD5FF22A7925044E91579C873C83B1CE9817F7DE7862C7ABF'
+    'nose/nose-scale-horiz-incr' = 'A2130755FB06B021AC4AB1269715835588F76276201BC15369FFA2F13889573B'
+    'nose/nose-scale-horiz-decr' = '41480EDFEEC76D2595EDEC3E714FC077E93D265E12C7B5C94EB7AA42288F71DF'
+    'nose/nose-point-width-decr' = 'CCCC241CA30D1EEE246B1308DF41066F60A70B2318714B9125BFD5CFF3762A02'
+    'nose/nose-width2-incr' = 'DAD2E33042F9A5396D8122D13B71E412270A48B287CB78AA18DA9AB8116C07CE'
+    'chin/chin-prominent-incr' = '1828D6A9DB3F0596A325E9CF91A2E9C679A2B8BE1ACA48A98546522B898582A3'
+    'chin/chin-width-incr' = '39449581DB893FA4A2561B0D05FF11344DECCF5D0CB85411FDF702B4C4738DC8'
+    'chin/chin-width-decr' = 'B99F878229B6CC8A52BCA1EC3B1D746FAECA9049ACD6AE59170AE2D0A776911C'
+    'chin/chin-height-incr' = 'B0323A3C4AB3B128AC1870BBB441EFE8ED1A8F00549A716162933657E4B3BE5A'
+    'chin/chin-bones-incr' = '4B1558340919C6A1241165129A318D838BF6EB1D39559E0CA0F0AA8B5BA6BA4E'
+    'cheek/l-cheek-bones-incr' = '4BD984033BF66E8EB4F3CFD34C8B31CFD156AE71EAC7B7D820F70623B91571E7'
+    'cheek/r-cheek-bones-incr' = '61F97ECEF141EE40C0143C326A11DEDC2E6852E8F05FD6AFE2139FB5BCFBE3DF'
+    'cheek/l-cheek-volume-decr' = 'D88CEDB8D78E4AC0009D83E425245CB8F584C064B9C3BE3419D167D1C22B3539'
+    'cheek/r-cheek-volume-decr' = 'CA0576CFB9A49216F6844A97D6347EAF662B56B1C165F5938661C91D1D04D617'
+    'mouth/mouth-scale-horiz-incr' = '1561577F3F2B061FD42290AC3ADC469A2C796090CA9668A9E131E65ED047EC43'
+    'mouth/mouth-upperlip-volume-incr' = 'B9EC5B0C063BF95E9180FBD6FE510F8B19B6CF8FE839C598C0C8672617AC55CA'
+    'mouth/mouth-lowerlip-volume-incr' = 'C11A62CA31CDD297657A5EED748D53A8B0460A734336C7FF017E7A864F7DE976'
+    'forehead/forehead-scale-vert-incr' = '18365598618D938CC7E62AB8487180D03BFCD1660DE9FECBA63C2E341E4F6B43'
+}
+foreach ($name in $shapes.Keys) {
+    Get-File "$mpfb/src/mpfb/data/targets/$name.target.gz" (Join-Path $face "$(Split-Path $name -Leaf).target") $shapes[$name]
+}
+# Espressioni (unita' del volto ARKit) e forme della bocca: due pacchetti CC0 di Mika Suominen.
+$packs = @(
+    @{ zip = 'faceunits01'; sha = 'D113107BD7EB59F3AF4DF6FC0EC29BFCC593F496D0B336AEC14F086A80CE7146'
+       names = 'eyeBlinkLeft eyeBlinkRight mouthSmileLeft mouthSmileRight cheekSquintLeft cheekSquintRight eyeSquintLeft eyeSquintRight browInnerUp mouthFrownLeft mouthFrownRight browDownLeft browDownRight noseSneerLeft noseSneerRight mouthPressLeft mouthPressRight browOuterUpLeft browOuterUpRight eyeWideLeft eyeWideRight jawOpen mouthStretchLeft mouthStretchRight' },
+    @{ zip = 'visemes02'; sha = 'A69AB6FB95DDD5F56F70ACC7E859F5F9C6AE613C527D577EA1571EFF2183D29E'
+       names = 'viseme_aa viseme_E viseme_O viseme_U viseme_PP viseme_FF' })
+foreach ($pack in $packs) {
+    $names = $pack.names -split ' '
+    if (-not ($names | Where-Object { -not (Test-Path (Join-Path $face "$_.target")) })) { continue }
+    $zip = Join-Path ([IO.Path]::GetTempPath()) "vespro-$($pack.zip).zip"
+    Get-File "https://files.makehumancommunity.org/functional/$($pack.zip).zip" $zip $pack.sha
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($entry in $archive.Entries) {   # solo i nomi attesi, in una cartella decisa qui
+            $name = [IO.Path]::GetFileNameWithoutExtension($entry.Name)
+            if ($entry.Name -ne "$name.target" -or $names -notcontains $name) { continue }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $face $entry.Name), $true)
+        }
+    } finally { $archive.Dispose() }
+}
+
 # ---------------------------------------------------------------- vestiti, capelli, pelle (MakeHuman, CC0)
 $parts = @(
     'clothes/female_elegantsuit01', 'clothes/male_casualsuit03', 'clothes/male_casualsuit05', 'clothes/male_elegantsuit01',
     'clothes/male_worksuit01', 'clothes/shoes01', 'clothes/shoes02', 'clothes/shoes04',
     'hair/long01', 'hair/ponytail01', 'hair/short01', 'hair/short02', 'hair/short04',
-    'eyebrows/eyebrow001', 'eyebrows/eyebrow006'
+    'eyebrows/eyebrow001', 'eyebrows/eyebrow005', 'eyebrows/eyebrow006', 'eyebrows/eyebrow009',
+    'eyelashes/eyelashes01', 'eyelashes/eyelashes02', 'teeth/teeth_base', 'tongue/tongue01'
 )
 $single = @(
     'eyes/low-poly/low-poly.mhclo', 'eyes/low-poly/low-poly.obj', 'eyes/materials/brown_eye.png', 'eyes/materials/grey_eye.png', 'eyes/materials/green_eye.png',
     'skins/middleage_caucasian_male/middleage_lightskinned_male_diffuse.png', 'skins/old_caucasian_male/old_lightskinned_male_diffuse.png',
     'skins/young_caucasian_female/young_lightskinned_female_diffuse.png', 'skins/young_caucasian_male/young_lightskinned_male_diffuse.png'
 )
-$wanted = { param($n) ($single -contains $n) -or (($parts | Where-Object { $n.StartsWith("$_/") }) -and ($n -match '\.(obj|mhclo)$|_(diffuse|normal)\.png$|eyebrow\d+\.png$')) }
+$wanted = { param($n) ($single -contains $n) -or (($parts | Where-Object { $n.StartsWith("$_/") }) -and ($n -match '\.(obj|mhclo)$|_(diffuse|normal)\.png$|eyebrow\d+\.png$|eyelashes\d+\.png$|teeth\.png$')) }
 $missing = @($single | Where-Object { -not (Test-Path (Join-Path $chars $_)) }) + @($parts | Where-Object { -not (Test-Path (Join-Path $chars "$_/$(Split-Path $_ -Leaf).obj")) })
 if ($missing.Count) {
     $zipSha = 'B542127A8E25547C7C29C19F2D1D2ADB9A664C80396ECD694095DBC8028A0107'
@@ -182,6 +241,8 @@ $lines += @(
     "Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).",
     "  https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)",
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
+    "  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e",
+    "  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.",
     "",
     "Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne",
     "  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.",

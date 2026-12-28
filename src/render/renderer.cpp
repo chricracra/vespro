@@ -396,7 +396,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
     CHECK(dev->CreateInputLayout(skinL, 7, jobs[23].blob->GetBufferPointer(), jobs[23].blob->GetBufferSize(), &ilSkin));
     {
         D3D11_BUFFER_DESC d = {};
-        d.ByteWidth = (UINT)(kBones * sizeof(Mat4) + (TINT_COUNT + 1) * 16);
+        d.ByteWidth = (UINT)(kBones * sizeof(Mat4) + (TINT_COUNT + 1) * 16 + kFaceMorphs * sizeof(float));
         d.Usage = D3D11_USAGE_DYNAMIC;
         d.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -789,13 +789,28 @@ int Renderer::addSkinned(const SkinnedMesh& mesh) {
         release(g.vb);
         return -1;
     }
+    if (!mesh.morphs.empty()) {   // gli spostamenti del viso, letti dal vertex shader
+        D3D11_BUFFER_DESC b = {};
+        b.ByteWidth = (UINT)(mesh.morphs.size() * sizeof(Vec3));
+        b.Usage = D3D11_USAGE_IMMUTABLE;
+        b.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        b.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        b.StructureByteStride = sizeof(Vec3);
+        D3D11_SUBRESOURCE_DATA data = {};
+        data.pSysMem = mesh.morphs.data();
+        ID3D11Buffer* buffer = nullptr;
+        if (SUCCEEDED(dev->CreateBuffer(&b, &data, &buffer))) {
+            dev->CreateShaderResourceView(buffer, nullptr, &g.morphs);
+            release(buffer);
+        }
+    }
     if (mesh.parts.empty()) g.parts.push_back({0, (UINT)mesh.i.size(), nullptr, nullptr, false, 0.8f, 0, 0});
     for (const SkinPart& p : mesh.parts)
-        g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime});
+        g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime, p.threshold, p.blur});
     skins.push_back(g);
     return (int)skins.size() - 1;
 }
-void Renderer::skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost) {
+void Renderer::skinned(int id, const Mat4* bones, const Vec3* tints, float emissive, float ghost, const float* face) {
     if (id < 0 || id >= (int)skins.size()) return;
     SkinDraw d;
     for (int i = 0; i < kBones; i++) d.bones[i] = bones[i];
@@ -803,6 +818,7 @@ void Renderer::skinned(int id, const Mat4* bones, const Vec3* tints, float emiss
     d.params[0] = emissive;
     d.params[1] = ghost;
     d.params[2] = d.params[3] = 0;
+    for (int i = 0; i < kFaceMorphs; i++) d.face[i] = face && skins[id].morphs ? face[i] : 0.0f;
     d.mesh = id;
     skinDraws.push_back(d);
 }
@@ -813,8 +829,9 @@ void Renderer::drawSkins(bool shadow) {
     ctx->VSSetConstantBuffers(2, 1, &cbSkin);
     float pass[16] = {0, 1, 0, 0};   // nel G-buffer: oggetto in movimento; p1 per le parti con texture
     for (const SkinDraw& d : skinDraws) {
-        upload_(ctx, cbSkin, &d, kBones * sizeof(Mat4) + (TINT_COUNT + 1) * 16);
+        upload_(ctx, cbSkin, &d, kBones * sizeof(Mat4) + (TINT_COUNT + 1) * 16 + kFaceMorphs * sizeof(float));
         const SkinGpu& m = skins[d.mesh];
+        ctx->VSSetShaderResources(12, 1, &m.morphs);
         UINT stride = sizeof(SkinVertex), off = 0;
         ctx->IASetVertexBuffers(0, 1, &m.vb, &stride, &off);
         ctx->IASetIndexBuffer(m.ib, DXGI_FORMAT_R32_UINT, 0);
@@ -825,10 +842,11 @@ void Renderer::drawSkins(bool shadow) {
                 if (cut) ctx->PSSetShaderResources(2, 1, &p.texture);
             } else if (p.texture) {
                 pass[4] = p.rough;
-                pass[5] = p.cutout ? 1.0f : 0.0f;
+                pass[5] = p.cutout ? p.threshold : 0.0f;
                 pass[6] = p.normal ? 1.0f : 0.0f;
                 pass[7] = p.pale;
                 pass[8] = p.grime;
+                pass[9] = p.blur;
                 upload_(ctx, cbPass, pass, sizeof(pass));
                 ID3D11ShaderResourceView* srvs[2] = {p.texture, p.normal};
                 ctx->PSSetShaderResources(2, 2, srvs);
@@ -1740,7 +1758,7 @@ void Renderer::shutdown() {
     release(psShafts); release(psShaftsApply); release(psTaa); release(psDown); release(psUp); release(psComposite);
     release(psFxaa); release(psCopy); release(psGlowSh); release(psVeilSh); release(psPart); release(psUi); release(psPrefilter);
     release(vsSkin); release(vsSkinShadow); release(ilSkin); release(cbSkin); release(psSkinTex); release(psSkinCut);
-    for (SkinGpu& m : skins) { release(m.vb); release(m.ib); }
+    for (SkinGpu& m : skins) { release(m.vb); release(m.ib); release(m.morphs); }
     skins.clear();
     for (auto& tex : charTextures) release(tex.second);
     charTextures.clear();

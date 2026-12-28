@@ -1763,6 +1763,7 @@ int runScenes(const std::wstring& dir) {
         g.fade = g.bannerTime = g.toastTime = 0;
         r.resetHistory();
         for (int i = 0; i < 12; i++) {
+            g.time += kStep;   // visi e movimenti si assestano
             drawFrame(g, r, 1.0f, kStep);
             r.present(false);
         }
@@ -1794,8 +1795,13 @@ int runScenes(const std::wstring& dir) {
     bot.in.back = true;   // si salta il resto: parte il dialogo del risveglio
     bot.step();
     bot.in = GameInput();
-    g.dialogTime = 3.0f;
+    g.dialogTime = 1.0f;
     shot("c_risveglio");
+    for (int i = 0; i < 4; i++) {   // i primi piani: chi parla e le prime battute
+        g.dialogLine = i;
+        g.dialogTime = i ? 0.6f : 1.2f;
+        shot("p_risveglio_" + std::to_string(i));
+    }
 
     // I dialoghi con la gente di oggi, avvicinandosi da quattro lati.
     struct Talk {
@@ -1823,9 +1829,15 @@ int runScenes(const std::wstring& dir) {
             p.yaw = p.prevYaw = yawOf(t.pos - near_);
             g.mode = M_PLAY;
             g.openDialog(t.id, &t.pos);
-            g.dialogTime = 3.0f;
+            g.dialogTime = 1.0f;
             logf("%s %d: occhio %.1f %.1f %.1f", t.name, k, g.dialogEye.x, g.dialogEye.y, g.dialogEye.z);
             shot(std::string("d_") + t.name + "_" + std::to_string(k));
+            for (int i = 0; k == 0 && i < 3 && i < (int)g.dialog.lines.size(); i++) {
+                g.dialogLine = i;
+                g.dialogTime = i ? 0.6f : 1.2f;
+                shot(std::string("p_") + t.name + "_" + std::to_string(i));
+            }
+            g.dialogLine = 0;
             if (k == 0 && !g.dialog.options.empty()) {   // la riga della scelta, con i pulsanti
                 g.openDialog(t.id, &t.pos);
                 g.dialogLine = (int)g.dialog.lines.size() - 1;

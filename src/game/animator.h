@@ -23,6 +23,9 @@ struct AnimState {
     Vec3 holdPelvis, holdShoulder, holdWrist;
     Quat holdHand;
     bool holdPlant = false;
+    // Il viso e la celata, che passano da un'espressione all'altra senza scatti.
+    float face[kFaceMorphs] = {};
+    float visor = 0, faceTime = -1;
 };
 
 struct PoseInput {

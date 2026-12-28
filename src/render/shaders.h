@@ -252,7 +252,9 @@ cbuffer Skin : register(b2) {
     float4x4 gBones[57];   // kBones
     float4 gSkinTint[6];   // TINT_COUNT
     float4 gSkinParams;   // emissione, apparizione
+    float4 gFace[3];      // pesi delle 12 espressioni del viso
 };
+StructuredBuffer<float3> gMorph : register(t12);
 struct SkinIn {
     float3 pos : POSITION; float3 nrm : NORMAL; float4 col : COLOR; uint mat : MATERIAL;
     uint4 bones : BLENDINDICES; float4 weights : BLENDWEIGHT; float2 uv : TEXCOORD0;
@@ -261,10 +263,22 @@ float4x4 skinMatrix(SkinIn i) {
     return gBones[i.bones.x] * i.weights.x + gBones[i.bones.y] * i.weights.y
          + gBones[i.bones.z] * i.weights.z + gBones[i.bones.w] * i.weights.w;
 }
+// Il viso cambia forma prima di seguire le ossa.
+float3 facePosition(SkinIn i) {
+    float3 p = i.pos;
+    uint k = i.mat >> 16;
+    if (k > 0) {
+        [loop] for (uint c = 0; c < 12; c++) {
+            float w = gFace[c / 4][c % 4];
+            if (abs(w) > 0.001) p += w * gMorph[(k - 1) * 12 + c];
+        }
+    }
+    return p;
+}
 VSOut vsSkin(SkinIn i) {
     VSOut o;
     float4x4 M = skinMatrix(i);
-    float4 wp = mul(float4(i.pos, 1), M);
+    float4 wp = mul(float4(facePosition(i), 1), M);
     o.wp = wp.xyz;
     o.pos = mul(wp, gViewProj);
     o.n = mul(i.nrm, (float3x3)M);
@@ -280,7 +294,7 @@ VSOut vsSkin(SkinIn i) {
 struct SkinDepth { float4 pos : SV_Position; float2 uv : TEXCOORD6; };
 SkinDepth vsSkinShadow(SkinIn i) {
     SkinDepth o;
-    o.pos = mul(mul(float4(i.pos, 1), skinMatrix(i)), gShadowVP[(int)p0.x]);
+    o.pos = mul(mul(float4(facePosition(i), 1), skinMatrix(i)), gShadowVP[(int)p0.x]);
     o.uv = i.uv;
     return o;
 }
@@ -663,8 +677,8 @@ GOut psLeaf(VSOut i) { return shadeGeo(i, true); }
 GOut psSkinTex(VSOut i) {
     const bool toon = gOptions.y > 0.5;
     float4 tex = gCharTex.Sample(sAniso, i.uv);
-    if (p1.y > 0.5) clip(tex.a - 0.45);
-    if (toon) tex.rgb = gCharTex.SampleBias(sAniso, i.uv, 1.2).rgb;
+    if (p1.y > 0) clip(tex.a - p1.y);
+    if (toon) tex.rgb = gCharTex.SampleBias(sAniso, i.uv, p2.y).rgb;
     float3 N = normalize(i.n);
     float3 V = normalize(gCamPos.xyz - i.wp);
     if (dot(N, V) < -0.2) N = -N;

@@ -371,6 +371,75 @@ bool readFile(const std::wstring& path, std::string& out) {
     return ok;
 }
 
+// Un file .target di MakeHuman: per riga il numero del vertice e il suo spostamento.
+template <class F>
+bool readTarget(const std::wstring& path, size_t count, F&& each) {
+    std::string target;
+    if (!readFile(path, target)) return false;
+    for (const char* c = target.c_str(); *c;) {
+        char* stop = nullptr;
+        const long i = std::strtol(c, &stop, 10);
+        if (stop != c && i >= 0 && i < (long)count) {
+            const float dx = std::strtof(stop, &stop), dy = std::strtof(stop, &stop), dz = std::strtof(stop, &stop);
+            each((int)i, Vec3(dx, dy, dz));
+        }
+        const char* end = std::strchr(c, '\n');
+        if (!end) break;
+        c = end + 1;
+    }
+    return true;
+}
+
+struct ShapeUse {
+    int shape;
+    const wchar_t* name;
+    float weight;
+};
+// Che cosa distingue un viso dall'altro (assets\chars\face).
+const ShapeUse kShapes[] = {
+    {SHAPE_ELIA, L"head-oval", 0.6f}, {SHAPE_ELIA, L"chin-prominent-incr", 0.5f}, {SHAPE_ELIA, L"l-cheek-bones-incr", 0.4f},
+    {SHAPE_ELIA, L"r-cheek-bones-incr", 0.4f}, {SHAPE_ELIA, L"nose-scale-vert-incr", 0.2f},
+    {SHAPE_ELIA_BOY, L"head-oval", 0.4f}, {SHAPE_ELIA_BOY, L"head-round", 0.5f}, {SHAPE_ELIA_BOY, L"chin-prominent-incr", 0.2f},
+    {SHAPE_GALILEO, L"head-rectangular", 0.8f}, {SHAPE_GALILEO, L"nose-hump-incr", 0.7f}, {SHAPE_GALILEO, L"nose-volume-incr", 0.5f},
+    {SHAPE_GALILEO, L"forehead-scale-vert-incr", 0.6f},
+    {SHAPE_CONTE, L"head-triangular", 0.4f}, {SHAPE_CONTE, L"l-cheek-volume-decr", 1.0f}, {SHAPE_CONTE, L"r-cheek-volume-decr", 1.0f},
+    {SHAPE_CONTE, L"nose-hump-incr", 0.8f}, {SHAPE_CONTE, L"chin-prominent-incr", 0.8f},
+    {SHAPE_UGOLINO, L"head-square", 0.7f}, {SHAPE_UGOLINO, L"l-cheek-volume-decr", 0.6f}, {SHAPE_UGOLINO, L"r-cheek-volume-decr", 0.6f},
+    {SHAPE_UGOLINO, L"forehead-scale-vert-incr", 0.5f}, {SHAPE_UGOLINO, L"chin-width-incr", 0.6f},
+    {SHAPE_BRUNO, L"head-round", 0.8f}, {SHAPE_BRUNO, L"nose-volume-incr", 1.0f}, {SHAPE_BRUNO, L"head-fat-incr", 0.6f},
+    {SHAPE_BRUNO, L"nose-width2-incr", 0.6f},
+    {SHAPE_GHELARDI, L"head-diamond", 0.7f}, {SHAPE_GHELARDI, L"nose-point-width-decr", 0.6f}, {SHAPE_GHELARDI, L"chin-width-decr", 0.5f},
+    {SHAPE_KINZICA, L"head-invertedtriangular", 0.5f}, {SHAPE_KINZICA, L"l-cheek-bones-incr", 0.7f},
+    {SHAPE_KINZICA, L"r-cheek-bones-incr", 0.7f}, {SHAPE_KINZICA, L"mouth-upperlip-volume-incr", 0.6f},
+    {SHAPE_KINZICA, L"mouth-lowerlip-volume-incr", 0.6f}, {SHAPE_KINZICA, L"nose-scale-horiz-decr", 0.4f},
+    {SHAPE_ADA, L"head-round", 0.6f}, {SHAPE_ADA, L"head-fat-incr", 0.4f}, {SHAPE_ADA, L"mouth-scale-horiz-incr", 0.5f},
+    {SHAPE_ROSA, L"head-oval", 0.5f}, {SHAPE_ROSA, L"nose-scale-vert-incr", 0.5f}, {SHAPE_ROSA, L"chin-height-incr", 0.4f},
+    {SHAPE_NINA, L"head-round", 0.4f}, {SHAPE_NINA, L"nose-scale-horiz-decr", 0.4f},
+    {SHAPE_TOMMASO, L"head-round", 0.3f}, {SHAPE_TOMMASO, L"chin-width-decr", 0.4f}, {SHAPE_TOMMASO, L"nose-scale-horiz-incr", 0.3f},
+    {SHAPE_CITIZEN_A, L"head-square", 0.7f}, {SHAPE_CITIZEN_A, L"nose-width2-incr", 0.6f}, {SHAPE_CITIZEN_A, L"chin-bones-incr", 0.5f},
+    {SHAPE_CITIZEN_B, L"head-oval", 0.7f}, {SHAPE_CITIZEN_B, L"mouth-lowerlip-volume-incr", 0.5f},
+    {SHAPE_CITIZEN_C, L"head-rectangular", 0.5f}, {SHAPE_CITIZEN_C, L"chin-height-incr", 0.6f}, {SHAPE_CITIZEN_C, L"nose-hump-incr", 0.4f},
+    {SHAPE_HOLLOW, L"l-cheek-volume-decr", 1.3f}, {SHAPE_HOLLOW, L"r-cheek-volume-decr", 1.3f}, {SHAPE_HOLLOW, L"head-invertedtriangular", 0.4f},
+    {SHAPE_MONK, L"l-cheek-volume-decr", 1.3f}, {SHAPE_MONK, L"r-cheek-volume-decr", 1.3f}, {SHAPE_MONK, L"nose-hump-incr", 0.9f},
+    {SHAPE_LAVANDAIA, L"l-cheek-volume-decr", 0.9f}, {SHAPE_LAVANDAIA, L"r-cheek-volume-decr", 0.9f}, {SHAPE_LAVANDAIA, L"chin-prominent-incr", 0.5f},
+};
+// Di che cosa e fatta ogni espressione.
+const ShapeUse kExpressions[] = {
+    {EXPR_BLINK, L"eyeBlinkLeft", 1.0f}, {EXPR_BLINK, L"eyeBlinkRight", 1.0f},
+    {EXPR_SMILE, L"mouthSmileLeft", 1.0f}, {EXPR_SMILE, L"mouthSmileRight", 1.0f}, {EXPR_SMILE, L"cheekSquintLeft", 0.7f},
+    {EXPR_SMILE, L"cheekSquintRight", 0.7f}, {EXPR_SMILE, L"eyeSquintLeft", 0.4f}, {EXPR_SMILE, L"eyeSquintRight", 0.4f},
+    {EXPR_SAD, L"browInnerUp", 1.0f}, {EXPR_SAD, L"mouthFrownLeft", 1.0f}, {EXPR_SAD, L"mouthFrownRight", 1.0f},
+    {EXPR_ANGRY, L"browDownLeft", 1.0f}, {EXPR_ANGRY, L"browDownRight", 1.0f}, {EXPR_ANGRY, L"noseSneerLeft", 0.7f},
+    {EXPR_ANGRY, L"noseSneerRight", 0.7f}, {EXPR_ANGRY, L"mouthPressLeft", 0.5f}, {EXPR_ANGRY, L"mouthPressRight", 0.5f},
+    {EXPR_SURPRISE, L"browInnerUp", 0.9f}, {EXPR_SURPRISE, L"browOuterUpLeft", 1.0f}, {EXPR_SURPRISE, L"browOuterUpRight", 1.0f},
+    {EXPR_SURPRISE, L"eyeWideLeft", 1.0f}, {EXPR_SURPRISE, L"eyeWideRight", 1.0f}, {EXPR_SURPRISE, L"jawOpen", 0.3f},
+    {EXPR_PAIN, L"eyeSquintLeft", 1.0f}, {EXPR_PAIN, L"eyeSquintRight", 1.0f}, {EXPR_PAIN, L"eyeBlinkLeft", 0.4f},
+    {EXPR_PAIN, L"eyeBlinkRight", 0.4f}, {EXPR_PAIN, L"browDownLeft", 0.8f}, {EXPR_PAIN, L"browDownRight", 0.8f},
+    {EXPR_PAIN, L"mouthStretchLeft", 0.8f}, {EXPR_PAIN, L"mouthStretchRight", 0.8f}, {EXPR_PAIN, L"jawOpen", 0.25f},
+    {EXPR_AA, L"viseme_aa", 1.0f}, {EXPR_E, L"viseme_E", 1.0f}, {EXPR_O, L"viseme_O", 1.0f},
+    {EXPR_U, L"viseme_U", 1.0f}, {EXPR_PP, L"viseme_PP", 1.0f}, {EXPR_FF, L"viseme_FF", 1.0f},
+};
+
 // Lettore dei soli pesi: "weights": { "osso": [[vertice, peso], ...], ... }
 bool readWeights(const std::string& text, std::map<std::string, std::vector<std::pair<int, float>>>& out) {
     size_t at = text.find("\"weights\"");
@@ -615,6 +684,8 @@ struct BodyData {
     Vec3 head, headHalf;          // ingombro della testa
     Vec3 eyeR, eyeL;
     float eyeY = 1.75f;
+    std::vector<Vec3> faceDelta;  // EXPR_COUNT spostamenti per ogni vertice base che si muove, nella posa di gioco
+    std::vector<int> faceOf;      // vertice di 'skin' -> suo posto in faceDelta (-1)
     // Da decimetri destrorsi a metri sinistrorsi: si specchia la X, cosi la destra del corpo resta la destra.
     Vec3 convert(const Vec3& p) const { return {-p.x * 0.1f * s0, (p.y * 0.1f - low) * s0, p.z * 0.1f * s0}; }
 };
@@ -624,7 +695,10 @@ struct LibData {
     Obj base;
     std::vector<std::string> boneNames;
     std::vector<std::vector<Influence>> influences;   // per vertice base
-    std::unique_ptr<BodyData> bodies[BUILD_COUNT];
+    std::map<int, std::unique_ptr<BodyData>> bodies;   // per corporatura e viso
+    std::vector<int> moving;                          // i vertici base che le espressioni spostano
+    std::vector<int> movingOf;                        // vertice base -> suo posto in 'moving' (-1)
+    std::vector<Vec3> expressions;                    // EXPR_COUNT per vertice in 'moving', unita di MakeHuman
 };
 
 CharacterLib::~CharacterLib() { delete data; }
@@ -650,14 +724,31 @@ bool CharacterLib::load(const std::wstring& assetDir) {
         for (const auto& e : bone.second)
             if (e.first >= 0 && e.first < (int)d->base.v.size() && e.second > 0) d->influences[e.first].push_back({b, e.second});
     }
+    // Le espressioni: si sommano le forme di ciascuna e si tengono solo i vertici che si muovono.
+    std::map<int, std::vector<Vec3>> moved;
+    for (const ShapeUse& use : kExpressions)
+        if (!readTarget(d->dir + L"face\\" + use.name + L".target", d->base.v.size(), [&](int i, const Vec3& offset) {
+                std::vector<Vec3>& all = moved[i];
+                all.resize(EXPR_COUNT);
+                all[use.shape] += offset * use.weight;
+            }))
+            logf("Personaggi scolpiti: manca face\\%ls.target", use.name);
+    d->movingOf.assign(d->base.v.size(), -1);
+    for (const auto& one : moved) {
+        d->movingOf[one.first] = (int)d->moving.size();
+        d->moving.push_back(one.first);
+        d->expressions.insert(d->expressions.end(), one.second.begin(), one.second.end());
+    }
     data = d.release();
     return body(BUILD_STRONG) != nullptr;
 }
 
 // La corporatura richiesta, costruita la prima volta che serve.
-BodyData* CharacterLib::body(Build build) const {
+BodyData* CharacterLib::body(Build build, FaceShape face) const {
     if (!data) return nullptr;
-    if (data->bodies[build]) return data->bodies[build].get();
+    const int key = build + face * BUILD_COUNT;
+    const auto made = data->bodies.find(key);
+    if (made != data->bodies.end()) return made->second.get();
     static const wchar_t* targets[BUILD_COUNT][2] = {
         {L"caucasian-male-young", nullptr},
         {L"caucasian-male-young", L"universal-male-young-maxmuscle-averageweight"},
@@ -674,23 +765,16 @@ BodyData* CharacterLib::body(Build build) const {
     B->morphed = base;
     for (const wchar_t* name : targets[build]) {
         if (!name) continue;
-        std::string target;
-        if (!readFile(data->dir + name + L".target", target)) {
+        if (!readTarget(data->dir + name + L".target", base.size(), [&](int i, const Vec3& offset) { B->morphed[i] += offset; })) {
             logf("Personaggi scolpiti: manca %ls.target", name);
             return nullptr;
         }
-        for (const char* c = target.c_str(); *c;) {
-            char* stop = nullptr;
-            const long i = std::strtol(c, &stop, 10);
-            if (stop != c && i >= 0 && i < (long)base.size()) {
-                const float dx = std::strtof(stop, &stop), dy = std::strtof(stop, &stop), dz = std::strtof(stop, &stop);
-                B->morphed[i] += Vec3(dx, dy, dz);
-            }
-            const char* end = std::strchr(c, '\n');
-            if (!end) break;
-            c = end + 1;
-        }
     }
+    for (const ShapeUse& use : kShapes)
+        if (use.shape == face &&
+            !readTarget(data->dir + L"face\\" + use.name + L".target", base.size(),
+                        [&](int i, const Vec3& offset) { B->morphed[i] += offset * use.weight; }))
+            logf("Personaggi scolpiti: manca face\\%ls.target", use.name);
     float low = 1e9f, high = -1e9f;
     for (const Obj::Tri& tri : data->base.tri)
         for (int i : tri.v) {
@@ -837,6 +921,20 @@ BodyData* CharacterLib::body(Build build) const {
     }
     computeNormals(s);
 
+    // Di quanto si sposta ogni vertice del viso, portato nella posa di gioco.
+    B->faceDelta.assign(data->moving.size() * EXPR_COUNT, Vec3());
+    B->faceOf.assign(s.p.size(), -1);
+    for (size_t m = 0; m < data->moving.size(); m++) {
+        const int i = data->moving[m];
+        Weights w;
+        const Vec3 still = P.apply(B->convert(B->morphed[i]), data->influences[i], w);
+        for (int e = 0; e < EXPR_COUNT; e++) {
+            const Vec3& offset = data->expressions[m * EXPR_COUNT + e];
+            if (dot(offset, offset) > 0) B->faceDelta[m * EXPR_COUNT + e] = P.apply(B->convert(B->morphed[i] + offset), data->influences[i], w) - still;
+        }
+        if (B->vertexOf[i] >= 0) B->faceOf[B->vertexOf[i]] = (int)m;
+    }
+
     Vec3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
     for (size_t i = 0; i < s.p.size(); i++) {
         if (s.w[i][B_HEAD] < 0.95f) continue;
@@ -850,9 +948,9 @@ BodyData* CharacterLib::body(Build build) const {
     B->eyeY = B->eyeR.y;
     B->rig.visorHinge = {0, B->eyeY + 0.035f, B->head.z - 0.02f};
     B->rig.rest[B_VISOR] = B->rig.visorHinge;
-    logf("Corporatura %d: %d triangoli, occhi %.3f %.3f %.3f", (int)build, (int)s.tri.size() / 3, B->eyeR.x, B->eyeR.y, B->eyeR.z);
-    data->bodies[build] = std::move(B);
-    return data->bodies[build].get();
+    logf("Corporatura %d, viso %d: %d triangoli, occhi %.3f %.3f %.3f", (int)build, (int)face, (int)s.tri.size() / 3, B->eyeR.x, B->eyeR.y,
+         B->eyeR.z);
+    return (data->bodies[key] = std::move(B)).get();
 }
 
 const Rig* CharacterLib::rig(Build build) const {
@@ -860,8 +958,8 @@ const Rig* CharacterLib::rig(Build build) const {
     return b ? &b->rig : nullptr;
 }
 
-bool CharacterLib::eyes(Build build, Vec3& right, Vec3& left) const {
-    const BodyData* b = body(build);
+bool CharacterLib::eyes(Build build, Vec3& right, Vec3& left, FaceShape face) const {
+    const BodyData* b = body(build, face);
     if (!b) return false;
     right = b->eyeR;
     left = b->eyeL;
@@ -875,7 +973,8 @@ namespace {
 // Aggiunge un pezzo con la sua texture: i vertici si sdoppiano dove la mappa UV ha una cucitura.
 void addTextured(SkinnedMesh& out, const std::vector<Vec3>& p, const std::vector<Weights>& w, const std::vector<Obj::Tri>& tris,
                  const std::vector<std::array<float, 2>>& vt, const Vec3& tint, int slot, const std::wstring& texture,
-                 const std::wstring& normal, bool cutout, float rough, float pale, float grime) {
+                 const std::wstring& normal, bool cutout, float rough, float pale, float grime, const std::vector<int>& faceOf,
+                 const std::vector<Vec3>& faceDelta) {
     // Normali per vertice di posizione, cosi le cuciture non si vedono. Lo specchio inverte il verso.
     std::vector<Vec3> n(p.size(), Vec3());
     for (const Obj::Tri& t : tris) {
@@ -903,6 +1002,11 @@ void addTextured(SkinnedMesh& out, const std::vector<Vec3>& p, const std::vector
                 if (t.t[k] >= 0 && t.t[k] < (int)vt.size()) {
                     v.u = vt[t.t[k]][0];
                     v.t = 1.0f - vt[t.t[k]][1];   // le immagini hanno l'origine in alto
+                }
+                const int moves = t.v[k] < (int)faceOf.size() ? faceOf[t.v[k]] : -1;
+                if (moves >= 0 && out.morphs.size() / EXPR_COUNT < 0xFFFF) {
+                    v.mat |= (uint32_t)(out.morphs.size() / EXPR_COUNT + 1) << 16;
+                    out.morphs.insert(out.morphs.end(), faceDelta.begin() + moves * EXPR_COUNT, faceDelta.begin() + (moves + 1) * EXPR_COUNT);
                 }
                 it = seen.emplace(key, (uint32_t)out.v.size()).first;
                 out.v.push_back(v);
@@ -932,14 +1036,18 @@ void CharacterLib::append(SkinnedMesh& mesh, const SkinnedMesh& more) {
         p.first += indices;
         parts.push_back(p);
     }
+    const uint32_t expressive = (uint32_t)(mesh.morphs.size() / EXPR_COUNT);
     mesh.v.insert(mesh.v.end(), more.v.begin(), more.v.end());
+    for (size_t i = vertices; i < mesh.v.size(); i++)
+        if (mesh.v[i].mat >> 16) mesh.v[i].mat += expressive << 16;
+    mesh.morphs.insert(mesh.morphs.end(), more.morphs.begin(), more.morphs.end());
     for (uint32_t i : more.i) mesh.i.push_back(vertices + i);
     mesh.parts = parts;
 }
 
 SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
     SkinnedMesh out;
-    const BodyData* B = body(spec.build);
+    const BodyData* B = body(spec.build, spec.face);
     if (!B) return out;
 
     struct Piece {
@@ -950,6 +1058,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         bool cutout;
         float rough;
         Vec3 legs;
+        bool moves = true, mouth = false;   // segue le espressioni; sta dentro la bocca e gira con la testa
     };
     std::vector<Piece> pieces;
     auto exists = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
@@ -973,7 +1082,20 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
     }
     if (spec.hair) add(L"hair", spec.hair, std::wstring(spec.hair) + L"\\" + spec.hair + L"_diffuse.png", spec.hairTint, TINT_HAIR, true, 0.55f);
     if (spec.brows) add(L"eyebrows", spec.brows, std::wstring(spec.brows) + L"\\" + spec.brows + L".png", spec.hairTint, TINT_HAIR, true, 0.7f);
-    if (spec.eyes) add(L"eyes", L"low-poly", std::wstring(L"materials\\") + spec.eyes + L".png", Vec3(1, 1, 1), TINT_ARMOR, true, 0.12f);
+    if (spec.eyes) {
+        add(L"eyes", L"low-poly", std::wstring(L"materials\\") + spec.eyes + L".png", Vec3(1, 1, 1), TINT_ARMOR, true, 0.12f);
+        if (!pieces.empty()) pieces.back().moves = false;   // il globo non segue le palpebre
+    }
+    if (spec.lashes) {
+        add(L"eyelashes", spec.lashes, std::wstring(spec.lashes) + L"\\" + spec.lashes + L".png", spec.hairTint * 0.4f, TINT_HAIR, true, 0.7f);
+        for (const wchar_t* part : {L"teeth", L"tongue"}) {
+            const bool teeth = part[1] == L'e';
+            const size_t before = pieces.size();
+            add(part, teeth ? L"teeth_base" : L"tongue01", teeth ? L"teeth_base\\teeth.png" : L"tongue01\\tongue01_diffuse.png",
+                Vec3(0.75f, 0.72f, 0.68f), TINT_SKIN, false, 0.35f);
+            if (pieces.size() > before) pieces.back().mouth = true;
+        }
+    }
 
     // La pelle coperta dai vestiti non si disegna: non puo bucarli.
     std::vector<bool> hidden(data->base.v.size(), false);
@@ -997,7 +1119,8 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             tris.push_back(mapped);
         }
         addTextured(out, B->skin.p, B->skin.w, tris, data->base.vt, spec.skinTint, TINT_SKIN, data->dir + L"skins\\" + spec.skin, L"",
-                    false, 0.58f, spec.skinPale, spec.grime * 0.6f);
+                    false, 0.58f, spec.skinPale, spec.grime * 0.6f, B->faceOf, B->faceDelta);
+        if (!out.parts.empty()) out.parts.back().blur = 0.35f;
     }
     for (const Piece& piece : pieces) {
         const Proxy& proxy = piece.proxy;
@@ -1023,10 +1146,36 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
                 for (const Influence& in : data->influences[r.i[k]]) mixed.push_back({in.bone, in.w * r.w[k]});
             }
             p[i] = B->poser.apply(B->convert(at), mixed, w[i]);
+            if (piece.mouth) w[i] = only(B_HEAD);
         }
+        // Sopracciglia e capelli seguono il viso come i vertici del corpo a cui sono cuciti; gli occhi stanno fermi.
+        std::vector<int> moves(p.size(), -1);
+        std::vector<Vec3> offsets;
+        if (piece.moves)
+            for (size_t i = 0; i < proxy.refs.size(); i++) {
+                const Proxy::Ref& r = proxy.refs[i];
+                Vec3 sum[EXPR_COUNT];
+                bool any = false;
+                for (int k = 0; k < 3; k++) {
+                    const int m = r.i[k] >= 0 && r.i[k] < (int)data->movingOf.size() ? data->movingOf[r.i[k]] : -1;
+                    if (m < 0 || r.w[k] == 0) continue;
+                    any = true;
+                    for (int e = 0; e < EXPR_COUNT; e++) sum[e] += B->faceDelta[m * EXPR_COUNT + e] * r.w[k];
+                }
+                if (!any) continue;
+                moves[i] = (int)(offsets.size() / EXPR_COUNT);
+                offsets.insert(offsets.end(), sum, sum + EXPR_COUNT);
+            }
         const size_t firstVertex = out.v.size();
         addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
-                    piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f);
+                    piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f,
+                    moves, offsets);
+        // Occhi, sopracciglia, ciglia e bocca restano nitidi; i peli sottili con la soglia piena da lontano sparirebbero.
+        const bool brow = piece.texture.find(L"eyebrow") != std::wstring::npos, lash = piece.texture.find(L"eyelashes") != std::wstring::npos;
+        if (!out.parts.empty() && (brow || lash || !piece.moves || piece.mouth)) {
+            out.parts.back().blur = 0.2f;
+            if (brow || lash) out.parts.back().threshold = brow ? 0.2f : 0.34f;
+        }
         if (piece.legs.x + piece.legs.y + piece.legs.z > 0 && !p.empty()) {
             // I pantaloni: la parte bassa del capo, vicino all'asse (le maniche stanno piu in fuori).
             Vec3 lo = p[0], hi = p[0];
@@ -1517,10 +1666,27 @@ SkinnedMesh CharacterLib::apron(Build build, const Vec3& colour) const {
     return out;
 }
 
-SkinnedMesh CharacterLib::beard(Build build, const Vec3& colour, float length) const {
+SkinnedMesh CharacterLib::beard(Build build, const Vec3& colour, float length, FaceShape face) const {
     SkinnedMesh out;
-    const BodyData* b = body(build);
-    if (b) beardShell(out, b->skin, b->head, b->eyeY, colour, length);
+    const BodyData* b = body(build, face);
+    if (!b) return out;
+    beardShell(out, b->skin, b->head, b->eyeY, colour, length);
+    // La barba si muove con la pelle che ha sotto: ogni suo vertice copia gli spostamenti di quello piu vicino.
+    std::vector<int> near_;
+    for (size_t s = 0; s < b->skin.p.size(); s++)
+        if (b->faceOf[s] >= 0 && b->skin.p[s].y > b->head.y - 0.25f) near_.push_back((int)s);
+    for (SkinVertex& v : out.v) {
+        float best = 0.05f * 0.05f;
+        int found = -1;
+        for (int s : near_) {
+            const Vec3 d = b->skin.p[s] - v.p;
+            const float q = dot(d, d);
+            if (q < best) best = q, found = b->faceOf[s];
+        }
+        if (found < 0) continue;
+        v.mat |= (uint32_t)(out.morphs.size() / EXPR_COUNT + 1) << 16;
+        out.morphs.insert(out.morphs.end(), b->faceDelta.begin() + found * EXPR_COUNT, b->faceDelta.begin() + (found + 1) * EXPR_COUNT);
+    }
     return out;
 }
 
@@ -1554,7 +1720,7 @@ SkinnedMesh CharacterLib::statue(const Look& L) const {
 
 SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
     SkinnedMesh out;
-    const BodyData* b = body(style.build);
+    const BodyData* b = body(style.build, style.face);
     if (!b) return out;
     const Surf& skin = b->skin;
     const Vec3 steel = L.armor * 1.75f, gold = L.trim, cloth = L.cloth, leather(0.16f, 0.11f, 0.08f);
@@ -1692,15 +1858,20 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
         const float visor = front * front * front * 0.040f * smooth01((eye + 0.015f - y) / 0.03f) * smooth01((y - chin) / 0.05f);
         return Vec3(hc.x + std::sin(a) * rx * k, y, hc.z + std::cos(a) * (rz * k + visor));
     };
-    {
-        Surf s = grid(48, 22, only(B_HEAD), [&](float u, float v) { return helmPoint((u - 0.5f) * TAU, lerpf(crown, chin, v)); });
+    // La celata (davanti, sotto la fronte) e un pezzo a parte: ruota sui cardini alle tempie e scopre il viso.
+    const float brow = eye + 0.018f, wide = 1.2f;
+    auto shellPart = [&](float a0, float a1, float y0, float y1, int nu, int nv, int bone) {
+        Surf s = grid(nu, nv, only(bone), [&](float u, float v) { return helmPoint(lerpf(a0, a1, u), lerpf(y0, y1, v)); });
         faceAway(s, hc);
         emit(out, s, MAT_STEEL, steel);
         rim(out, s, 0.006f, 0.011f, MAT_STEEL, gold);
-    }
+    };
+    shellPart(-PI, PI, crown, brow, 48, 10, B_HEAD);
+    shellPart(wide, TAU - wide, brow, chin, 32, 12, B_HEAD);
+    shellPart(-wide, wide, brow, chin, 24, 12, B_VISOR);
     // Una fascia appena sopra la superficie dell'elmo, fra due angoli e due quote.
     auto strip = [&](float a0, float a1, float y0, float y1, float lift, MatId mat, const Vec3& tint, int nu) {
-        Surf s = grid(nu, 2, only(B_HEAD), [&](float u, float v) {
+        Surf s = grid(nu, 2, only(y1 <= brow + 0.005f ? B_VISOR : B_HEAD), [&](float u, float v) {
             const float a = lerpf(a0, a1, u), y = lerpf(y1, y0, v);
             Vec3 p = helmPoint(a, y);
             return p + normalize(Vec3(p.x - hc.x, maxf(0.0f, y - hc.y) * 0.5f, p.z - hc.z)) * lift;

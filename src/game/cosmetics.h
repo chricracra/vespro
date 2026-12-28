@@ -39,7 +39,18 @@ struct Ragdoll {
     Skeleton skeleton(float sink, float blend) const;
 };
 
+// Dove sta la testa di chi e stato disegnato: serve ai primi piani dei dialoghi.
+struct HeadSpot {
+    Vec3 feet, face;   // piedi e altezza degli occhi
+    Vec3 ahead;        // verso dove guarda il viso
+    int kind, index;
+};
+
+// Se chi ha questo tipo e questo posto in lista e colui che dice la battuta.
+bool speakerIs(const char* who, int kind, int index);
+
 struct Cosmetics {
+    std::vector<HeadSpot> heads;
     std::vector<Cloth> capes;       // uno per attore
     std::vector<Ragdoll> dolls;     // uno per attore
     std::vector<Cloth> banners;

@@ -35,6 +35,7 @@ struct Sculpted {
 static Animator gAnimator;
 
 // La corporatura di ogni tipo (e variante): vale sia per vestirlo sia per conoscerne i giunti.
+static FaceShape shapeOf(Kind k, int variant = 0);
 static Build buildOf(Kind k, int variant = 0) {
     switch (k) {
     case K_KINZICA_LOST: case K_KINZICA: case K_LAVANDAIA: return BUILD_WOMAN;
@@ -47,6 +48,28 @@ static Build buildOf(Kind k, int variant = 0) {
     case K_NINA: case K_TOMMASO: return BUILD_CHILD;
     case K_BRUNO: return BUILD_CIVIL_OLD;
     default: return BUILD_STRONG;
+    }
+}
+// Il viso di ognuno (Elia e lo stesso da ragazzo, in giacca e in armatura; Kinzica anche da Scordata).
+static FaceShape shapeOf(Kind k, int variant) {
+    switch (k) {
+    case K_PLAYER: case K_ELIA: return SHAPE_ELIA;
+    case K_ELIA_BOY: return SHAPE_ELIA_BOY;
+    case K_GALILEO: return SHAPE_GALILEO;
+    case K_CONTE: return SHAPE_CONTE;
+    case K_UGOLINO: return SHAPE_UGOLINO;
+    case K_BRUNO: return SHAPE_BRUNO;
+    case K_GHELARDI: return SHAPE_GHELARDI;
+    case K_KINZICA: case K_KINZICA_LOST: return SHAPE_KINZICA;
+    case K_ADA: return SHAPE_ADA;
+    case K_ROSA: return SHAPE_ROSA;
+    case K_NINA: return SHAPE_NINA;
+    case K_TOMMASO: return SHAPE_TOMMASO;
+    case K_CITIZEN: return variant == 0 ? SHAPE_CITIZEN_A : variant == 1 ? SHAPE_CITIZEN_B : SHAPE_CITIZEN_C;
+    case K_HOLLOW: return SHAPE_HOLLOW;
+    case K_MONK: return SHAPE_MONK;
+    case K_LAVANDAIA: return SHAPE_LAVANDAIA;
+    default: return SHAPE_PLAIN;
     }
 }
 static void fitRigs(const CharacterLib& lib) {
@@ -159,6 +182,62 @@ static int gArms = 0;
 // Le apparizioni: stesso corpo, ma di luce.
 static float gGhost = 0;
 
+// La forma della bocca per la lettera che si sta pronunciando.
+static int mouthShape(const char* text, int at) {
+    int i = 0;
+    for (const unsigned char* c = (const unsigned char*)text; *c; c++, i++) {
+        unsigned letter = *c;
+        if (letter == 0xC3 && c[1]) {   // le vocali accentate
+            const unsigned next = *++c;
+            letter = next == 0xA0 ? 'a' : next == 0xA8 || next == 0xA9 ? 'e' : next == 0xAC ? 'i' : next == 0xB2 ? 'o' : next == 0xB9 ? 'u' : ' ';
+        }
+        if (i < at) continue;
+        switch (letter | 32) {
+        case 'a': return EXPR_AA;
+        case 'e': case 'i': return EXPR_E;
+        case 'o': return EXPR_O;
+        case 'u': return EXPR_U;
+        case 'm': case 'p': case 'b': return EXPR_PP;
+        case 'f': case 'v': return EXPR_FF;
+        case '.': case ',': case ':': case ';': case '?': case '!': return -1;
+        default: return EXPR_E;
+        }
+    }
+    return -1;   // ha finito di parlare
+}
+
+// Il viso di questo fotogramma: battito di ciglia, umore del momento, labbra che seguono le parole.
+static void faceOf(const Game& g, const Actor& a, int index, AnimState& state, float out[kFaceMorphs]) {
+    const float dt = state.faceTime < 0 ? 1.0f : clampf(g.time - state.faceTime, 0.0f, 0.1f);
+    state.faceTime = g.time;
+    float want[kFaceMorphs] = {};
+    const bool talk = g.mode == M_DIALOG && g.dialogLine < (int)g.dialog.lines.size() && distXZ(a.pos, g.player().pos) < 9.0f;
+    bool speaking = false;
+    if (talk) {
+        const DialogLine& line = g.dialog.lines[g.dialogLine];
+        speaking = speakerIs(line.who, a.kind, index);
+        const bool near_ = index == 0 || distXZ(a.pos, g.dialogTarget) < 3.0f;
+        if (line.mood != MOOD_NEUTRAL && near_) want[line.mood] = speaking ? 0.95f : line.mood == MOOD_SMILE || line.mood == MOOD_SAD ? 0.4f : 0.2f;
+        if (speaking) {
+            const int shape = mouthShape(line.text, (int)(g.dialogTime * 17.0f));
+            if (shape >= 0) want[shape] = shape == EXPR_PP || shape == EXPR_FF ? 0.9f : 0.75f;
+        }
+    } else if (a.state == ST_HURT || a.state == ST_STAGGER) {
+        want[EXPR_PAIN] = 1.0f;
+    } else if (a.state == ST_ATTACK || a.state == ST_ROAR) {
+        want[EXPR_ANGRY] = 0.8f;
+        want[EXPR_AA] = a.state == ST_ROAR ? 1.0f : 0.25f;
+    } else if (a.kind == K_NINA) {
+        want[EXPR_SMILE] = 0.35f;
+    }
+    for (int e = 1; e < kFaceMorphs; e++) state.face[e] += (want[e] - state.face[e]) * dampf(e >= EXPR_AA ? 24.0f : 9.0f, dt);
+    for (int e = 0; e < kFaceMorphs; e++) out[e] = state.face[e];
+    // Il battito di ciglia, ognuno col suo ritmo; chi e caduto li tiene chiusi.
+    const float seed = std::fabs(a.home.x * 1.37f + a.home.z * 0.73f) + index * 0.61f;
+    const float period = 2.6f + std::fmod(seed, 2.3f), at = std::fmod(g.time + seed * 3.1f, period);
+    out[EXPR_BLINK] = a.state == ST_DEAD ? 1.0f : at < 0.16f ? std::sin(at / 0.16f * PI) : 0.0f;
+}
+
 static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cloth, Ragdoll& doll, float alpha, int steps) {
     if (!a.active) return;
     const KindDef& d = kindDef(a.kind);
@@ -211,11 +290,12 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     const bool animated = skin >= 0 && g.settings.gfx.motion && gAnimator.ready && rig.bound;
     Mat4 bones[kBones];
     float sink = 0, guard = 0;
+    unsigned long long who = 0;
     if (animated) {
         doll.active = false;
         if (a.state == ST_DEAD && index != 0 && t > 4.0f) sink = (t - 4.0f) * 0.4f * d.scale;
         // Ognuno ricorda il proprio movimento: per gli attori il numero, per i personaggi il posto.
-        unsigned long long who = (unsigned long long)index + 1;
+        who = (unsigned long long)index + 1;
         if (gGhost > 0) who = (1ull << 62) | a.kind;
         else if (index < 0)
             who = (1ull << 63) | ((unsigned long long)a.kind << 48) | ((unsigned long long)((int)(a.home.x * 2.0f) & 0xFFFFFF) << 24) |
@@ -279,7 +359,20 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
                 for (int i = 0; i < 30; i++)
                     bones[B_FINGR + i] = gSculpted.fist[a.kind][gSculpted.variant(a)][i] * bones[i < 15 ? B_HANDR : B_HANDL];
         }
-        r.skinned(skin, bones, nullptr, flash, gGhost);
+        float face[kFaceMorphs];
+        AnimState& look = g.cosmetics.anims[who ? who : (unsigned long long)index + 1];
+        faceOf(g, a, index, look, face);
+        // La celata di Elia si alza quando si ferma a parlare o a riposare.
+        const bool open = index == 0 && (g.mode == M_DIALOG || g.mode == M_TITLE || a.state == ST_REST);
+        look.visor += ((open ? 1.0f : 0.0f) - look.visor) * (open && g.mode == M_DIALOG ? 0.3f : 0.12f);
+        if (rig.bound) {
+            const Vec3 hinge = rig.rest[B_VISOR];
+            bones[B_VISOR] = translation(hinge * -1.0f) * rotX(-1.75f * smooth01(look.visor)) * translation(hinge) * bones[B_VISOR];
+            const Vec3 face_ = transformPoint(hinge + Vec3(0, -0.04f, 0.05f), bones[B_HEAD]);
+            const Vec3 ahead = transformPoint(hinge + Vec3(0, -0.04f, 1.05f), bones[B_HEAD]) - face_;
+            g.cosmetics.heads.push_back({a.pos, face_, normalize(ahead), (int)a.kind, index});
+        }
+        r.skinned(skin, bones, nullptr, flash, gGhost, face);
         if (gSculpted.eyeGlow[a.kind] > 0 && a.alive()) {
             const float glow = gSculpted.eyeGlow[a.kind] * (a.kind == K_CONTE && a.phase ? 1.6f : 1.0f);
             for (const Vec3* eye : {&gSculpted.eyeR[a.kind], &gSculpted.eyeL[a.kind]})
@@ -807,7 +900,7 @@ static void drawStoryThings(Game& g, Renderer& r, const Camera& cam) {
     if ((g.mode == M_DIALOG && g.dialogCam) || (g.mode == M_INTRO && g.introShot >= 2 && g.introShot < kIntroBlast)) {
         const Vec3 at = g.mode == M_DIALOG ? g.dialogTarget : (g.world.labElia + g.world.labGhelardi) * 0.5f + Vec3(0, 1.0f, 0);
         const Vec3 side = normalize(Vec3(cam.eye.x - at.x, 0, cam.eye.z - at.z));
-        const float power = g.mode == M_DIALOG ? 1.0f : 0.3f;   // accanto alla macchina di luce ce n'e gia molta
+        const float power = g.mode == M_DIALOG ? 0.75f : 0.3f;   // accanto alla macchina di luce ce n'e gia molta
         r.light(at + side * 1.5f + yawRight(yawOf(side)) * 0.8f + Vec3(0, 1.4f, 0), Vec3(2.0f, 1.6f, 1.25f) * power, 6.5f);
     }
 
@@ -1105,6 +1198,20 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
 
 }  // namespace
 
+// Chi pronuncia la battuta mostrata (nessuno se narrata, via radio o non presente).
+bool speakerIs(const char* who, int kind_, int index) {
+    static const struct {
+        const char* name;
+        Kind kind;
+    } names[] = {{"Nina", K_NINA},   {"Galileo", K_GALILEO}, {"Kinzica", K_KINZICA}, {"Il Conte", K_CONTE},  {"Il Conte", K_UGOLINO},
+                 {"Ada", K_ADA},     {"Tommaso", K_TOMMASO}, {"Bruno", K_BRUNO},     {"Rosa", K_ROSA},       {"Ghelardi", K_GHELARDI}};
+    if (std::strcmp(who, "Elia") == 0) return index == 0;
+    for (const auto& n : names)
+        if (std::strcmp(who, n.name) == 0 && kind_ == n.kind) return true;
+    return false;
+}
+
+
 void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::function<void(float)>& progress) {
     int dressed = 0;
     // La barra avanza a ogni personaggio pronto.
@@ -1125,7 +1232,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     // Occhi: dove stanno rispetto all'osso della testa, e se brillano.
     auto eyes = [&](Kind kind, const Vec3& colour = Vec3(), float intensity = 0) {
         Vec3 right, left;
-        if (!lib.eyes(buildOf(kind), right, left)) return;
+        if (!lib.eyes(buildOf(kind), right, left, shapeOf(kind))) return;
         gSculpted.eyeR[kind] = right - headRest;
         gSculpted.eyeL[kind] = left - headRest;
         gSculpted.eyeColour[kind] = colour;
@@ -1142,12 +1249,26 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     auto armour = [&](Kind kind, int emblem, bool helmet = true) {
         ArmorStyle style;
         style.build = buildOf(kind);
+        style.face = shapeOf(kind);
         style.helmet = helmet;
         style.emblem = emblem;
         eyes(kind);
         return lib.knight(kindDef(kind).look, style);
     };
-    gSculpted.add(K_PLAYER, upload(armour(K_PLAYER, 0)));
+    {   // Elia sotto l'armatura: sotto la celata c'e il suo viso.
+        SkinnedMesh m = armour(K_PLAYER, 0);
+        PersonSpec head;
+        head.build = buildOf(K_PLAYER);
+        head.face = shapeOf(K_PLAYER);
+        head.skin = young;
+        head.skinParts = SKIN_HEAD;
+        head.brows = L"eyebrow001";
+        head.eyes = L"brown_eye";
+        head.lashes = L"eyelashes01";
+        head.hairTint = {0.55f, 0.40f, 0.28f};
+        CharacterLib::append(m, lib.person(head));
+        gSculpted.add(K_PLAYER, upload(m));
+    }
     gSculpted.add(K_KNIGHT, upload(armour(K_KNIGHT, 1)));
     gSculpted.add(K_CAMPIONE, upload(armour(K_CAMPIONE, 2)));
     gSculpted.add(K_PENDENTE, upload(armour(K_PENDENTE, 0)));
@@ -1160,14 +1281,16 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         SkinnedMesh m = armour(K_KINZICA_LOST, 0, false);
         PersonSpec s;
         s.build = buildOf(K_KINZICA_LOST);
+        s.face = shapeOf(K_KINZICA_LOST);
         s.skin = female;
         s.skinParts = SKIN_HEAD;
         s.skinTint = {0.72f, 0.76f, 0.70f};
         s.skinPale = 0.75f;
         s.hair = L"long01";
         s.hairTint = {0.55f, 0.32f, 0.18f};
-        s.brows = L"eyebrow006";
+        s.brows = L"eyebrow005";
         s.eyes = L"grey_eye";
+        s.lashes = L"eyelashes01";
         CharacterLib::append(m, lib.person(s));
         CharacterLib::append(m, lib.hood(buildOf(K_KINZICA_LOST), kindDef(K_KINZICA_LOST).look.cloth));
         gSculpted.add(K_KINZICA_LOST, upload(m));
@@ -1177,6 +1300,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     // ---- Gli Scordati: gente qualunque, smagrita e ingrigita, ognuno con i suoi vestiti.
     PersonSpec s;
     s.build = buildOf(K_HOLLOW);
+    s.face = shapeOf(K_HOLLOW);
     s.skin = middle;
     s.skinTint = {0.62f, 0.66f, 0.60f};
     s.skinPale = 0.85f;
@@ -1186,6 +1310,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     s.hair = L"short04";
     s.brows = L"eyebrow001";
     s.eyes = L"grey_eye";
+    s.lashes = L"eyelashes01";
     gSculpted.add(K_HOLLOW, upload(lib.person(s)));
     s.wear = {{L"male_worksuit01", {0.70f, 0.66f, 0.62f}}, {L"shoes02", {0.5f, 0.45f, 0.4f}}};
     s.hair = nullptr;
@@ -1202,7 +1327,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         spec.wear = {{L"shoes01", {0.45f, 0.38f, 0.32f}}};
         SkinnedMesh m = lib.robe(kindDef(kind).look, spec.build);
         CharacterLib::append(m, lib.person(spec));
-        if (beard > 0) CharacterLib::append(m, lib.beard(spec.build, beardColour, beard));
+        if (beard > 0) CharacterLib::append(m, lib.beard(spec.build, beardColour, beard, spec.face));
         const Head head = kindDef(kind).look.head;
         if (head == HD_HOOD || head == HD_VEIL) CharacterLib::append(m, lib.hood(spec.build, kindDef(kind).look.cloth));
         gSculpted.add(kind, upload(m));
@@ -1211,17 +1336,20 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     {
         PersonSpec monk;   // il Campanaro Cavo
         monk.build = buildOf(K_MONK);
+        monk.face = shapeOf(K_MONK);
         monk.skin = old;
         monk.skinTint = {0.55f, 0.68f, 0.62f};
         monk.skinPale = 0.9f;
         monk.eyes = L"grey_eye";
+        monk.lashes = L"eyelashes01";
         robed(K_MONK, monk, 0, Vec3());
         eyes(K_MONK, kindDef(K_MONK).look.trim, 2.5f);
 
         PersonSpec conte = monk;   // il Conte, consumato dalla fame
         conte.build = buildOf(K_CONTE);
+        conte.face = shapeOf(K_CONTE);
         conte.skinTint = {0.70f, 0.64f, 0.60f};
-        conte.brows = L"eyebrow001";
+        conte.brows = L"eyebrow009";
         conte.hairTint = {1.5f, 1.5f, 1.5f};
         conte.hairPale = 1.0f;
         robed(K_CONTE, conte, 0.20f, {0.42f, 0.40f, 0.38f});
@@ -1229,24 +1357,29 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
         PersonSpec galileo;
         galileo.build = buildOf(K_GALILEO);
+        galileo.face = shapeOf(K_GALILEO);
         galileo.skin = middle;
         galileo.hair = L"short04";
         galileo.hairTint = {0.70f, 0.48f, 0.32f};
         galileo.brows = L"eyebrow001";
         galileo.eyes = L"brown_eye";
+        galileo.lashes = L"eyelashes01";
         robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair);
 
         PersonSpec kinzica;
         kinzica.build = buildOf(K_KINZICA);
+        kinzica.face = shapeOf(K_KINZICA);
         kinzica.skin = female;
         kinzica.skinTint = {0.80f, 0.63f, 0.52f};
         kinzica.hair = L"long01";
         kinzica.hairTint = {0.75f, 0.45f, 0.26f};
-        kinzica.brows = L"eyebrow006";
+        kinzica.brows = L"eyebrow005";
         kinzica.eyes = L"grey_eye";
+        kinzica.lashes = L"eyelashes01";
         robed(K_KINZICA, kinzica, 0, Vec3());
 
         PersonSpec washer = kinzica;   // la Lavandaia: livida, con l'acqua negli occhi
+        washer.face = shapeOf(K_LAVANDAIA);
         washer.skinTint = {0.52f, 0.64f, 0.72f};
         washer.skinPale = 0.95f;
         washer.hairTint = {0.20f, 0.24f, 0.28f};
@@ -1255,35 +1388,41 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
         PersonSpec ugolino;
         ugolino.build = buildOf(K_UGOLINO);
+        ugolino.face = shapeOf(K_UGOLINO);
         ugolino.skin = old;
         ugolino.hair = L"short04";
         ugolino.hairTint = {1.7f, 1.7f, 1.7f};
         ugolino.hairPale = 1.0f;
-        ugolino.brows = L"eyebrow001";
+        ugolino.brows = L"eyebrow009";
         ugolino.eyes = L"grey_eye";
+        ugolino.lashes = L"eyelashes01";
         robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair);
     }
 
     // ---- La gente del laboratorio, com'era alle 21:16.
     PersonSpec elia;
     elia.build = buildOf(K_ELIA);
+    elia.face = shapeOf(K_ELIA);
     elia.skin = young;
     elia.wear = {{L"male_elegantsuit01", {0.75f, 0.80f, 1.0f}}, {L"shoes04"}};
     elia.hair = L"short02";
     elia.brows = L"eyebrow001";
     elia.eyes = L"brown_eye";
+    elia.lashes = L"eyelashes01";
     elia.hairTint = {0.55f, 0.40f, 0.28f};
     gSculpted.add(K_ELIA, upload(lib.person(elia)));
     eyes(K_ELIA);
     {
         PersonSpec ghelardi;
         ghelardi.build = buildOf(K_GHELARDI);
+        ghelardi.face = shapeOf(K_GHELARDI);
         ghelardi.skin = female;
         ghelardi.skinTint = {0.93f, 0.82f, 0.74f};
         ghelardi.wear = {{L"female_elegantsuit01", {0.65f, 0.75f, 0.85f}}, {L"shoes04"}};
         ghelardi.hair = L"ponytail01";
-        ghelardi.brows = L"eyebrow006";
+        ghelardi.brows = L"eyebrow005";
         ghelardi.eyes = L"green_eye";
+        ghelardi.lashes = L"eyelashes01";
         ghelardi.hairTint = {1.9f, 1.9f, 1.9f};
         ghelardi.hairPale = 1.0f;
         SkinnedMesh m = lib.person(ghelardi);
@@ -1296,6 +1435,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     {
         PersonSpec nina;   // otto anni, il vestito giallo della Luminara
         nina.build = buildOf(K_NINA);
+        nina.face = shapeOf(K_NINA);
         nina.skin = female;
         nina.skinTint = {0.98f, 0.90f, 0.84f};
         nina.wear = {{L"shoes04", {1.3f, 0.35f, 0.30f}}};
@@ -1303,6 +1443,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         nina.hairTint = {0.62f, 0.40f, 0.24f};
         nina.brows = L"eyebrow006";
         nina.eyes = L"brown_eye";
+        nina.lashes = L"eyelashes01";
         SkinnedMesh m = lib.person(nina);
         CharacterLib::append(m, lib.dress(buildOf(K_NINA), kindDef(K_NINA).look.cloth, {0.95f, 0.93f, 0.86f}));
         gSculpted.add(K_NINA, upload(m));
@@ -1310,38 +1451,44 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
         PersonSpec boy;   // Elia a quindici anni
         boy.build = buildOf(K_ELIA_BOY);
+        boy.face = shapeOf(K_ELIA_BOY);
         boy.skin = young;
         boy.wear = {{L"male_casualsuit05", {0.70f, 0.85f, 1.15f}}, {L"shoes04"}};
         boy.hair = L"short01";
         boy.hairTint = {0.55f, 0.40f, 0.28f};
         boy.brows = L"eyebrow001";
         boy.eyes = L"brown_eye";
+        boy.lashes = L"eyelashes01";
         gSculpted.add(K_ELIA_BOY, upload(lib.person(boy)));
         eyes(K_ELIA_BOY);
 
         PersonSpec bruno;   // il lumaio
         bruno.build = buildOf(K_BRUNO);
+        bruno.face = shapeOf(K_BRUNO);
         bruno.skin = old;
         bruno.wear = {{L"male_worksuit01", {0.80f, 0.72f, 0.60f}}, {L"shoes01", {0.5f, 0.4f, 0.3f}}};
         bruno.hair = L"short04";
         bruno.hairTint = {2.8f, 2.8f, 2.8f};
         bruno.hairPale = 1.0f;
-        bruno.brows = L"eyebrow001";
+        bruno.brows = L"eyebrow009";
         bruno.eyes = L"grey_eye";
+        bruno.lashes = L"eyelashes01";
         SkinnedMesh bm = lib.person(bruno);
-        CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.07f));
+        CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.07f, bruno.face));
         gSculpted.add(K_BRUNO, upload(bm));
         eyes(K_BRUNO);
 
         PersonSpec ada;   // la fornaia
         ada.build = buildOf(K_ADA);
+        ada.face = shapeOf(K_ADA);
         ada.skin = female;
         ada.skinTint = {0.92f, 0.80f, 0.70f};
         ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
         ada.hair = L"ponytail01";
         ada.hairTint = {0.70f, 0.48f, 0.34f};
-        ada.brows = L"eyebrow006";
+        ada.brows = L"eyebrow005";
         ada.eyes = L"brown_eye";
+        ada.lashes = L"eyelashes01";
         SkinnedMesh am = lib.person(ada);
         CharacterLib::append(am, lib.apron(buildOf(K_ADA), {0.82f, 0.80f, 0.74f}));
         gSculpted.add(K_ADA, upload(am));
@@ -1349,46 +1496,56 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
         PersonSpec tommaso;   // suo figlio
         tommaso.build = buildOf(K_TOMMASO);
+        tommaso.face = shapeOf(K_TOMMASO);
         tommaso.skin = young;
         tommaso.wear = {{L"male_casualsuit03", {0.40f, 1.45f, 0.55f}, {1.0f, 1.0f, 1.0f}}, {L"shoes04"}};   // la maglia verde che dice Ada
         tommaso.hair = L"short02";
         tommaso.hairTint = {0.75f, 0.50f, 0.30f};
         tommaso.brows = L"eyebrow001";
         tommaso.eyes = L"brown_eye";
+        tommaso.lashes = L"eyelashes01";
         gSculpted.add(K_TOMMASO, upload(lib.person(tommaso)));
         eyes(K_TOMMASO);
 
         PersonSpec rosa;   // la moglie di Bruno, com'era nel 2019
         rosa.build = buildOf(K_ROSA);
+        rosa.face = shapeOf(K_ROSA);
         rosa.skin = female;
         rosa.skinTint = {0.90f, 0.78f, 0.70f};
         rosa.wear = {{L"female_elegantsuit01", {0.60f, 0.80f, 1.15f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
         rosa.hair = L"short04";
         rosa.hairTint = {2.6f, 2.6f, 2.6f};
         rosa.hairPale = 1.0f;
-        rosa.brows = L"eyebrow006";
+        rosa.brows = L"eyebrow005";
         rosa.eyes = L"green_eye";
+        rosa.lashes = L"eyelashes01";
         gSculpted.add(K_ROSA, upload(lib.person(rosa)));
         eyes(K_ROSA);
 
         // La gente della Luminara, tre varianti.
         PersonSpec one;
         one.build = buildOf(K_CITIZEN, 0);
+        one.face = shapeOf(K_CITIZEN, 0);
         one.skin = middle;
         one.wear = {{L"male_casualsuit03", {0.90f, 0.95f, 1.10f}}, {L"shoes01"}};
         one.hair = L"short02";
         one.brows = L"eyebrow001";
         one.eyes = L"brown_eye";
+        one.lashes = L"eyelashes01";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
         one.build = buildOf(K_CITIZEN, 1);
+        one.face = shapeOf(K_CITIZEN, 1);
         one.skin = female;
+        one.lashes = L"eyelashes01";
         one.wear = {{L"female_elegantsuit01", {1.15f, 0.90f, 0.60f}}, {L"shoes04"}};
         one.hair = L"long01";
         one.hairTint = {0.50f, 0.32f, 0.20f};
-        one.brows = L"eyebrow006";
+        one.brows = L"eyebrow005";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
         one.build = buildOf(K_CITIZEN, 2);
+        one.face = shapeOf(K_CITIZEN, 2);
         one.skin = young;
+        one.lashes = L"eyelashes01";
         one.wear = {{L"male_casualsuit05", {1.10f, 0.60f, 0.55f}}, {L"shoes04"}};
         one.hair = L"short04";
         one.hairTint = {0.35f, 0.24f, 0.16f};
@@ -1474,6 +1631,7 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     g.screenH = r.height();
     if (g.mode != M_PLAY || g.hitstop > 0) alpha = 1.0f;   // simulazione ferma: niente interpolazione
     Camera cam = g.makeCamera(alpha, dt);
+    g.cosmetics.heads.clear();   // si riempie disegnando
     bool titleLike = g.titleBackdrop();
     const Actor& p = g.player();
     Vec3 focus = titleLike ? g.world.lanterns[0].pos : lerp3(p.prevPos, p.pos, alpha);

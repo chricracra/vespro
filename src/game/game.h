@@ -149,6 +149,8 @@ public:
     void update(const GameInput& in, float dt);
     void look(float yaw, float pitch);
     Camera makeCamera(float alpha, float dt);
+    // Il primo piano su chi sta parlando; falso se per questa battuta vale l'inquadratura larga.
+    bool closeUp(Camera& c) const;
 
     Actor& player() { return actors[0]; }
     const Actor& player() const { return actors[0]; }

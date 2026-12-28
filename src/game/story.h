@@ -62,9 +62,12 @@ enum DialogId {
     DLG_IDS
 };
 
+// L'umore di una battuta: i valori coincidono con le espressioni del viso (game/characters.h).
+enum Mood { MOOD_NEUTRAL, MOOD_SMILE, MOOD_SAD, MOOD_ANGRY, MOOD_SURPRISE, MOOD_PAIN };
 struct DialogLine {
     const char* who;    // "" = narrazione
     const char* text;
+    int mood = MOOD_NEUTRAL;
 };
 struct DialogOption {
     std::string label;

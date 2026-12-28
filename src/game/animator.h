@@ -17,6 +17,12 @@ struct AnimState {
     float stance = 0;          // quanto e in posizione di combattimento
     float clock = 0;           // orologio dei respiri, diverso per ognuno
     float last = -1;
+    float lastT = 0;           // per accorgersi che lo stesso movimento e ricominciato
+    // L'ultima correzione verso l'arma simulata: se il colpo viene interrotto, si scioglie in un attimo.
+    float holdArm = 0, holdBody = 0;
+    Vec3 holdPelvis, holdShoulder, holdWrist;
+    Quat holdHand;
+    bool holdPlant = false;
 };
 
 struct PoseInput {
@@ -46,6 +52,8 @@ public:
     float forcedTime = 0;
     bool load(const std::wstring& assetDir);
     void pose(const PoseInput& in, const Rig& rig, AnimState& state, RigFrame& out) const;
+    // Le dita chiuse a pugno sull'arma, per chi si muove con le pose calcolate: da moltiplicare per la matrice della mano.
+    void fist(const Rig& rig, Mat4 out[30]) const;
 
     // Matrici per il disegno (riposo -> mondo).
     static void matrices(const Rig& rig, const RigFrame& f, const Mat4& world, Mat4 out[kBones]);

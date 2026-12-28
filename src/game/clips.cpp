@@ -208,30 +208,31 @@ bool ClipLib::loadFile(const std::wstring& path) {
             }
             clip.pelvis[f] = (mirrored(place[node[B_ROOT]]) - source[B_ROOT]) * (1.0f / hip);
         }
-        // Lunghezza del passo: quanto corre all'indietro il piede d'appoggio rispetto al bacino.
+        // Lunghezza del passo: a che velocita il piede appoggiato scorre indietro, per la durata del ciclo. Contano
+        // solo gli istanti in cui un piede e davvero a terra (correndo c'e anche il volo).
         if (clip.name.find("Walk") != std::string::npos || clip.name.find("Jog") != std::string::npos ||
             clip.name.find("Sprint") != std::string::npos || clip.name.find("Crouch_Fwd") != std::string::npos) {
-            float back = 0;
-            Vec3 before[2];
-            float height[2] = {0, 0};
-            std::vector<ClipNode> step = nodes;
             const int feet[2] = {node[B_BALLR], node[B_BALLL]};
-            for (int f = 0; f <= clip.frames - 1; f++) {
-                const float t = duration * f / (clip.frames - 1);
-                float v[4];
-                for (const auto& r : rotations) r.second.at(t, v), step[r.first].r = {v[0], v[1], v[2], v[3]};
-                for (const auto& r : translations) r.second.at(t, v), step[r.first].t = {v[0], v[1], v[2]};
-                pose(step);
-                for (int k = 0; k < 2; k++) {
-                    const Vec3 now = place[feet[k]];
-                    // Il piede piu basso e quello che poggia.
-                    if (f > 0 && height[k] <= height[1 - k]) back += maxf(0.0f, before[k].z - now.z);
-                    before[k] = now;
+            std::vector<ClipNode> step = nodes;
+            float ground = 1e9f, travel = 0, contact = 0;
+            for (int pass = 0; pass < 2; pass++) {   // prima l'altezza del suolo, poi l'appoggio
+                Vec3 before[2];
+                for (int f = 0; f < clip.frames; f++) {
+                    const float t = duration * f / (clip.frames - 1);
+                    float v[4];
+                    for (const auto& r : rotations) r.second.at(t, v), step[r.first].r = {v[0], v[1], v[2], v[3]};
+                    for (const auto& r : translations) r.second.at(t, v), step[r.first].t = {v[0], v[1], v[2]};
+                    pose(step);
+                    const int k = place[feet[0]].y < place[feet[1]].y ? 0 : 1;
+                    if (!pass) ground = minf(ground, place[feet[k]].y);
+                    else if (f > 0 && place[feet[k]].y < ground + 0.035f * hip) {
+                        travel += before[k].z - place[feet[k]].z;
+                        contact += duration / (clip.frames - 1);
+                    }
+                    before[0] = place[feet[0]], before[1] = place[feet[1]];
                 }
-                height[0] = place[feet[0]].y;
-                height[1] = place[feet[1]].y;
             }
-            clip.stride = back / hip;
+            clip.stride = contact > 0 ? travel / contact * duration / hip : 0;
         }
         byName[clip.name] = (int)clips.size();
         clips.push_back(std::move(clip));

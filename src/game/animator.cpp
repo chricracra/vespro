@@ -56,7 +56,11 @@ void place(const Rig& rig, const RigPose& pose, float turn, RigFrame& f) {
         Quat d = world[b];
         if (twist > 0 && std::fabs(turn) > 0.001f) d = axisAngle({0, 1, 0}, turn * twist) * d;
         f.rot[b] = normalize(d * rig.align[b]);
-        f.pos[b] = p < 0 ? rig.rest[b] + pose.pelvis * rig.rest[B_ROOT].y : f.pos[p] + rotate(f.rot[p], rig.rest[b] - rig.rest[p]);
+        if (p < 0) {
+            f.pos[b] = rig.rest[b] + pose.pelvis * rig.rest[B_ROOT].y;
+            f.pos[b].y = maxf(f.pos[b].y, 0.17f);   // nelle capriole e a terra il corpo non affonda nel selciato
+        } else
+            f.pos[b] = f.pos[p] + rotate(f.rot[p], rig.rest[b] - rig.rest[p]);
     }
 }
 // Le ossa calcolate: a meta di gomiti e ginocchia, e la visiera.
@@ -124,20 +128,26 @@ void reach(const Rig& rig, RigFrame& f, bool left, const Vec3& target, const Qua
     trail(rig, f, hd, nlerp(f.rot[hd], hand, weight));
 }
 // Prima del colpo il corpo va incontro a quello simulato: bacino e spalla dove li mette il gioco, i piedi fermi.
-void brace(const Rig& rig, RigFrame& f, const Vec3& pelvis, const Vec3& shoulder, float weight) {
-    if (weight <= 0.001f) return;
-    // I piedi vanno a terra (nel colpo non si resta su una gamba sola).
+// Sposta il corpo lasciando i piedi dove sono; con down > 0 li riporta anche verso terra.
+void stepBody(const Rig& rig, RigFrame& f, const Vec3& shift, bool plant, float down) {
     Vec3 ankleR = f.pos[B_FOOTR], ankleL = f.pos[B_FOOTL];
-    ankleR.y = lerpf(ankleR.y, rig.rest[B_FOOTR].y, weight * 0.9f);
-    ankleL.y = lerpf(ankleL.y, rig.rest[B_FOOTL].y, weight * 0.9f);
+    ankleR.y = lerpf(ankleR.y, rig.rest[B_FOOTR].y, down);
+    ankleL.y = lerpf(ankleL.y, rig.rest[B_FOOTL].y, down);
     const Quat footR = f.rot[B_FOOTR], footL = f.rot[B_FOOTL];
+    for (int b = 0; b < B_COUNT; b++) f.pos[b] += shift;
+    if (plant) {
+        twoBone(rig, f, B_HIPR, B_KNR, B_FOOTR, ankleR, Vec3(0, 0, 1));
+        trail(rig, f, B_FOOTR, footR);
+        twoBone(rig, f, B_HIPL, B_KNL, B_FOOTL, ankleL, Vec3(0, 0, 1));
+        trail(rig, f, B_FOOTL, footL);
+    }
+}
+void brace(const Rig& rig, RigFrame& f, const Vec3& pelvis, const Vec3& shoulder, float weight, bool plant) {
+    if (weight <= 0.001f) return;
     Vec3 shift = (pelvis - f.pos[B_ROOT]) * weight;
     shift.y *= 0.75f;   // l'affondo resta un po' piu basso, per dare peso al colpo
-    for (int b = 0; b < B_COUNT; b++) f.pos[b] += shift;
-    twoBone(rig, f, B_HIPR, B_KNR, B_FOOTR, ankleR, Vec3(0, 0, 1));
-    trail(rig, f, B_FOOTR, footR);
-    twoBone(rig, f, B_HIPL, B_KNL, B_FOOTL, ankleL, Vec3(0, 0, 1));
-    trail(rig, f, B_FOOTL, footL);
+    // Nel colpo non si resta su una gamba sola (nei balzi, nei pestoni e per chi fluttua le gambe restano come sono).
+    stepBody(rig, f, shift, plant, weight * 0.9f);
     // La spalla della spada: un terzo della rotazione a ogni vertebra, cosi il busto resta morbido.
     const int spine[3] = {B_SPINE1, B_SPINE2, B_TORSO};
     for (int i = 0; i < 3; i++) {
@@ -145,6 +155,35 @@ void brace(const Rig& rig, RigFrame& f, const Vec3& pelvis, const Vec3& shoulder
         swivel(f, spine[i], nlerp(Quat(), whole, weight * (i == 0 ? 0.45f : i == 1 ? 0.65f : 1.0f)));
     }
 }
+// Il minimo di correzione del corpo con cui il braccio arriva al bersaglio: cosi resta il piu possibile il movimento.
+float needed(const Rig& rig, const RigFrame& f, const Vec3& pelvis, const Vec3& shoulder, const Vec3& wrist, bool plant) {
+    const float arm = 0.97f * (length(rig.rest[B_ELR] - rig.rest[B_SHR]) + length(rig.rest[B_HANDR] - rig.rest[B_ELR]));
+    auto reaches = [&](float w) {
+        RigFrame probe = f;
+        brace(rig, probe, pelvis, shoulder, w, plant);
+        return length(wrist - probe.pos[B_SHR]) <= arm;
+    };
+    if (reaches(0)) return 0.0f;
+    if (!reaches(1)) return 1.0f;
+    float low = 0, high = 1;
+    for (int i = 0; i < 6; i++) {
+        const float mid = (low + high) * 0.5f;
+        (reaches(mid) ? high : low) = mid;
+    }
+    return high;
+}
+// Sotto le vesti il ginocchio si piega poco, se no la gamba buca la stoffa.
+void limitKnee(const Rig& rig, RigFrame& f, int hip, int knee, int foot, float most) {
+    Quat bend = conj(f.rot[hip]) * f.rot[knee];
+    if (bend.w < 0) bend = {-bend.x, -bend.y, -bend.z, -bend.w};
+    const float angle = 2.0f * std::acos(minf(1.0f, bend.w));
+    if (angle <= most) return;
+    const Quat footTurn = conj(f.rot[knee]) * f.rot[foot];
+    f.rot[knee] = normalize(f.rot[hip] * nlerp(Quat(), bend, most / angle));
+    f.pos[foot] = f.pos[knee] + rotate(f.rot[knee], rig.rest[foot] - rig.rest[knee]);
+    trail(rig, f, foot, normalize(f.rot[knee] * footTurn));
+}
+
 // Un colpo registrato: una o due clip di seguito, con gli istanti in cui la lama parte e arriva.
 struct Swing {
     const char* first;
@@ -224,6 +263,7 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
     int key = a.state * 100;
     RigPose pose, other;
     bool posed = false;       // viene dalla posa calcolata (che ha gia dentro il fluttuare del Conte)
+    Vec3 lean;                // il passo di chi subisce un colpo
 
     // ---- In piedi: fermo, al passo, di corsa.
     auto locomotion = [&](RigPose& p) {
@@ -234,6 +274,11 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
         if (a.kind == K_GALILEO) idle = "Idle_Lantern_Loop";
         const char* walk = low ? "Crouch_Fwd_Loop" : hollow ? "Zombie_Walk_Fwd_Loop" : "Walk_Loop";
         clip(idle, s.clock, true, p);
+        if (!low && !hollow && (civil || in.sheathed)) {   // chi non combatte sta a piedi vicini, non in guardia
+            const int legs[9] = {B_ROOT, B_HIPR, B_KNR, B_FOOTR, B_BALLR, B_HIPL, B_KNL, B_FOOTL, B_BALLL};
+            for (int i = 0; i < 9; i++) p.local[legs[i]] = nlerp(p.local[legs[i]], Quat(), i == 0 ? 0.6f : 0.75f);
+            p.pelvis = p.pelvis * 0.25f;
+        }
         // La guardia: bassa e larga in combattimento, rilassata (ma con l'arma in pugno) negli altri momenti.
         s.stance = lerpf(s.stance, in.alert ? 1.0f : 0.0f, dampf(6.0f, dt));
         if (armed && !low) {
@@ -244,7 +289,8 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
             overlay(p, guard, PART_ARM_R, (1.0f - s.stance) * calm);
         }
         if (v < 0.06f) return;
-        float jog = low ? 0.0f : smooth01((v - 2.6f) / 1.6f), sprint = low ? 0.0f : smooth01((v - 5.6f) / 1.5f);
+        // Dal passo (circa 1 m/s) alla corsa (6 m/s) la falcata si allunga con la velocita; oltre, lo scatto.
+        float jog = low ? 0.0f : saturate((v - 1.6f) / 3.4f), sprint = low ? 0.0f : smooth01((v - 5.6f) / 1.5f);
         const float legs = maxf(0.3f, rig.rest[B_ROOT].y * d.scale);
         auto stride = [&](const char* name) {
             const int i = lib.find(name);
@@ -263,12 +309,16 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
         }
         s.turn = lerpf(s.turn, wanted, dampf(9.0f, dt));
         turn = s.turn * saturate(v / 1.0f);
-        s.phase += direction * minf(v / maxf(0.2f, step), 2.1f) * dt;
+        s.phase += direction * minf(v / maxf(0.2f, step), low ? 1.5f : 2.2f) * dt;
         s.phase -= std::floor(s.phase);
         RigPose gait, fast;
         clip(walk, s.phase * length_(walk), true, gait);
         if (jog > 0) clip("Jog_Fwd_Loop", s.phase * length_("Jog_Fwd_Loop"), true, fast), blend(gait, fast, jog);
         if (sprint > 0) clip("Sprint_Loop", s.phase * length_("Sprint_Loop"), true, fast), blend(gait, fast, sprint);
+        if (hollow && jog > 0) {   // gli Scordati allungano il passo ma restano curvi e ciondolanti
+            clip(walk, s.phase * length_(walk), true, fast);
+            overlay(gait, fast, PART_UPPER, 1.0f);
+        }
         const float moving = smooth01(v / 1.1f);
         blend(p, gait, moving);
         if (armed && !low) {   // l'arma resta impugnata mentre si cammina
@@ -380,14 +430,23 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
         break;
     }
     case ST_HURT: {
-        fadeTime = 0.06f;
+        fadeTime = 0.11f;
         const float u = saturate(t / maxf(a.dur, 0.01f));
-        if (a.dur > 0.55f) clip("Hit_Knockback", u * length_("Hit_Knockback"), false, pose);
-        else {
-            const bool high = ((int)(std::fabs(a.home.x * 7.0f) + a.hp) & 1) != 0;
-            const char* name = high ? "Hit_Head" : "Hit_Chest";
-            clip(name, u * length_(name), false, pose);
-        }
+        // Sotto un colpo il busto si piega nel verso della spinta (di solito all'indietro), la testa frusta e si fa un
+        // mezzo passo; poi ci si raddrizza. Le clip registrate di questo genere sono cadute intere o quasi invisibili.
+        const bool high = ((int)(std::fabs(a.home.x * 7.0f) + a.hp) & 1) != 0;
+        const char* name = high ? "Hit_Head" : "Hit_Chest";
+        clip(name, u * length_(name), false, pose);
+        Vec3 away(dot(a.push, yawRight(a.yaw)), 0, dot(a.push, yawDir(a.yaw)));
+        away = length(away) > 0.5f ? normalize(away) : Vec3(0, 0, -1);
+        const float wave = u < 0.25f ? smooth01(u / 0.25f) : 1.0f - smooth01((u - 0.25f) / 0.75f);
+        const float force = wave * (a.dur > 0.55f ? 1.25f : 1.0f);
+        const Vec3 axis(away.z, 0, -away.x);
+        const int chain[5] = {B_SPINE1, B_SPINE2, B_TORSO, B_NECK, B_HEAD};
+        const float share[5] = {9.0f, 11.0f, 10.0f, 6.0f, 12.0f};   // gradi
+        for (int i = 0; i < 5; i++) pose.local[chain[i]] = normalize(axisAngle(axis, share[i] * DEG * force) * pose.local[chain[i]]);
+        lean = away * (0.13f * force);
+        lean.y = -0.06f * force;
         break;
     }
     case ST_STAGGER: {   // equilibrio spezzato: in ginocchio
@@ -418,7 +477,7 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
     }
 
     // ---- Il pugno si chiude su quello che si tiene (in alcuni movimenti la mano e aperta).
-    if (forced.empty() && !in.scripted && a.state != ST_DEAD && armed) {
+    if (forced.empty() && !in.scripted && a.state != ST_DEAD && !civil && !in.sheathed) {
         clip("Sword_Idle", 0, true, other);
         overlay(pose, other, PART_FINGERS_R, 1.0f);
         if (d.look.shield || twoHands) {   // a sinistra, lo stesso pugno allo specchio
@@ -431,7 +490,9 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
     }
 
     // ---- Dissolvenza tra un movimento e l'altro.
-    if (key != s.key) {
+    const bool again = a.state != ST_IDLE && !in.scripted && t + 0.02f < s.lastT;
+    s.lastT = t;
+    if (key != s.key || again) {
         if (s.key >= 0) {
             s.from = s.shown;
             s.fade = 0;
@@ -452,6 +513,7 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
     if (a.kind == K_CONTE && !posed && a.state != ST_DEAD && a.state != ST_STAGGER)
         pose.pelvis.y += (0.28f + std::sin(in.time * 1.7f) * 0.07f) / maxf(0.1f, rig.rest[B_ROOT].y);
     place(rig, pose, turn, out);
+    if (length(lean) > 0.001f) stepBody(rig, out, lean, a.air < 0.05f && a.kind != K_CONTE, 0.0f);
     if (!in.scripted && (in.headPitch != 0 || in.headTurn != 0)) {
         const Quat extra = axisAngle({0, 1, 0}, in.headTurn * DEG) * axisAngle({1, 0, 0}, in.headPitch * DEG);
         out.rot[B_NECK] = normalize(nlerp(Quat(), extra, 0.35f) * out.rot[B_NECK]);
@@ -469,17 +531,39 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
             trail(rig, out, B_HANDR, normalize(nlerp(Quat(), fromTo(aim, flat), w) * out.rot[B_HANDR]));
     }
 
+    // Sotto le vesti le ginocchia si piegano poco (in ginocchio e a terra no).
+    if (d.look.robe && (a.state == ST_IDLE || a.state == ST_ATTACK) && !in.scripted) {
+        limitKnee(rig, out, B_HIPR, B_KNR, B_FOOTR, 42.0f * DEG);
+        limitKnee(rig, out, B_HIPL, B_KNL, B_FOOTL, 42.0f * DEG);
+    }
+
     // ---- La mano sull'arma simulata (cosi quello che si vede colpisce davvero).
-    if (ikRight > 0.001f) {
+    const float ease = dt / 0.12f;
+    s.holdArm = maxf(0.0f, s.holdArm - ease);
+    s.holdBody = maxf(0.0f, s.holdBody - ease);
+    if (ikRight > 0.001f && ikRight >= s.holdArm) {
+        const Attack& atk = d.attacks[a.attack];
+        const float strike = atk.windup + atk.active;
         const Skeleton sim = buildSkeleton({0, 0, 0}, 0, 1.0f, evalPose(a, t, in.time));
         const Quat chest = quatFromMatrix(inverse(restSkeleton().torso) * sim.torso);
-        const Vec3 pelvis = rig.rest[B_ROOT] + (transformPoint({0, 0, 0}, sim.root) - gameJoint(B_ROOT));
-        const Vec3 shoulder = transformPoint({0, 0, 0}, sim.shR) - rotate(chest, gameJoint(B_SHR) - rig.rest[B_SHR]);
-        brace(rig, out, pelvis, shoulder, ikRight);
-        const Quat hand = quatFromMatrix(inverse(restSkeleton().handR) * sim.handR);
-        const Vec3 grip = transformPoint({0, 0, 0}, sim.handR);
-        reach(rig, out, false, grip - rotate(hand, rig.grip[0] - rig.rest[B_HANDR]), hand, ikRight);
-    }    if (ikLeft > 0.001f) {
+        s.holdPelvis = rig.rest[B_ROOT] + (transformPoint({0, 0, 0}, sim.root) - gameJoint(B_ROOT));
+        s.holdShoulder = transformPoint({0, 0, 0}, sim.shR) - rotate(chest, gameJoint(B_SHR) - rig.rest[B_SHR]);
+        s.holdHand = quatFromMatrix(inverse(restSkeleton().handR) * sim.handR);
+        s.holdWrist = transformPoint({0, 0, 0}, sim.handR) - rotate(s.holdHand, rig.grip[0] - rig.rest[B_HANDR]);
+        s.holdPlant = !posed && a.air < 0.05f && a.kind != K_CONTE;
+        s.holdArm = ikRight;
+        // Il corpo va incontro a quello simulato solo quanto serve perche il braccio arrivi, un po' alla volta per
+        // tutto il caricamento (partendo tardi il busto si tuffava in avanti e veniva subito ritirato).
+        const float near_ = t < atk.windup ? smooth01(t / maxf(0.01f, atk.windup))
+                          : t < strike ? 1.0f : 1.0f - smooth01((t - strike) / maxf(0.01f, atk.recover * 0.4f));
+        const float least = needed(rig, out, s.holdPelvis, s.holdShoulder, s.holdWrist, s.holdPlant);
+        s.holdBody = maxf(s.holdBody, near_ * minf(1.0f, least + 0.15f));
+    }
+    if (s.holdArm > 0.001f) {
+        brace(rig, out, s.holdPelvis, s.holdShoulder, s.holdBody, s.holdPlant);
+        reach(rig, out, false, s.holdWrist, s.holdHand, s.holdArm);
+    }
+    if (ikLeft > 0.001f) {
         const Quat right = out.rot[B_HANDR];
         const Vec3 grip = out.pos[B_HANDR] + rotate(right, rig.grip[0] - rig.rest[B_HANDR]);
         const float along = d.weapon == WP_GREATSWORD ? -0.17f : d.weapon == WP_HALBERD ? 0.42f : 0.36f;
@@ -488,6 +572,28 @@ void Animator::pose(const PoseInput& in, const Rig& rig, AnimState& s, RigFrame&
         reach(rig, out, true, point - rotate(hand, rig.grip[1] - rig.rest[B_HANDL]), hand, ikLeft);
     }
     finish(rig, out);
+}
+
+void Animator::fist(const Rig& rig, Mat4 out[30]) const {
+    RigPose hold;
+    clip("Sword_Idle", 0, true, hold);
+    for (int side = 0; side < 2; side++) {
+        const int hand = side ? B_HANDL : B_HANDR, base = side ? B_FINGL : B_FINGR;
+        Quat world[B_COUNT], rot[B_COUNT];
+        Vec3 pos[B_COUNT];
+        world[hand] = conj(rig.align[hand]);   // la mano com'e a riposo
+        rot[hand] = Quat();
+        pos[hand] = rig.rest[hand];
+        for (int i = 0; i < 15; i++) {
+            const int b = base + i, p = boneParent(b);
+            Quat q = hold.local[B_FINGR + i];
+            if (side) q = {q.x, -q.y, -q.z, q.w};
+            world[b] = world[p] * q;
+            rot[b] = normalize(world[b] * rig.align[b]);
+            pos[b] = pos[p] + rotate(rot[p], rig.rest[b] - rig.rest[p]);
+            out[side * 15 + i] = translation(rig.rest[b] * -1.0f) * rotationMatrix(rot[b]) * translation(pos[b]);
+        }
+    }
 }
 
 void Animator::matrices(const Rig& rig, const RigFrame& f, const Mat4& world, Mat4 out[kBones]) {

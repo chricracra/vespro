@@ -14,7 +14,8 @@ struct Sculpted {
     Vec3 eyeColour[K_COUNT];
     float eyeGlow[K_COUNT];              // 0: occhi normali
     Mat4 restInverse[kBones];
-    Rig rig[K_COUNT];                    // i giunti del corpo di ogni tipo, per i movimenti registrati
+    Rig rig[K_COUNT][kVariants];         // i giunti di ogni corpo, per i movimenti registrati
+    Mat4 fist[K_COUNT][kVariants][30];   // e le dita a pugno, per chi usa le pose calcolate
     Sculpted() {
         for (int k = 0; k < K_COUNT; k++) {
             variants[k] = 0;
@@ -25,21 +26,23 @@ struct Sculpted {
     void add(int kind, int id) {
         if (id >= 0 && variants[kind] < kVariants) mesh[kind][variants[kind]++] = id;
     }
-    int pick(const Actor& a) const {
+    int variant(const Actor& a) const {
         const int n = variants[a.kind];
-        return n ? mesh[a.kind][(int)(std::fabs(a.home.x * 3.1f + a.home.z * 1.7f)) % n] : -1;
+        return n ? (int)(std::fabs(a.home.x * 3.1f + a.home.z * 1.7f)) % n : 0;
     }
+    int pick(const Actor& a) const { return variants[a.kind] ? mesh[a.kind][variant(a)] : -1; }
 } gSculpted;
 static Animator gAnimator;
 
-// La corporatura di ogni tipo: serve a conoscerne i giunti.
-static Build buildOf(Kind k) {
+// La corporatura di ogni tipo (e variante): vale sia per vestirlo sia per conoscerne i giunti.
+static Build buildOf(Kind k, int variant = 0) {
     switch (k) {
     case K_KINZICA_LOST: case K_KINZICA: case K_LAVANDAIA: return BUILD_WOMAN;
     case K_HOLLOW: case K_MONK: return BUILD_GAUNT;
     case K_CONTE: case K_UGOLINO: return BUILD_OLD;
     case K_GALILEO: return BUILD_MAN;
-    case K_ELIA: case K_ELIA_BOY: case K_CITIZEN: return BUILD_CIVIL_MAN;
+    case K_ELIA: case K_ELIA_BOY: return BUILD_CIVIL_MAN;
+    case K_CITIZEN: return variant == 1 ? BUILD_CIVIL_WOMAN : BUILD_CIVIL_MAN;
     case K_GHELARDI: case K_ADA: case K_ROSA: return BUILD_CIVIL_WOMAN;
     case K_NINA: case K_TOMMASO: return BUILD_CHILD;
     case K_BRUNO: return BUILD_CIVIL_OLD;
@@ -48,10 +51,14 @@ static Build buildOf(Kind k) {
 }
 static void fitRigs(const CharacterLib& lib) {
     for (int k = 0; k < K_COUNT; k++)
-        if (const Rig* found = lib.rig(buildOf((Kind)k))) {
-            gSculpted.rig[k] = *found;
-            if (gAnimator.ready) gAnimator.lib.bind(gSculpted.rig[k]);
-        }
+        for (int v = 0; v < Sculpted::kVariants; v++)
+            if (const Rig* found = lib.rig(buildOf((Kind)k, v))) {
+                Rig& rig = gSculpted.rig[k][v];
+                rig = *found;
+                if (!gAnimator.ready) continue;
+                gAnimator.lib.bind(rig);
+                gAnimator.fist(rig, gSculpted.fist[k][v]);
+            }
 }
 struct EnvKey {
     Vec3 sunDir, sun, fog;
@@ -200,9 +207,10 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
 
     // I corpi scolpiti si muovono con le animazioni registrate; gli altri con le pose calcolate.
     const int skin = g.settings.gfx.sculpted ? gSculpted.pick(a) : -1;
-    const bool animated = skin >= 0 && g.settings.gfx.motion && gAnimator.ready && gSculpted.rig[a.kind].bound;
+    const Rig& rig = gSculpted.rig[a.kind][gSculpted.variant(a)];
+    const bool animated = skin >= 0 && g.settings.gfx.motion && gAnimator.ready && rig.bound;
     Mat4 bones[kBones];
-    float sink = 0;
+    float sink = 0, guard = 0;
     if (animated) {
         doll.active = false;
         if (a.state == ST_DEAD && index != 0 && t > 4.0f) sink = (t - 4.0f) * 0.4f * d.scale;
@@ -226,11 +234,13 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         in.headPitch = gHeadPitch;
         in.headTurn = gHeadTurn;
         RigFrame frame;
-        gAnimator.pose(in, gSculpted.rig[a.kind], g.cosmetics.anims[who], frame);
+        AnimState& state = g.cosmetics.anims[who];
+        gAnimator.pose(in, rig, state, frame);
+        guard = a.state == ST_IDLE ? smooth01(state.guard) : 0.0f;
         const Vec3 at = pos - Vec3(0, sink, 0);
         const Mat4 world = scaling({d.scale, d.scale, d.scale}) * rotY(yaw + frame.yaw) * translation(at);
-        Animator::matrices(gSculpted.rig[a.kind], frame, world, bones);
-        k = Animator::gameSkeleton(gSculpted.rig[a.kind], bones);
+        Animator::matrices(rig, frame, world, bones);
+        k = Animator::gameSkeleton(rig, bones);
     } else if (a.state == ST_DEAD) {
         if (!doll.active) doll.start(k, d.scale, a.push * 0.8f - yawDir(yaw) * 1.6f + Vec3(0, 0.6f, 0));
         for (int i = 0; i < steps; i++) doll.step(g.world);
@@ -265,6 +275,9 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         if (!animated) {
             skeletonBones(k, bones);
             for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
+            if (rig.bound && !isCivil(a.kind) && a.kind != K_GALILEO)   // il pugno sull'arma
+                for (int i = 0; i < 30; i++)
+                    bones[B_FINGR + i] = gSculpted.fist[a.kind][gSculpted.variant(a)][i] * bones[i < 15 ? B_HANDR : B_HANDL];
         }
         r.skinned(skin, bones, nullptr, flash, gGhost);
         if (gSculpted.eyeGlow[a.kind] > 0 && a.alive()) {
@@ -454,10 +467,22 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         r.dynamicMesh(mesh);
     }
     if (L.shield) {
-        part(MESH_SHIELD, k.elL, {-0.105f, -0.17f, 0.02f}, {0.09f, 0.66f, 0.46f}, armor, MAT_METAL);
-        part(MESH_BOX, k.elL, {-0.150f, -0.17f, 0.02f}, {0.012f, 0.50f, 0.035f}, L.trim, MAT_GOLD);
-        part(MESH_BOX, k.elL, {-0.150f, -0.06f, 0.02f}, {0.012f, 0.035f, 0.34f}, L.trim, MAT_GOLD);
-        part(MESH_SPHERE, k.elL, {-0.158f, -0.06f, 0.02f}, {0.05f, 0.12f, 0.12f}, L.trim, MAT_GOLD);
+        Mat4 arm = k.elL;
+        if (guard > 0) {   // in guardia lo scudo sta dritto davanti al corpo, non coricato lungo l'avambraccio
+            const float s = d.scale;
+            const Vec3 elbow = transformPoint({0, 0, 0}, k.elL), wrist = transformPoint(rig.rest[B_HANDL] - rig.rest[B_ELL], k.elL);
+            const Vec3 ahead = yawDir(yaw), right = yawRight(yaw);
+            const Vec3 axes[3] = {ahead * -1.0f, {0, 1, 0}, right};   // la faccia dello scudo guarda lungo -X
+            const Vec3 origin = (elbow + wrist) * 0.5f + Vec3(0, 0.17f * s, 0) - ahead * (0.015f * s) - right * (0.02f * s);
+            Mat4 upright = identity();
+            for (int row = 0; row < 3; row++) upright.m[row][0] = axes[row].x, upright.m[row][1] = axes[row].y, upright.m[row][2] = axes[row].z;
+            arm = scaling({s, s, s}) * rotationMatrix(nlerp(quatFromMatrix(k.elL), quatFromMatrix(upright), guard)) *
+                  translation(lerp3(elbow, origin, guard));
+        }
+        part(MESH_SHIELD, arm, {-0.105f, -0.17f, 0.02f}, {0.09f, 0.66f, 0.46f}, armor, MAT_METAL);
+        part(MESH_BOX, arm, {-0.150f, -0.17f, 0.02f}, {0.012f, 0.50f, 0.035f}, L.trim, MAT_GOLD);
+        part(MESH_BOX, arm, {-0.150f, -0.06f, 0.02f}, {0.012f, 0.035f, 0.34f}, L.trim, MAT_GOLD);
+        part(MESH_SPHERE, arm, {-0.158f, -0.06f, 0.02f}, {0.05f, 0.12f, 0.12f}, L.trim, MAT_GOLD);
     }
 
     // Galileo, il Conte e la gente del laboratorio non impugnano armi.
@@ -1098,9 +1123,9 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     for (int i = 0; i < kBones; i++) gSculpted.restInverse[i] = inverse(rest[i]);
     const Vec3 headRest = transformPoint({0, 0, 0}, rest[2]);
     // Occhi: dove stanno rispetto all'osso della testa, e se brillano.
-    auto eyes = [&](Kind kind, Build build, const Vec3& colour = Vec3(), float intensity = 0) {
+    auto eyes = [&](Kind kind, const Vec3& colour = Vec3(), float intensity = 0) {
         Vec3 right, left;
-        if (!lib.eyes(build, right, left)) return;
+        if (!lib.eyes(buildOf(kind), right, left)) return;
         gSculpted.eyeR[kind] = right - headRest;
         gSculpted.eyeL[kind] = left - headRest;
         gSculpted.eyeColour[kind] = colour;
@@ -1114,12 +1139,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     const wchar_t* female = L"young_caucasian_female\\young_lightskinned_female_diffuse.png";
 
     // ---- Armature.
-    auto armour = [&](Kind kind, int emblem, bool helmet = true, Build build = BUILD_STRONG) {
+    auto armour = [&](Kind kind, int emblem, bool helmet = true) {
         ArmorStyle style;
-        style.build = build;
+        style.build = buildOf(kind);
         style.helmet = helmet;
         style.emblem = emblem;
-        eyes(kind, build);
+        eyes(kind);
         return lib.knight(kindDef(kind).look, style);
     };
     gSculpted.add(K_PLAYER, upload(armour(K_PLAYER, 0)));
@@ -1128,13 +1153,13 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     gSculpted.add(K_PENDENTE, upload(armour(K_PENDENTE, 0)));
     gSculpted.add(K_CAPITANO, upload(armour(K_CAPITANO, 2)));
     gSculpted.add(K_BRUTE, upload(lib.statue(kindDef(K_BRUTE).look)));
-    eyes(K_BRUTE, BUILD_STRONG, {1.0f, 0.45f, 0.15f}, 2.2f);
+    eyes(K_BRUTE, {1.0f, 0.45f, 0.15f}, 2.2f);
 
     // Kinzica Scordata: l'armatura senza elmo, con la sua testa.
     {
-        SkinnedMesh m = armour(K_KINZICA_LOST, 0, false, BUILD_WOMAN);
+        SkinnedMesh m = armour(K_KINZICA_LOST, 0, false);
         PersonSpec s;
-        s.build = BUILD_WOMAN;
+        s.build = buildOf(K_KINZICA_LOST);
         s.skin = female;
         s.skinParts = SKIN_HEAD;
         s.skinTint = {0.72f, 0.76f, 0.70f};
@@ -1144,14 +1169,14 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         s.brows = L"eyebrow006";
         s.eyes = L"grey_eye";
         CharacterLib::append(m, lib.person(s));
-        CharacterLib::append(m, lib.hood(BUILD_WOMAN, kindDef(K_KINZICA_LOST).look.cloth));
+        CharacterLib::append(m, lib.hood(buildOf(K_KINZICA_LOST), kindDef(K_KINZICA_LOST).look.cloth));
         gSculpted.add(K_KINZICA_LOST, upload(m));
-        eyes(K_KINZICA_LOST, BUILD_WOMAN, kindDef(K_KINZICA_LOST).look.trim, 2.0f);
+        eyes(K_KINZICA_LOST, kindDef(K_KINZICA_LOST).look.trim, 2.0f);
     }
 
     // ---- Gli Scordati: gente qualunque, smagrita e ingrigita, ognuno con i suoi vestiti.
     PersonSpec s;
-    s.build = BUILD_GAUNT;
+    s.build = buildOf(K_HOLLOW);
     s.skin = middle;
     s.skinTint = {0.62f, 0.66f, 0.60f};
     s.skinPale = 0.85f;
@@ -1169,7 +1194,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     s.wear = {{L"male_casualsuit05", {0.85f, 0.80f, 0.72f}}, {L"shoes04", {0.5f, 0.45f, 0.4f}}};
     s.hair = L"short01";
     gSculpted.add(K_HOLLOW, upload(lib.person(s)));
-    eyes(K_HOLLOW, BUILD_GAUNT, amber, 2.2f);
+    eyes(K_HOLLOW, amber, 2.2f);
 
     // ---- Vesti lunghe: la tonaca, poi testa, mani, scarpe ed eventuale barba.
     auto robed = [&](Kind kind, PersonSpec spec, float beard, const Vec3& beardColour) {
@@ -1181,29 +1206,29 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         const Head head = kindDef(kind).look.head;
         if (head == HD_HOOD || head == HD_VEIL) CharacterLib::append(m, lib.hood(spec.build, kindDef(kind).look.cloth));
         gSculpted.add(kind, upload(m));
-        eyes(kind, spec.build);
+        eyes(kind);
     };
     {
         PersonSpec monk;   // il Campanaro Cavo
-        monk.build = BUILD_GAUNT;
+        monk.build = buildOf(K_MONK);
         monk.skin = old;
         monk.skinTint = {0.55f, 0.68f, 0.62f};
         monk.skinPale = 0.9f;
         monk.eyes = L"grey_eye";
         robed(K_MONK, monk, 0, Vec3());
-        eyes(K_MONK, BUILD_GAUNT, kindDef(K_MONK).look.trim, 2.5f);
+        eyes(K_MONK, kindDef(K_MONK).look.trim, 2.5f);
 
         PersonSpec conte = monk;   // il Conte, consumato dalla fame
-        conte.build = BUILD_OLD;
+        conte.build = buildOf(K_CONTE);
         conte.skinTint = {0.70f, 0.64f, 0.60f};
         conte.brows = L"eyebrow001";
         conte.hairTint = {1.5f, 1.5f, 1.5f};
         conte.hairPale = 1.0f;
         robed(K_CONTE, conte, 0.20f, {0.42f, 0.40f, 0.38f});
-        eyes(K_CONTE, BUILD_OLD, kindDef(K_CONTE).look.trim, 3.5f);
+        eyes(K_CONTE, kindDef(K_CONTE).look.trim, 3.5f);
 
         PersonSpec galileo;
-        galileo.build = BUILD_MAN;
+        galileo.build = buildOf(K_GALILEO);
         galileo.skin = middle;
         galileo.hair = L"short04";
         galileo.hairTint = {0.70f, 0.48f, 0.32f};
@@ -1212,7 +1237,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair);
 
         PersonSpec kinzica;
-        kinzica.build = BUILD_WOMAN;
+        kinzica.build = buildOf(K_KINZICA);
         kinzica.skin = female;
         kinzica.skinTint = {0.80f, 0.63f, 0.52f};
         kinzica.hair = L"long01";
@@ -1226,10 +1251,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         washer.skinPale = 0.95f;
         washer.hairTint = {0.20f, 0.24f, 0.28f};
         robed(K_LAVANDAIA, washer, 0, Vec3());
-        eyes(K_LAVANDAIA, BUILD_WOMAN, kindDef(K_LAVANDAIA).look.trim, 2.8f);
+        eyes(K_LAVANDAIA, kindDef(K_LAVANDAIA).look.trim, 2.8f);
 
         PersonSpec ugolino;
-        ugolino.build = BUILD_OLD;
+        ugolino.build = buildOf(K_UGOLINO);
         ugolino.skin = old;
         ugolino.hair = L"short04";
         ugolino.hairTint = {1.7f, 1.7f, 1.7f};
@@ -1241,7 +1266,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
 
     // ---- La gente del laboratorio, com'era alle 21:16.
     PersonSpec elia;
-    elia.build = BUILD_CIVIL_MAN;
+    elia.build = buildOf(K_ELIA);
     elia.skin = young;
     elia.wear = {{L"male_elegantsuit01", {0.75f, 0.80f, 1.0f}}, {L"shoes04"}};
     elia.hair = L"short02";
@@ -1249,10 +1274,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     elia.eyes = L"brown_eye";
     elia.hairTint = {0.55f, 0.40f, 0.28f};
     gSculpted.add(K_ELIA, upload(lib.person(elia)));
-    eyes(K_ELIA, BUILD_CIVIL_MAN);
+    eyes(K_ELIA);
     {
         PersonSpec ghelardi;
-        ghelardi.build = BUILD_CIVIL_WOMAN;
+        ghelardi.build = buildOf(K_GHELARDI);
         ghelardi.skin = female;
         ghelardi.skinTint = {0.93f, 0.82f, 0.74f};
         ghelardi.wear = {{L"female_elegantsuit01", {0.65f, 0.75f, 0.85f}}, {L"shoes04"}};
@@ -1262,15 +1287,15 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ghelardi.hairTint = {1.9f, 1.9f, 1.9f};
         ghelardi.hairPale = 1.0f;
         SkinnedMesh m = lib.person(ghelardi);
-        CharacterLib::append(m, lib.coat(BUILD_CIVIL_WOMAN, {1.55f, 1.58f, 1.60f}));
+        CharacterLib::append(m, lib.coat(buildOf(K_GHELARDI), {1.55f, 1.58f, 1.60f}));
         gSculpted.add(K_GHELARDI, upload(m));
-        eyes(K_GHELARDI, BUILD_CIVIL_WOMAN);
+        eyes(K_GHELARDI);
     }
 
     // ---- I ricordi del 2019 e la gente che si incontra.
     {
         PersonSpec nina;   // otto anni, il vestito giallo della Luminara
-        nina.build = BUILD_CHILD;
+        nina.build = buildOf(K_NINA);
         nina.skin = female;
         nina.skinTint = {0.98f, 0.90f, 0.84f};
         nina.wear = {{L"shoes04", {1.3f, 0.35f, 0.30f}}};
@@ -1279,12 +1304,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         nina.brows = L"eyebrow006";
         nina.eyes = L"brown_eye";
         SkinnedMesh m = lib.person(nina);
-        CharacterLib::append(m, lib.dress(BUILD_CHILD, kindDef(K_NINA).look.cloth, {0.95f, 0.93f, 0.86f}));
+        CharacterLib::append(m, lib.dress(buildOf(K_NINA), kindDef(K_NINA).look.cloth, {0.95f, 0.93f, 0.86f}));
         gSculpted.add(K_NINA, upload(m));
-        eyes(K_NINA, BUILD_CHILD);
+        eyes(K_NINA);
 
         PersonSpec boy;   // Elia a quindici anni
-        boy.build = BUILD_CIVIL_MAN;
+        boy.build = buildOf(K_ELIA_BOY);
         boy.skin = young;
         boy.wear = {{L"male_casualsuit05", {0.70f, 0.85f, 1.15f}}, {L"shoes04"}};
         boy.hair = L"short01";
@@ -1292,10 +1317,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         boy.brows = L"eyebrow001";
         boy.eyes = L"brown_eye";
         gSculpted.add(K_ELIA_BOY, upload(lib.person(boy)));
-        eyes(K_ELIA_BOY, BUILD_CIVIL_MAN);
+        eyes(K_ELIA_BOY);
 
         PersonSpec bruno;   // il lumaio
-        bruno.build = BUILD_CIVIL_OLD;
+        bruno.build = buildOf(K_BRUNO);
         bruno.skin = old;
         bruno.wear = {{L"male_worksuit01", {0.80f, 0.72f, 0.60f}}, {L"shoes01", {0.5f, 0.4f, 0.3f}}};
         bruno.hair = L"short04";
@@ -1304,12 +1329,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         bruno.brows = L"eyebrow001";
         bruno.eyes = L"grey_eye";
         SkinnedMesh bm = lib.person(bruno);
-        CharacterLib::append(bm, lib.beard(BUILD_CIVIL_OLD, {0.62f, 0.61f, 0.58f}, 0.07f));
+        CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.07f));
         gSculpted.add(K_BRUNO, upload(bm));
-        eyes(K_BRUNO, BUILD_CIVIL_OLD);
+        eyes(K_BRUNO);
 
         PersonSpec ada;   // la fornaia
-        ada.build = BUILD_CIVIL_WOMAN;
+        ada.build = buildOf(K_ADA);
         ada.skin = female;
         ada.skinTint = {0.92f, 0.80f, 0.70f};
         ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
@@ -1318,12 +1343,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ada.brows = L"eyebrow006";
         ada.eyes = L"brown_eye";
         SkinnedMesh am = lib.person(ada);
-        CharacterLib::append(am, lib.apron(BUILD_CIVIL_WOMAN, {0.82f, 0.80f, 0.74f}));
+        CharacterLib::append(am, lib.apron(buildOf(K_ADA), {0.82f, 0.80f, 0.74f}));
         gSculpted.add(K_ADA, upload(am));
-        eyes(K_ADA, BUILD_CIVIL_WOMAN);
+        eyes(K_ADA);
 
         PersonSpec tommaso;   // suo figlio
-        tommaso.build = BUILD_CHILD;
+        tommaso.build = buildOf(K_TOMMASO);
         tommaso.skin = young;
         tommaso.wear = {{L"male_casualsuit03", {0.40f, 1.45f, 0.55f}, {1.0f, 1.0f, 1.0f}}, {L"shoes04"}};   // la maglia verde che dice Ada
         tommaso.hair = L"short02";
@@ -1331,10 +1356,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         tommaso.brows = L"eyebrow001";
         tommaso.eyes = L"brown_eye";
         gSculpted.add(K_TOMMASO, upload(lib.person(tommaso)));
-        eyes(K_TOMMASO, BUILD_CHILD);
+        eyes(K_TOMMASO);
 
         PersonSpec rosa;   // la moglie di Bruno, com'era nel 2019
-        rosa.build = BUILD_CIVIL_WOMAN;
+        rosa.build = buildOf(K_ROSA);
         rosa.skin = female;
         rosa.skinTint = {0.90f, 0.78f, 0.70f};
         rosa.wear = {{L"female_elegantsuit01", {0.60f, 0.80f, 1.15f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
@@ -1344,32 +1369,32 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         rosa.brows = L"eyebrow006";
         rosa.eyes = L"green_eye";
         gSculpted.add(K_ROSA, upload(lib.person(rosa)));
-        eyes(K_ROSA, BUILD_CIVIL_WOMAN);
+        eyes(K_ROSA);
 
         // La gente della Luminara, tre varianti.
         PersonSpec one;
-        one.build = BUILD_CIVIL_MAN;
+        one.build = buildOf(K_CITIZEN, 0);
         one.skin = middle;
         one.wear = {{L"male_casualsuit03", {0.90f, 0.95f, 1.10f}}, {L"shoes01"}};
         one.hair = L"short02";
         one.brows = L"eyebrow001";
         one.eyes = L"brown_eye";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = BUILD_CIVIL_WOMAN;
+        one.build = buildOf(K_CITIZEN, 1);
         one.skin = female;
         one.wear = {{L"female_elegantsuit01", {1.15f, 0.90f, 0.60f}}, {L"shoes04"}};
         one.hair = L"long01";
         one.hairTint = {0.50f, 0.32f, 0.20f};
         one.brows = L"eyebrow006";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = BUILD_CIVIL_MAN;
+        one.build = buildOf(K_CITIZEN, 2);
         one.skin = young;
         one.wear = {{L"male_casualsuit05", {1.10f, 0.60f, 0.55f}}, {L"shoes04"}};
         one.hair = L"short04";
         one.hairTint = {0.35f, 0.24f, 0.16f};
         one.brows = L"eyebrow001";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        eyes(K_CITIZEN, BUILD_CIVIL_MAN);    }
+        eyes(K_CITIZEN);    }
     fitRigs(lib);
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }
@@ -1382,26 +1407,42 @@ bool loadMotion(const std::wstring& assetDir) {
     return true;
 }
 
-float weaponDrift(const Actor& a, float time) {
-    if (!gAnimator.ready || !gSculpted.rig[a.kind].bound) return -1.0f;
-    const Rig& rig = gSculpted.rig[a.kind];
+// Il corpo di un attore come verrebbe disegnato, senza scheda video (per le prove).
+static bool probeBody(const Actor& a, float time, AnimState& state, Skeleton& skeleton, Mat4 bones[kBones]) {
+    const Rig& rig = gSculpted.rig[a.kind][0];
+    if (!gAnimator.ready || !rig.bound) return false;
     const KindDef& d = kindDef(a.kind);
     PoseInput in;
     in.actor = &a;
     in.t = a.t;
     in.time = time;
     in.pose = evalPose(a, a.t, time);
-    AnimState state;
     RigFrame frame;
     gAnimator.pose(in, rig, state, frame);
-    Mat4 bones[kBones];
     Animator::matrices(rig, frame, scaling({d.scale, d.scale, d.scale}) * rotY(a.yaw + frame.yaw) * translation(a.pos), bones);
-    const Skeleton k = Animator::gameSkeleton(rig, bones);
-    Vec3 base, tip;
-    weaponSegment(a, a.t, time, base, tip);
-    return length(transformPoint({0, 0, weaponLength(d.weapon)}, k.handR) - tip);
+    skeleton = Animator::gameSkeleton(rig, bones);
+    return true;
 }
 
+bool motionSample(const Actor& a, float time, AnimState& state, Vec3 joints[5]) {
+    Skeleton k;
+    Mat4 bones[kBones];
+    if (!probeBody(a, time, state, k, bones)) return false;
+    const Rig& rig = gSculpted.rig[a.kind][0];
+    const int which[5] = {B_ROOT, B_HEAD, B_HANDR, B_BALLR, B_BALLL};
+    for (int i = 0; i < 5; i++) joints[i] = transformPoint(rig.rest[which[i]], bones[which[i]]);
+    return true;
+}
+
+float weaponDrift(const Actor& a, float time) {
+    AnimState state;
+    Skeleton k;
+    Mat4 bones[kBones];
+    if (!probeBody(a, time, state, k, bones)) return -1.0f;
+    Vec3 base, tip;
+    weaponSegment(a, a.t, time, base, tip);
+    return length(transformPoint({0, 0, weaponLength(kindDef(a.kind).weapon)}, k.handR) - tip);
+}
 // Solo per le misure di costo: veste tutti con la mesh di uno Scordato o del Vegliante.
 void forceClip(const char* name, float time) {
     gAnimator.forced = name;

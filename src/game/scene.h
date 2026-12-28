@@ -15,4 +15,7 @@ void forceClip(const char* name, float time);
 // disegnata si scosta da quella che colpisce (metri; -1 se mancano i movimenti).
 bool loadMotion(const std::wstring& assetDir);
 float weaponDrift(const Actor& a, float time);
+// Bacino, testa, mano destra e punte dei piedi (mondo) dell'attore com'e disegnato; lo stato porta avanti il movimento.
+struct AnimState;
+bool motionSample(const Actor& a, float time, AnimState& state, Vec3 joints[5]);
 void drawHud(Game& g, Renderer& r);

@@ -1515,6 +1515,72 @@ static void testDrawnWeapon(Report& rep) {
     rep.line("(metri; 'm' = magia, l'arma non colpisce; '!' = oltre 0.25 m per unita di taglia)");
 }
 
+// Elia a 60 fotogrammi al secondo attraverso colpi, ferite, schivata e passo: niente strappi.
+static void testMotion(Report& rep) {
+    rep.line("\n== Movimenti senza strappi (salto massimo per fotogramma: bacino / testa / mano, in metri) ==");
+    if (!loadMotion(findAssets())) return;
+    struct Step {
+        const char* name;
+        float seconds;
+        State state;
+        int attack;
+        float dur, speed;
+    };
+    const KindDef& d = kindDef(K_PLAYER);
+    auto length_of = [&](int i, float recovery) {
+        return d.attacks[i].windup + d.attacks[i].active + d.attacks[i].recover * recovery;
+    };
+    const Step steps[] = {
+        {"fermo", 0.6f, ST_IDLE, -1, 0, 0},
+        {"primo colpo", length_of(PA_LIGHT1, 0.5f), ST_ATTACK, PA_LIGHT1, 0, 0},
+        {"secondo colpo", length_of(PA_LIGHT2, 0.4f), ST_ATTACK, PA_LIGHT2, 0, 0},
+        {"colpito", 0.2f, ST_HURT, -1, 0.4f, 0},
+        {"colpito di nuovo", 0.4f, ST_HURT, -1, 0.4f, 0},
+        {"schivata", 0.6f, ST_ROLL, -1, 0.6f, 0},
+        {"passo", 1.6f, ST_IDLE, -1, 0, 2.4f},
+        {"corsa", 1.6f, ST_IDLE, -1, 0, 5.1f},
+        {"scatto", 1.6f, ST_IDLE, -1, 0, 7.6f},
+    };
+    AnimState state;
+    Actor a = makeActor(K_PLAYER, {}, 0);
+    float time = 1.0f;
+    const float dt = 1.0f / 60.0f;
+    Vec3 previous[5], was[5];
+    bool first = true;
+    for (const Step& s : steps) {
+        a.state = s.state;
+        a.attack = s.attack;
+        a.dur = s.dur > 0 ? s.dur : s.seconds;
+        a.speed = s.speed;
+        a.moveDir = s.state == ST_ROLL ? yawDir(a.yaw) : Vec3();
+        float jump[3] = {0, 0, 0}, slide = 0;
+        int planted = 0;
+        for (a.t = 0; a.t < s.seconds; a.t += dt, time += dt) {
+            a.pos += yawDir(a.yaw) * (s.speed * dt);
+            a.prevPos = a.pos - yawDir(a.yaw) * (s.speed * kStep);
+            Vec3 j[5];
+            if (!motionSample(a, time, state, j)) return;
+            Vec3 rel[5];
+            for (int i = 0; i < 5; i++) rel[i] = j[i] - a.pos;
+            if (!first) {
+                for (int i = 0; i < 3; i++) jump[i] = maxf(jump[i], length(rel[i] - previous[i]));
+                const int foot = rel[3].y < rel[4].y ? 3 : 4;
+                if (s.speed > 0 && rel[foot].y < 0.085f && a.t > 0.6f) {
+                    slide += length(Vec3(j[foot].x - was[foot].x, 0, j[foot].z - was[foot].z)) / dt;
+                    planted++;
+                }
+            }
+            for (int i = 0; i < 5; i++) previous[i] = rel[i], was[i] = j[i];
+            first = false;
+        }
+        const bool bad = jump[0] > 0.22f || jump[1] > 0.30f;
+        char note[64] = "";
+        if (planted) snprintf(note, sizeof(note), "  il piede d'appoggio scivola a %.1f m/s su %.1f", slide / planted, s.speed);
+        rep.line("%-18s %.2f / %.2f / %.2f%s%s", s.name, jump[0], jump[1], jump[2], bad ? "  STRAPPO" : "", note);
+        if (bad) rep.failures++;
+    }
+}
+
 int runTests(const std::wstring& dir) {
     CreateDirectoryW(dir.c_str(), nullptr);
     Report rep;
@@ -1529,6 +1595,7 @@ int runTests(const std::wstring& dir) {
     testGame(rep, dir);
     testStory(rep, dir);
     testDrawnWeapon(rep);
+    testMotion(rep);
     rep.line("\nRisultato: %d controlli falliti", rep.failures);
     fclose(rep.f);
     return rep.failures ? 1 : 0;
@@ -2752,6 +2819,12 @@ int runGallery(const std::wstring& dir) {
         {"28_lavandaia_passo", K_LAVANDAIA, ST_IDLE, -1, 0, 0, 2.0f, false},
         {"29_passante_passo", K_CITIZEN, ST_IDLE, -1, 0, 0, 1.3f, false},
         {"30_kinzica_corsa", K_KINZICA, ST_IDLE, -1, 0, 0, 4.5f, false},
+        {"31_elia_affondo", K_PLAYER, ST_ATTACK, PA_CHARGED, 1.0f, 0.6f, 0, false},
+        {"32_elia_contraccolpo", K_PLAYER, ST_HURT, -1, 0.12f, 0.40f, 0, false},
+        {"33_campione_spazzata", K_CAMPIONE, ST_ATTACK, 0, 1.0f, 0.6f, 0, false},
+        {"34_campione_pestone", K_CAMPIONE, ST_ATTACK, 4, 0.9f, 0, 0, false},
+        {"35_campione_balzo", K_CAMPIONE, ST_ATTACK, 5, 0.9f, 0, 0, false},
+        {"36_pendente_due_mani", K_PENDENTE, ST_ATTACK, 0, 1.0f, 0.6f, 0, false},
     };
     for (const Act& act : acts) {
         Actor& a = subject(act.kind);

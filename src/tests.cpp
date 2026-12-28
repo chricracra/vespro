@@ -57,7 +57,9 @@ struct Bot {
     }
     // Sfoglia intro, pagine e battute senza scelte; si ferma davanti a una scelta.
     void skipTalk() {
+        const bool remembering = g.memory != 0;
         for (int i = 0; i < 80; i++) {
+            if (remembering && !g.memory) return;   // il ricordo e finito: cio che segue si guarda da fuori
             const bool plain = g.mode == M_INTRO || g.mode == M_NOTE || (g.mode == M_DIALOG && g.dialog.options.empty()) ||
                                (g.mode == M_DIALOG && g.dialogLine < (int)g.dialog.lines.size() - 1);
             tally();
@@ -90,10 +92,10 @@ struct Bot {
         skipTalk();
     }
     // Gioca un ricordo del 2019 fino in fondo: va da Nina, le da la mano, preme E quando serve.
-    bool playMemory(bool hold = true) {
+    bool playMemory(bool hold = true, float limit = 300) {
         const int start = ticks;
         std::vector<P2> way;
-        for (int t = 0; t < (int)(300 / kStep) && g.memory; t++) {
+        for (int t = 0; t < (int)(limit / kStep) && g.memory; t++) {
             if (g.mode == M_DIALOG) {
                 skipTalk();
                 if (g.mode == M_DIALOG && !g.dialog.options.empty()) choose(0);
@@ -121,7 +123,7 @@ struct Bot {
                 g.camYaw = yawOf(to);
                 in.moveY = 1;
             }
-            in.block = hand;
+            in.block = hand && hold;
             in.interact = press && distXZ(me, spot) < 2.4f && t % 20 == 0;
             step();
         }
@@ -794,7 +796,10 @@ static void testGame(Report& rep, const std::wstring& dir) {
     bot.in.confirm = true;
     bot.step();
     rep.check(g.memory == MEM_PROLOGUE && g.hasSave(), "Nuova partita crea il salvataggio e apre il prologo del 2019");
-    rep.check(bot.playMemory(), "il prologo si gioca fino in fondo");
+    const std::vector<std::string> wrong = g.memoryMisplaced();
+    for (const std::string& s : wrong) rep.line("       %s", s.c_str());
+    rep.check(wrong.empty(), "nei ricordi nessuno parte in acqua o dentro un muro");
+    if (!rep.check(bot.playMemory(), "il prologo si gioca fino in fondo")) return;   // senza, il resto e solo una cascata
     rep.line("       prologo: %.0f s di passi e attese, promessa %d", bot.memoryTicks * kStep, g.story.promise);
     rep.check(g.mode == M_INTRO && g.story.hasSeen(SEEN_PROLOGUE) && g.story.promise > 0, "dopo il prologo parte l'introduzione");
     bot.skipTalk();
@@ -1267,6 +1272,70 @@ static void testStory(Report& rep, const std::wstring& dir) {
         rep.check(g.mode == M_PLAY && g.story.ending == END_NONE, "il mouse mosso sulla voce e il click scelgono");
     }
 
+    // I ricordi: la mano conta, si possono saltare, e una partita vecchia non ci ricasca.
+    {
+        g.newGame();
+        Report* const trace = bot.trace;
+        bot.trace = nullptr;
+        rep.check(!bot.playMemory(false, 90) && g.memory == MEM_PROLOGUE && g.memoryBeat == 1, "senza darle la mano Nina aspetta");
+        bot.trace = trace;
+        bot.skipTalk();
+        bot.in = GameInput();
+        bot.in.pause = true;
+        bot.step();
+        rep.check(g.mode == M_PAUSE && g.menuItems().size() == 7, "in un ricordo la pausa offre di saltarlo");
+        bot.in = GameInput();
+        bot.in.down = true;
+        bot.step();
+        bot.in = GameInput();
+        bot.in.confirm = true;
+        bot.step();
+        bot.in = GameInput();
+        rep.check(!g.memory && g.mode == M_INTRO && g.story.hasSeen(SEEN_PROLOGUE), "saltando il prologo si arriva all'introduzione");
+
+        bot.newGame();
+        g.story.seen = 1u << SEEN_AWAKE;
+        g.saveGame();
+        static Game g3;
+        g3.init(false);
+        g3.saveDir = dir;
+        rep.check(g3.loadGame() && g3.story.hasSeen(SEEN_PROLOGUE), "una partita di prima del prologo non ricomincia dal 2019");
+    }
+
+    // I pesi in un altro ordine (Promessa, Voci, Ferro), con la bugia ad Ada.
+    {
+        bot.newGame();
+        g.bossDead[0] = true;
+        g.story.markSeen(SEEN_SABOTAGE);
+        g.spawnActors();
+        g.mode = M_PLAY;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        auto settle = [&] {
+            bot.idle(5.0f);
+            if (g.memory) bot.playMemory();
+        };
+        g.bossDead[1] = true;
+        settle();
+        rep.check(g.story.hasSeen(SEEN_MEM_SPIRES) && !g.arenaOpen(3) && g.mode == M_PLAY, "un peso solo non apre la via del Conte");
+        put(g.world.adaSpot + Vec3(0, 0, -1.6f));
+        interact();
+        bot.skipTalk();
+        put(g.world.tommasoSpot + Vec3(-1.6f, 0, 0));
+        interact();
+        bot.skipTalk();
+        put(g.world.adaSpot + Vec3(0, 0, -1.6f));
+        interact();
+        const int echoes = g.echoes;
+        rep.check(bot.choose(1) && g.story.ada == AD_LIE && g.echoes == echoes + 600 && g.maxFlasks == 5, "si puo mentire ad Ada");
+        bot.skipTalk();
+        if (g.memory) bot.playMemory();
+        rep.check(g.story.hasSeen(SEEN_MEM_MARKET) && !g.arenaOpen(3), "due pesi non bastano");
+        g.bossDead[2] = true;
+        settle();
+        rep.check(g.mode == M_DIALOG && g.dialog.id == DLG_WEIGHTS && g.arenaOpen(3), "con il terzo, in qualunque ordine, la via si apre");
+        bot.skipTalk();
+    }
+
     // Gli altri due finali, giocati.
     for (const int choice : {0, 1}) {
         bot.newGame();
@@ -1483,6 +1552,7 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     shot(L"01_titolo");
     // L'introduzione, un'inquadratura alla volta.
     g.newGame();
+    if (g.memory) g.endMemory();   // dal prologo all'introduzione
     const int intros = (int)introShots().size();
     for (int i = 0; i < intros; i++) {
         g.introShot = i;
@@ -1714,6 +1784,7 @@ int runCity(const std::wstring& dir, float every) {
     g.screenW = 1280;
     g.screenH = 720;
     g.newGame();
+    if (g.memory) g.endMemory();
     g.mode = M_PLAY;
     g.fade = 0;
     g.story.markSeen(SEEN_AWAKE);

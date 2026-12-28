@@ -541,6 +541,7 @@ std::vector<std::string> Game::menuItems() const {
         break;
     case M_PAUSE:
         v = {"Riprendi", "Diario", "Opzioni", "Comandi", "Torna al titolo", "Esci dal gioco"};
+        if (memory) v.insert(v.begin() + 1, "Salta il ricordo");
         break;
     case M_JOURNAL:
         for (int n = 0; n < NT_COUNT; n++)
@@ -725,6 +726,8 @@ void Game::menuActivate(int i) {
         break;
     }
     case M_PAUSE:
+        if (memory && i == 1) { endMemory(); return; }
+        if (memory && i > 1) i--;
         if (i == 0) { mode = M_PLAY; captureRequested = true; }
         else if (i == 1) openMode(M_JOURNAL);
         else if (i == 2) { returnMode = M_PAUSE; openMode(M_OPTIONS); }
@@ -1001,6 +1004,8 @@ bool Game::loadGame() {
         else if (k == "lumini") story.lumini = (uint32_t)strtoul(e.second.c_str(), nullptr, 10) & 15u;
         else if (k == "radio") story.radio = strtoull(e.second.c_str(), nullptr, 10);
     }
+    // Una partita cominciata prima che esistesse il prologo non riparte dal 2019.
+    if (story.hasSeen(SEEN_AWAKE)) story.markSeen(SEEN_PROLOGUE);
     return true;
 }
 

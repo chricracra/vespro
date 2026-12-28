@@ -524,10 +524,10 @@ static void drawMemoryThings(Game& g, Renderer& r, const Camera& cam) {
     }
     if (g.memory != MEM_PROLOGUE && g.memory != MEM_FALL) return;
     // I lumini sull'Arno, che vanno verso il mare.
-    for (int i = 0; i < 260; i++) {
-        const float u = std::fmod(hashF(i) * 260.0f + g.time * (0.35f + hashF(i + 3) * 0.3f), 260.0f) - 180.0f;
-        const Vec3 p(g.player().pos.x + u - 60.0f * 0.0f, -3.12f, g.player().pos.z + 6.0f + hashF(i + 7) * 34.0f);
-        if (!w.map.inWater(P2(p))) continue;
+    for (int i = 0; i < 700; i++) {   // un tratto fisso di fiume davanti al lungarno
+        const float x = -210.0f + std::fmod(hashF(i) * 320.0f + g.time * (0.35f + hashF(i + 3) * 0.3f), 320.0f);
+        const Vec3 p(x, -3.12f, -60.0f + hashF(i + 7) * 110.0f);
+        if (!w.map.inWater(P2(p)) || length(p - cam.eye) > 130.0f) continue;
         r.glow(MESH_SPHERE, scaling({0.16f, 0.09f, 0.16f}) * translation(p), {1.0f, 0.6f, 0.22f}, 4.0f);
         r.particle(p + Vec3(0, 0.1f, 0), 0.6f, {1.0f, 0.6f, 0.25f}, 0.22f, true);
     }

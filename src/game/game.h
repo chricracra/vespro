@@ -176,6 +176,7 @@ public:
     void endMemory();
     const char* memoryTitle() const;
     const char* memoryGoal() const;
+    std::vector<std::string> memoryMisplaced() const;
     bool memorySpot(Vec3& out, bool& needsHand, bool& needsPress) const;
 
     // Menu

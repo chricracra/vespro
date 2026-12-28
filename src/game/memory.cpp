@@ -31,32 +31,34 @@ struct MemoryDef {
 const MemoryDef& memoryDef(int id) {
     static const MemoryDef defs[MEM_COUNT] = {
         {},
-        {"16 giugno 2019 — Lungarno Gambacorti", {-128, -26}, PI * 0.5f, DLG_P_START,
-         {{{-86, -25}, B_GO, DLG_P_ROSA, "Accompagna Nina al banco dei lumini", "Nina", "«Quello è il palazzo blu. Stasera però è giallo.»"},
-          {{-58, -23}, B_HOLDING, 0, "Dalle la mano e attraversate la folla", "Nina", "«Se mi lasci mi perdo, e mi adotta una famiglia di turisti.»"},
-          {{-46, -19}, B_ACT, DLG_P_PROMISE, "Posate i lumini sulla spalletta  (E)", "Nina", "«Duecentonovantuno. Duecentonovantadue...»"},
-          {{-24, -22}, B_HOLDING, DLG_P_FIREWORKS, "Andate verso il Ponte di Mezzo, per mano", "Nina", "«Sbrigati, Eli! Cominciano!»"}},
-         {{{-83, -22}, PI, K_ROSA}, {{-86, -21.5f}, PI, K_BRUNO}, {{-70, -19}, 0, K_CITIZEN}, {{-68, -20}, 0.4f, K_CITIZEN},
-          {{-55, -18}, 0, K_CITIZEN}, {{-52, -18.5f}, -0.3f, K_CITIZEN}, {{-36, -18}, 0.2f, K_CITIZEN}, {{-31, -19}, -0.2f, K_GHELARDI},
-          {{-63, -28}, PI * 0.5f, K_CITIZEN}, {{-18, -20}, 0, K_CITIZEN}, {{-98, -20}, 0.3f, K_CITIZEN}, {{-104, -21}, -0.5f, K_ADA}},
-         {{-84.5f, -20.5f}}},
-        {"Un pomeriggio di maggio — Santa Maria della Spina", {-440, -72}, PI * 0.5f, DLG_M_SPIRES,
-         {{{-420, -74}, B_HOLDING, 0, "Girate intorno alla Spina, per mano", "Nina", "«Una, due, tre... quattro. Tieni il conto!»"},
-          {{-402, -73}, B_HOLDING, DLG_M_SPIRES_NAME, "Cercate la statua senza nome", "Nina", "«Sedici, diciassette. Quella storta vale mezza.»"},
-          {{-386, -76}, B_HOLDING, DLG_M_SPIRES_END, "Finite il giro", "Nina", "«Ventisette. Ventotto...»"}},
-         {{{-412, -67}, PI, K_CITIZEN}, {{-391, -68}, PI * 1.2f, K_CITIZEN}, {{-430, -80}, PI * 0.5f, K_CITIZEN}}, {}},
-        {"Un sabato mattina — Piazza delle Vettovaglie", {-14, 96}, PI * 0.5f, DLG_M_MARKET,
-         {{{-2, 98}, B_GO, 0, "Attraversate il mercato", "Nina", "«Il signore delle olive mi regala sempre la più grossa.»"},
-          {{6, 103}, B_ACT, DLG_M_MARKET_BREAD, "Chiedete il pane a forma di Torre  (E)", "Nina", "«Senti che profumo!»"},
-          {{-4, 110}, B_HOLDING, DLG_M_MARKET_END, "Tornate a casa, per mano", "Nina", "«Non mangiarlo adesso! Prima si porta a casa.»"}},
-         {{{8, 104}, -PI * 0.5f, K_ADA}, {{-8, 101}, 0.5f, K_CITIZEN}, {{0, 92}, 0, K_CITIZEN}, {{3, 111}, PI, K_CITIZEN},
-          {{-11, 106}, PI * 0.5f, K_BRUNO}, {{9, 96}, -PI * 0.6f, K_CITIZEN}},
-         {{7, 103.5f}, {-9.5f, 101.5f}, {1, 93.5f}}},
-        {"16 giugno 2019, 21:17", {-70, -24}, PI * 0.5f, DLG_M_FALL,
-         {{{-48, -19.5f}, B_HOLDING, 0, "Tienile la mano. Non lasciarla.", "Nina", "«Eli, sono tutti alti...»"},
-          {{-40, -19}, B_FALL, 0, "Guardate i fuochi. Non lasciarla.", "Nina", "«Quello viola! Guarda quello viola!»"}},
-         {{{-55, -18}, 0, K_CITIZEN}, {{-52, -18.5f}, -0.3f, K_CITIZEN}, {{-36, -18}, 0.2f, K_CITIZEN}, {{-31, -19}, -0.2f, K_CITIZEN},
-          {{-44, -23}, 0.1f, K_CITIZEN}, {{-38, -24}, -0.1f, K_CITIZEN}, {{-60, -20}, 0, K_CITIZEN}, {{-27, -23}, 0, K_GHELARDI}},
+        // Il lungarno e in diagonale: la spalletta passa per (-57,-19) e scende di un metro ogni tre verso levante.
+        {"16 giugno 2019 — Lungarno Gambacorti", {-116, -20}, PI * 0.5f, DLG_P_START,
+         {{{-83, -19.6f}, B_GO, DLG_P_ROSA, "Accompagna Nina al banco dei lumini", "Nina", "«Quello è il palazzo blu. Stasera però è giallo.»"},
+          {{-62, -21}, B_HOLDING, 0, "Dalle la mano e attraversate la folla", "Nina", "«Se mi lasci mi perdo, e mi adotta una famiglia di turisti.»"},
+          {{-47, -23.2f}, B_ACT, DLG_P_PROMISE, "Posate i lumini sulla spalletta  (E)", "Nina", "«Duecentonovantuno. Duecentonovantadue...»"},
+          {{-32, -30}, B_HOLDING, DLG_P_FIREWORKS, "Andate verso il Ponte di Mezzo, per mano", "Nina", "«Sbrigati, Eli! Cominciano!»"}},
+         {{{-82.5f, -16.6f}, PI, K_ROSA}, {{-85.5f, -16.9f}, PI, K_BRUNO}, {{-72, -16.8f}, 0.32f, K_CITIZEN}, {{-68, -17.6f}, 0.45f, K_CITIZEN},
+          {{-56, -20.7f}, 0.32f, K_CITIZEN}, {{-53, -21.7f}, 0.2f, K_CITIZEN}, {{-38, -26.7f}, 0.4f, K_CITIZEN}, {{-25.5f, -31}, 0.32f, K_GHELARDI},
+          {{-63, -28}, PI * 0.5f, K_CITIZEN}, {{-20, -33}, 0.3f, K_CITIZEN}, {{-98, -20}, 0.3f, K_CITIZEN}, {{-104, -21}, -0.5f, K_ADA}},
+         {{-82.5f, -17.7f}}},
+        {"Un pomeriggio di maggio — Santa Maria della Spina", {-425, -87}, PI * 0.25f, DLG_M_SPIRES,
+         {{{-407, -77}, B_HOLDING, 0, "Girate intorno alla Spina, per mano", "Nina", "«Una, due, tre... quattro. Tieni il conto!»"},
+          {{-386, -82}, B_HOLDING, DLG_M_SPIRES_NAME, "Cercate la statua senza nome", "Nina", "«Sedici, diciassette. Quella storta vale mezza.»"},
+          {{-392, -94}, B_HOLDING, DLG_M_SPIRES_END, "Finite il giro", "Nina", "«Ventisette. Ventotto...»"}},
+         {{{-415, -80}, PI * 0.8f, K_CITIZEN}, {{-390, -77}, PI * 1.2f, K_CITIZEN}, {{-420, -90}, PI * 0.5f, K_CITIZEN}},
+         {}},
+        {"Un sabato mattina — Piazza delle Vettovaglie", {-1, 99}, PI * 0.5f, DLG_M_MARKET,
+         {{{10, 100}, B_GO, 0, "Attraversate il mercato", "Nina", "«Il signore delle olive mi regala sempre la più grossa.»"},
+          {{4, 104.1f}, B_ACT, DLG_M_MARKET_BREAD, "Chiedete il pane a forma di Torre  (E)", "Nina", "«Senti che profumo!»"},
+          {{2, 112}, B_HOLDING, DLG_M_MARKET_END, "Tornate a casa, per mano", "Nina", "«Non mangiarlo adesso! Prima si porta a casa.»"}},
+         {{{4, 106.4f}, PI, K_ADA}, {{9, 103.6f}, PI, K_CITIZEN}, {{-2, 109.6f}, PI, K_BRUNO}, {{-3, 100}, 0.5f, K_CITIZEN},
+          {{12, 99}, -PI * 0.6f, K_CITIZEN}, {{3, 116}, PI, K_CITIZEN}},
+         {{4, 105.4f}, {9, 102.5f}, {-2, 108.5f}}},
+        {"16 giugno 2019, 21:17", {-68, -19.5f}, PI * 0.5f, DLG_M_FALL,
+         {{{-50, -23.5f}, B_HOLDING, 0, "Tienile la mano. Non lasciarla.", "Nina", "«Eli, sono tutti alti...»"},
+          {{-41, -26.5f}, B_FALL, 0, "Guardate i fuochi. Non lasciarla.", "Nina", "«Quello viola! Guarda quello viola!»"}},
+         {{{-60, -20.2f}, 0.3f, K_CITIZEN}, {{-53, -21.5f}, 0.2f, K_CITIZEN}, {{-35, -27.8f}, 0.32f, K_CITIZEN}, {{-31, -29.2f}, 0.4f, K_CITIZEN},
+          {{-46, -28}, 0.1f, K_CITIZEN}, {{-40, -30.5f}, -0.1f, K_CITIZEN}, {{-55, -26}, 0, K_CITIZEN}, {{-27, -30.8f}, 0.32f, K_GHELARDI}},
          {}},
     };
     return defs[id >= 0 && id < MEM_COUNT ? id : 0];
@@ -135,6 +137,8 @@ void Game::startMemory(int id) {
     }
     memoryStalls.clear();
     for (const P2& s : d.stalls) memoryStalls.push_back(s.at(world.ground(s.x, s.z)));
+    // Nel 2019 non ci sono i barili che il presente ha rovesciato per strada.
+    for (const Prop& prop : world.props) world.colliders[prop.collider].enabled = false;
 
     mode = M_PLAY;
     fade = 1;
@@ -154,6 +158,7 @@ void Game::endMemory() {
     memoryStalls.clear();
     particles.clear();
     barkTime = 0;
+    for (size_t i = 0; i < world.props.size() && i < broken.size(); i++) world.colliders[world.props[i].collider].enabled = !broken[i];
 
     Actor& p = actors[0];
     p.pos = p.prevPos = memoryReturn.pos;
@@ -192,6 +197,25 @@ void Game::endMemory() {
     default: break;
     }
     saveGame();
+}
+
+// Per le prove: nessun punto dei ricordi deve cadere in acqua o dentro un muro.
+std::vector<std::string> Game::memoryMisplaced() const {
+    std::vector<std::string> wrong;
+    auto test = [&](int id, const char* what, const P2& p, float r) {
+        if (!world.map.inWater(p) && world.freeAt(p, r)) return;
+        char line[128];
+        snprintf(line, sizeof(line), "ricordo %d, %s in (%.1f, %.1f)", id, what, p.x, p.z);
+        wrong.push_back(line);
+    };
+    for (int id = MEM_PROLOGUE; id < MEM_COUNT; id++) {
+        const MemoryDef& d = memoryDef(id);
+        test(id, "partenza", d.start, 0.45f);
+        for (const Beat& b : d.beats) test(id, "tappa", b.spot, 0.45f);
+        for (const Folk& f : d.folk) test(id, "persona", f.pos, 0.3f);
+        for (const P2& s : d.stalls) test(id, "banco", s, 0.3f);
+    }
+    return wrong;
 }
 
 // ---------------------------------------------------------------- Scelte fatte nei ricordi
@@ -274,7 +298,7 @@ void Game::updateMemory(const GameInput& in, float dt) {
         if (!world.freeAt(P2(goal), 0.22f)) goal = p.pos - yawDir(p.yaw) * 0.6f;
         speed = minf(6.0f, distXZ(goal, nina.pos) * 8.0f);
         nina.yaw = turnToward(nina.yaw, p.yaw, 10.0f * dt);
-    } else if (apart < 8.0f && distXZ(nina.pos, spot) > 1.3f) {
+    } else if (b.kind != B_HOLDING && b.kind != B_FALL && apart < 8.0f && distXZ(nina.pos, spot) > 1.3f) {   // dove serve la mano, aspetta
         goal = toward(world, nina, spot, dt);
         speed = apart < 3.0f ? 3.2f : 2.4f;
     } else {

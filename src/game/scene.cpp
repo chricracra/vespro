@@ -1254,7 +1254,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         PersonSpec tommaso;   // suo figlio
         tommaso.build = BUILD_CHILD;
         tommaso.skin = young;
-        tommaso.wear = {{L"male_casualsuit03", {0.55f, 0.95f, 0.70f}}, {L"shoes04"}};
+        tommaso.wear = {{L"male_casualsuit03", {0.40f, 1.45f, 0.55f}}, {L"shoes04"}};   // la maglia verde che dice Ada
         tommaso.hair = L"short02";
         tommaso.hairTint = {0.75f, 0.50f, 0.30f};
         tommaso.brows = L"eyebrow001";

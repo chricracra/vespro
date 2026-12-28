@@ -842,6 +842,11 @@ float2 envBrdf(float rough, float ndv) {
 float3 toonSky(float3 dir) {
     float3 zenith = environment(float3(0, 1, 0), 0.85);
     float3 horizon = environment(normalize(float3(dir.x, 0.15, dir.z)), 0.75);
+    // Tinte da cartone: in alto blu, all'orizzonte il colore della luce di quell'ora (pesca all'alba, viola di sera).
+    zenith = lerp(zenith, lum(zenith) * float3(0.55, 0.80, 1.90), 0.55);
+    float3 hour = gFogColor.rgb * 2.0 + gSunColor.rgb * 0.02;
+    hour = max(lerp(lum(hour).xxx, hour, 1.6), 0);
+    horizon = lerp(horizon, hour * (lum(horizon) / max(lum(hour), 1e-3)), 0.65);
     float3 c = lerp(horizon, zenith, smoothstep(0.0, 0.55, dir.y));
     c = max(lerp(lum(c).xxx, c, 1.45), 0);
     // Nuvole a sagome piene, in due toni.
@@ -851,10 +856,12 @@ float3 toonSky(float3 dir) {
     float body = smoothstep(0.570, 0.582, n) * vis, crest = smoothstep(0.650, 0.662, n) * vis;
     c = lerp(c, c * 1.30 + horizon * 0.30, body);
     c = lerp(c, c * 1.22 + gSunColor.rgb * 0.02, crest);
-    if (gAmbient.y > 0.5) {   // di notte, le stelle
+    // Le stelle si spengono quando il sole e forte (alba, pomeriggio e sera calda del 2019).
+    float night = saturate((2.8 - lum(gSunColor.rgb)) * 1.1);
+    if (night > 0) {
         float3 cell = floor(dir * 230.0);
         float h = hash3(cell);
-        c += step(0.9972, h) * smoothstep(0.10, 0.35, dir.y) * (1 - body) * (0.45 + 0.25 * sin(gCamPos.w * 2.0 + h * 90.0));
+        c += night * step(0.9972, h) * smoothstep(0.10, 0.35, dir.y) * (1 - body) * (0.45 + 0.25 * sin(gCamPos.w * 2.0 + h * 90.0));
     }
     float thick = saturate(gSunColor.w * 80.0);
     return lerp(c, gFogColor.rgb, saturate(1 - dir.y * 7.0) * 0.85 * thick);
@@ -916,7 +923,7 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
     // Piu lampade addosso non devono bruciare i colori: sopra una certa luce si comprime.
     float total = lum(light);
     if (total > 1.6) light *= (1.6 + (total - 1.6) * 0.3) / total;
-    light = toonBand(light);
+    light = toonBand(max(light, float3(0.085, 0.080, 0.125)));   // neanche l'angolo piu buio diventa nero
 
     float3 c = base * light;
     // Metalli alla maniera dei cartoni: tre toni netti secondo dove specchiano (terra, cielo, riflesso alto).

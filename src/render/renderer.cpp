@@ -1158,10 +1158,13 @@ void Renderer::render(const PostFx& fx) {
     int lightCount = 0;
     if (cfg.dynamicLights) {
         Vec3 eye = cam.eye;
-        std::sort(lights.begin(), lights.end(), [eye](const LightRec& a, const LightRec& b) {
-            return length(a.pos - eye) - a.radius * 2 < length(b.pos - eye) - b.radius * 2;
-        });
+        auto rank = [eye](const LightRec& a) { return length(a.pos - eye) - a.radius * 2; };
+        std::sort(lights.begin(), lights.end(), [&](const LightRec& a, const LightRec& b) { return rank(a) < rank(b); });
         lightCount = (int)std::min<size_t>(lights.size(), kMaxLights);
+        if (lights.size() > (size_t)kMaxLights) {   // chi sta per uscire dal conto si spegne piano, senza scatti
+            const float out = rank(lights[kMaxLights]);
+            for (int i = 0; i < lightCount; i++) lights[i].color *= saturate((out - rank(lights[i])) / 4.0f);
+        }
     }
     updateFrameConstants(lightCount);
 

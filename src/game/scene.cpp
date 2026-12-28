@@ -834,9 +834,10 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
     // Luci fisse e fiamme (nei ricordi di giorno sono spente)
     for (size_t i = 0; g.memory != MEM_SPIRES && g.memory != MEM_MARKET && i < w.lights.size(); i++) {
         const StaticLight& l = w.lights[i];
-        if (length(l.pos - cam.eye) > 60.0f) continue;
+        const float away = length(l.pos - cam.eye);
+        if (away > 60.0f) continue;
         float flick = 0.85f + 0.1f * std::sin(g.time * 11.0f + i * 1.7f) + 0.07f * std::sin(g.time * 23.0f + i);
-        r.light(l.pos, l.color * flick, l.radius);
+        r.light(l.pos, l.color * (flick * saturate((60.0f - away) / 8.0f)), l.radius);
         if (l.flame > 0) {
             Vec3 base = l.pos - Vec3(0, 0.42f, 0);
             for (int j = 0; j < 8; j++) {

@@ -612,6 +612,22 @@ static void testTechniques(Report& rep, const std::wstring& dir) {
     rep.check(g.settings.master == 5 && g.settings.difficulty == kNormal, "senza quella riga si gioca a Normale");
     rep.check(g.settings.gfx.cartoon, "di serie lo stile e a cartone");
     g.persist = false;
+    // Chi si ritrovasse nel fiume (non deve poter capitare) torna a riva al primo passo.
+    stage(g, bot, 14.0f, 0, false);
+    Actor& p = g.player();
+    P2 mid(0, 0);
+    bool found = false;
+    for (float z = -200; z <= 200 && !found; z += 5)
+        for (float x = -200; x <= 0 && !found; x += 5)
+            if (g.world.map.inWater(P2(x, z)) && !g.world.map.onBridge(P2(x, z), 3.0f) && g.world.map.inWater(P2(x + 8, z)) &&
+                g.world.map.inWater(P2(x - 8, z))) {
+                mid = P2(x, z);
+                found = true;
+            }
+    rep.check(found, "c'e un punto in mezzo all'Arno da cui provare");
+    p.pos = p.prevPos = {mid.x, g.world.ground(mid.x, mid.z), mid.z};
+    bot.step(3);
+    rep.check(!g.world.map.inWater(P2(p.pos)) || g.world.map.onBridge(P2(p.pos), 0.3f), "dal mezzo del fiume si torna a riva");
 }
 // Rinascendo a una lanterna nessuno deve aggredire il giocatore fermo.
 static void testLanterns(Report& rep) {
@@ -1953,30 +1969,76 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
         g.barkTime = g.bannerTime = g.toastTime = 0;
         shot(name);
     };
-    teleport(-4, 23, -0.25f);
-    run(1.2f);
-    bot.in.lock = true;
-    run(1.0f);
-    shot(L"05_scordato");
-    bot.in.light = true;
-    run(0.27f);
-    shot(L"06_attacco");
+    // Un nemico qualunque, il piu vicino alla partenza: lo si affronta da due passi e mezzo.
+    {
+        int foe = -1;
+        for (int i = 1; i < (int)g.actors.size(); i++)
+            if (!kindDef(g.actors[i].kind).boss && (foe < 0 || distXZ(g.actors[i].pos, g.world.start) < distXZ(g.actors[foe].pos, g.world.start)))
+                foe = i;
+        if (foe >= 0) {
+            const Vec3 e = g.actors[foe].pos;
+            const Vec3 at = g.world.openSpot({e.x + 2.6f, e.z}, 0.5f);
+            teleport(at.x, at.z, yawOf(e - at));
+            g.god = true;
+            run(0.5f);
+            bot.skipTalk();
+            bot.in.lock = true;
+            run(0.9f);
+            shot(L"05_scordato");
+            bot.in.light = true;
+            run(0.27f);
+            shot(L"06_attacco");
+            g.god = false;
+        }
+    }
+    // Si entra nell'arena k e si guarda il duello in due momenti.
+    auto duel = [&](int k, const std::wstring& name) {
+        for (int i = 0; i < kArenas; i++) g.bossDead[i] = i < k;
+        g.story.ada = AD_TRUTH;
+        g.story.count = CT_NAMES;
+        for (auto s : {SEEN_MEM_SPIRES, SEEN_MEM_MARKET, SEEN_MEM_FALL, SEEN_WEIGHTS, SEEN_SABOTAGE}) g.story.markSeen(s);
+        g.spawnActors();
+        g.mode = M_PLAY;
+        g.god = true;
+        g.hazards.clear();
+        g.projectiles.clear();
+        g.rings.clear();
+        const Arena& a = g.world.arenas[k];
+        const Vec3 boss(a.bossX, 0, a.bossZ);
+        Vec3 to = Vec3(a.x, 0, a.z) - boss;
+        if (length(to) < 1.0f) to = yawDir(a.bossYaw);
+        const Vec3 at = boss + normalize(to) * 7.0f;
+        teleport(at.x, at.z, yawOf(boss - at));
+        run(0.6f);
+        bot.skipTalk();
+        bot.in.lock = true;
+        run(1.8f);
+        g.barkTime = g.bannerTime = g.toastTime = 0;
+        shot((name + L"_a").c_str());
+        run(1.3f);
+        bot.skipTalk();
+        shot((name + L"_b").c_str());
+        // Gli avvisi a terra (cerchi prima del colpo e onde) devono leggersi sul selciato.
+        const Vec3 mid = (boss + g.player().pos) * 0.5f;
+        g.hazards.push_back({{mid.x - 2.6f, g.world.ground(mid.x, mid.z), mid.z}, 2.0f, 1.4f, 0, 1, false, {0.7f, 0.25f, 1.0f}, g.bossActor[k]});
+        g.hazards.push_back({{mid.x + 2.6f, g.world.ground(mid.x, mid.z), mid.z}, 2.0f, 1.4f, 0, 1, false, {1.0f, 0.35f, 0.1f}, g.bossActor[k]});
+        g.rings.push_back({g.player().pos, 3.5f, 0.01f, 9.0f, 1, false, {1.0f, 0.75f, 0.3f}, g.bossActor[k]});
+        run(0.7f);
+        shot((name + L"_avvisi").c_str());
+        g.hazards.clear();
+        g.rings.clear();
+        g.god = false;
+    };
     look(0, 62, 0.0f, 0.10f, L"07_lungarno");
     look(12, 100, -0.35f, 0.06f, L"08_arno");
     look(-18, 99, -1.2f, 0.20f, L"09_verbale");
     look(17.5f, 71, 1.45f, 0.18f, L"10_kinzica");
     look(-3.6f, 34, 0.0f, 0.15f, L"11_bambina");
-    teleport(0, 113, 0);
-    run(0.6f);
-    bot.in.lock = true;
-    run(2.2f);
-    shot(L"12_boss1");
+    duel(0, L"12_boss1");
     look(0, 156, 0, 0.12f, L"13_borgo");
-    teleport(0, 244, 0);
-    run(0.6f);
-    bot.in.lock = true;
-    run(2.6f);
-    shot(L"14_boss2");
+    duel(1, L"14_boss2");
+    duel(2, L"14b_boss3");
+    duel(3, L"14c_boss4");
     // Il Conte vinto e la sua scelta.
     g.bossDead[0] = g.bossDead[1] = true;
     g.story.markSeen(SEEN_SABOTAGE);
@@ -1999,21 +2061,16 @@ int runShots(const std::wstring& dir, bool onlyTechniques) {
     look(0, 322, 0, 0.02f, L"18_miracoli");
     look(-3, 357, 0.1f, 0.12f, L"19_galileo");
     g.story.galileo = GL_LISTEN;
-    for (int k = 0; k < 4; k++) g.bossDead[k] = true;   // il Pendente aspetta dopo gli altri quattro
-    for (int k : {SEEN_MEM_SPIRES, SEEN_MEM_MARKET, SEEN_MEM_FALL, SEEN_WEIGHTS}) g.story.markSeen((decltype(SEEN_WEIGHTS))k);   // niente ricordi in mezzo
-    g.spawnActors();
-    teleport(0, 371, 0);
-    run(0.6f);
-    bot.skipTalk();
-    bot.in.lock = true;
-    run(1.8f);
-    shot(L"20_pendente");
+    duel(4, L"20_pendente");
+    g.god = true;
     if (g.bossActor[4] >= 0) g.actors[g.bossActor[4]].hp = g.actors[g.bossActor[4]].maxHp * 0.45f;
     run(3.6f);
     shot(L"21_pendente_fase2");
     g.story.count = CT_HUNGER;
+    run(0.5f);
     shot(L"21b_cielo_rosso");
     g.story.count = CT_NAMES;
+    g.god = false;
 
     bot.in.pause = true;
     bot.step();

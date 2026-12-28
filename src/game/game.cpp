@@ -382,9 +382,16 @@ void Game::sim(const GameInput& in, float dt) {
             const bool isPlayer = &a == &actors[0];
             world.collide(a.pos, kindDef(a.kind).radius, isPlayer ? world.ground(a.pos.x, a.pos.z) + a.air : -1e9f);
             // Rete di sicurezza: se mai un muretto avesse uno spiraglio, sull'Arno non si cammina lo stesso.
-            if (isPlayer && memory != MEM_FALL && world.map.inWater(P2(a.pos)) && !world.map.onBridge(P2(a.pos), 0.3f)) {
-                a.pos.x = a.prevPos.x;
-                a.pos.z = a.prevPos.z;
+            auto wet = [&](const Vec3& q) { return world.map.inWater(P2(q)) && !world.map.onBridge(P2(q), 0.3f); };
+            if (isPlayer && memory != MEM_FALL && wet(a.pos)) {
+                Vec3 back = a.prevPos;
+                if (wet(back)) {   // gia in mezzo al fiume (non deve capitare): si torna a riva, non ci si resta inchiodati
+                    P2 road;
+                    back = world.lanterns[curLantern].pos;
+                    if (world.map.roadDistance(P2(a.pos), &road) < 1e8f && !wet({road.x, 0, road.z})) back = {road.x, 0, road.z};
+                }
+                a.pos.x = back.x;
+                a.pos.z = back.z;
             }
             if (a.arena >= 0)   // i boss restano nella loro arena
                 world.arenas[a.arena].clamp(a.pos, kindDef(a.kind).radius + 0.8f);

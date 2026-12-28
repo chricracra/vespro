@@ -495,7 +495,7 @@ void spina(CityBuilder& b, const MapBuilding& m) {
 // ---------------------------------------------------------------- Le altre chiese monumentali
 
 // Corpo di chiesa: muri a lesene sui fianchi, la facciata (fra i punti dati) a parte.
-void churchBody(CityBuilder& b, const MapBuilding& m, const Face& front, float H, const Vec3& tint, int mat) {
+void churchBody(CityBuilder& b, const MapBuilding& m, const Face& front, float H, const Vec3& tint, int mat, bool naveRoof = true) {
     b.place(m.center());
     solidRing(b, m.ring, H);
     for (size_t i = 0; i < m.ring.size(); i++) {
@@ -515,7 +515,7 @@ void churchBody(CityBuilder& b, const MapBuilding& m, const Face& front, float H
     float depth = 0;
     for (const P2& p : m.ring) depth = maxf(depth, -dot2(p - front.a, front.n));
     const P2 from = front.a + front.dir * (front.len * 0.5f) - front.n * 0.3f;
-    pitched(b, from, from - front.n * (depth - 1.5f), front.len * 0.26f, H, H + 4.6f, kMoTile, MAT_ROOF);
+    if (naveRoof) pitched(b, from, from - front.n * (depth - 1.5f), front.len * 0.26f, H, H + 4.6f, kMoTile, MAT_ROOF);
 }
 
 // Facciata romanico-pisana: arcate cieche, portali, ordini di loggette e frontone.
@@ -605,8 +605,23 @@ bool buildMonument(CityBuilder& b, const MapBuilding& m) {
         spina(b, m);
     } else if (m.name == "Chiesa di Santo Stefano dei Cavalieri") {
         const Face f = face({-83.0f, 377.0f}, {-70.0f, 344.0f});
-        churchBody(b, m, f, 17.0f, kMoBrick, MAT_BRICK);
+        churchBody(b, m, f, 11.0f, kMoBrick, MAT_BRICK, false);
         cavalieriFront(b, f);
+        // La navata si alza dietro la parte centrale; le ali hanno il tetto a una falda.
+        float depth = 0;
+        for (const P2& p : m.ring) depth = maxf(depth, -dot2(p - f.a, f.n));
+        const float w = f.len / 5.0f;
+        const P2 back = f.n * -(depth - 1.0f);
+        for (float u : {w, f.len - w}) {
+            const P2 a = f.a + f.dir * u, c = a + back;
+            const Face side = u < f.len * 0.5f ? face(c, a) : face(a, c);
+            panel(b, side, 0, side.len, 10.9f, 18.2f, kMoBrick, MAT_BRICK);
+            const float out = u < f.len * 0.5f ? 0.1f : f.len - 0.1f;
+            leanTo(b, f.a + f.dir * out, f.a + f.dir * out + back, f.dir * (u - out), 11.1f, 15.6f, kMoTile, MAT_ROOF);
+            b.quad(f.at(out, 11.2f, 0.05f), f.at(u, 11.2f, 0.05f), f.at(u, 16.0f, 0.05f), f.at(out, 11.5f, 0.05f), f.normal(), kMoWhite, MAT_MARBLE);
+        }
+        const P2 mid = f.a + f.dir * (f.len * 0.5f) - f.n * 0.3f;
+        pitched(b, mid, mid + back, f.len * 0.3f, 18.2f, 21.6f, kMoTile, MAT_ROOF);
     } else if (m.name == "Chiesa di San Michele in Borgo") {
         const Face f = face({64.0f, 113.0f}, {65.0f, 97.0f});
         churchBody(b, m, f, 15.0f, kMoBrick, MAT_BRICK);

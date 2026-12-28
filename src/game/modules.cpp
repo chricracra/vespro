@@ -165,10 +165,11 @@ void sign(Shape& s, const char* word) {
     float x = -(count * letter + (count - 1) * gap) * 0.5f;
     for (int i = 0; i < count; i++, x += letter + gap) {
         for (const char* p = glyph(word[i]); *p;) {
-            const float x0 = x + (p[0] - '0') * letter * 0.5f, y0 = 3.11f + (p[1] - '0') * tall * 0.25f;
-            const float x1 = x + (p[2] - '0') * letter * 0.5f, y1 = 3.11f + (p[3] - '0') * tall * 0.25f;
+            // La x locale va verso sinistra per chi guarda da fuori: le lettere si scrivono al rovescio.
+            const float x0 = -(x + (p[0] - '0') * letter * 0.5f), y0 = 3.11f + (p[1] - '0') * tall * 0.25f;
+            const float x1 = -(x + (p[2] - '0') * letter * 0.5f), y1 = 3.11f + (p[3] - '0') * tall * 0.25f;
             const float dx = x1 - x0, dy = y1 - y0, l = std::sqrt(dx * dx + dy * dy);
-            s.box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0.084f}, {l + 0.022f, 0.028f, 0.012f}, kMdGold, MAT_GOLD, 0, 0, std::atan2(dy, dx));
+            s.box({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0.084f}, {l + 0.03f, 0.040f, 0.014f}, kMdGold, MAT_GOLD, 0, 0, std::atan2(dy, dx));
             p += 4;
             while (*p == ' ') p++;
         }

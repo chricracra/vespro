@@ -459,6 +459,12 @@ struct Town {
     }
 
     // Il corridoio dentro l'edificio: pareti, volta, una lanterna, e i muri che fermano.
+    bool underArcade(const P2& q) const {
+        for (const Passage& a : arcades)
+            if (segDist(q, a.a, a.b) < a.half - 0.05f) return true;
+        return false;
+    }
+
     void voltShell(const MapBuilding& m, const Style& s, const std::vector<Passage>& pass, float passH) {
         const Vec3 tint = s.ground * 0.82f;
         for (size_t k = 0; k < pass.size(); k++) {
@@ -468,7 +474,7 @@ struct Town {
             const P2 d = norm2(p.b - p.a), side(d.z, -d.x);
             auto line = [&](float t, float off) { return p.a + d * t + side * off; };
             auto open_ = [&](const P2& q) {   // dentro la casa e non dentro un altro tratto del voltone
-                if (!m.contains(q)) return false;
+                if (!m.contains(q) || underArcade(q)) return false;
                 for (size_t j = 0; j < pass.size(); j++)
                     if (j != k && segDist(q, pass[j].a, pass[j].b) < pass[j].half - 0.05f) return false;
                 return true;
@@ -519,7 +525,7 @@ struct Town {
             for (int endSide = 0; endSide < 2; endSide++) {
                 const P2 tip = endSide ? p.b : p.a, out = endSide ? d : d * -1.0f;
                 if (!m.contains(tip + out * 0.6f)) continue;
-                bool continues = false;
+                bool continues = underArcade(tip);
                 for (size_t j = 0; j < pass.size(); j++)
                     continues |= j != k && segDist(tip, pass[j].a, pass[j].b) < 0.3f;
                 if (continues) continue;
@@ -551,26 +557,40 @@ struct Town {
         b.quad(e.at(0, G - 0.02f, 0), e.at(e.len, G - 0.02f, 0), e.at(e.len, G - 0.02f, kPortico), e.at(0, G - 0.02f, kPortico),
                {0, -1, 0}, {0.70f, 0.62f, 0.50f}, MAT_PLASTER);
         const float spring = G - 1.05f, rise = 0.68f;
+        // I confini delle campate che hanno davvero un appoggio: dove passa la strada la colonna manca
+        // e le due campate diventano una sola, piu larga.
+        std::vector<std::pair<float, bool>> stops;
         for (int i = 0; i <= bays; i++) {
             const float cu = clampf(i * bw, 0.22f, e.len - 0.22f);
-            if (inGaps(gaps, cu - 0.3f, cu + 0.3f)) continue;
-            const Vec3 p = e.at(cu, 0, 0.2f);
-            b.column(p, spring, 0.17f, kTwMarble, MAT_MARBLE);
-            b.solidCircle(p, 0.24f, spring);
+            const bool held = !inGaps(gaps, cu - 0.3f, cu + 0.3f);
+            if (held) {
+                const Vec3 p = e.at(cu, 0, 0.2f);
+                b.column(p, spring, 0.17f, kTwMarble, MAT_MARBLE);
+                b.solidCircle(p, 0.24f, spring);
+            }
+            if (held || i == 0 || i == bays) stops.push_back({i * bw, held});
         }
-        for (int i = 0; i < bays; i++) {
-            const float u0 = i * bw, uc = u0 + bw * 0.5f, rx = bw * 0.5f - 0.2f;
+        for (size_t i = 0; i + 1 < stops.size(); i++) {
+            const float u0 = stops[i].first, wide = stops[i + 1].first - u0, uc = u0 + wide * 0.5f, rx = wide * 0.5f - 0.2f;
+            const bool held = stops[i].second && stops[i + 1].second;
+            if (!held) {   // senza un piedritto niente arco: una trave piena
+                b.quad(e.at(u0, G - 0.42f, 0), e.at(u0 + wide, G - 0.42f, 0), e.at(u0 + wide, G, 0), e.at(u0, G, 0),
+                       {e.n.x, 0, e.n.z}, kTwStone, MAT_MARBLE);
+                b.quad(e.at(u0, G - 0.42f, 0), e.at(u0 + wide, G - 0.42f, 0), e.at(u0 + wide, G - 0.42f, 0.4f), e.at(u0, G - 0.42f, 0.4f),
+                       {0, -1, 0}, kTwStone, MAT_MARBLE);
+                continue;
+            }
             b.arch(e.at(uc, spring, 0.2f), along, rx, rise, 0.16f, 0.42f, kTwMarble, kTwStone, MAT_MARBLE, 11);
             // Pennacchi sopra l'arco.
             const int parts = 10;
             for (int k = 0; k < parts; k++) {
                 auto curve = [&](int q) {
-                    const float x = -bw * 0.5f + bw * q / parts;
+                    const float x = -wide * 0.5f + wide * q / parts;
                     const float c = clampf(1.0f - (x / (rx + 0.1f)) * (x / (rx + 0.1f)), 0.0f, 1.0f);
                     return std::make_pair(uc + x, spring + (rise + 0.1f) * std::sqrt(c));
                 };
-                const auto a = curve(k), c = curve(k + 1);
-                b.quad(e.at(a.first, a.second, 0), e.at(c.first, c.second, 0), e.at(c.first, G, 0), e.at(a.first, G, 0),
+                const auto p = curve(k), c = curve(k + 1);
+                b.quad(e.at(p.first, p.second, 0), e.at(c.first, c.second, 0), e.at(c.first, G, 0), e.at(p.first, G, 0),
                        {e.n.x, 0, e.n.z}, s.ground, s.groundMat);
             }
             if (i % 2 == 0) {
@@ -1116,6 +1136,12 @@ struct Town {
 
     void furniture() {
         Rng r(123);
+        std::vector<P2> lamps, cars;   // un'auto non sta dentro un lampione
+        auto clearOf = [](const std::vector<P2>& list, const P2& p) {
+            for (const P2& q : list)
+                if (len2(p - q) < 2.5f) return false;
+            return true;
+        };
         for (const MapRoad& road : map.roads) {
             if (road.cls < 2 || road.bridge) continue;
             const bool wide = road.cls == 4;
@@ -1127,7 +1153,7 @@ struct Town {
                 for (; nextLamp < run; nextLamp += 21.0f, side = -side) {
                     const float u = nextLamp - from;
                     const P2 p = e.a + e.dir * u + e.n * (side * (road.width * 0.5f - 0.35f));
-                    if (!b.playable(p) || !freeSpot(p, 0.45f)) continue;
+                    if (!b.playable(p) || !freeSpot(p, 0.45f) || !clearOf(cars, p)) continue;
                     const long long key = (long long)std::floor(p.x / 11.0f) * 100000LL + (long long)std::floor(p.z / 11.0f);
                     if (!lampCells.insert(key).second) continue;
                     b.place(p);
@@ -1135,13 +1161,15 @@ struct Town {
                     b.copy(MOD_STREET_LAMP, p.at(-0.02f), 0, {1, 1, 1});
                     b.copy(MOD_LAMP_GLASS, p.at(-0.02f), 0, {1, 1, 1}, lit ? Vec3(1, 1, 1) : Vec3(0.12f, 0.14f, 0.2f), lit ? 6.0f : 0.0f);
                     b.solidCircle(p, 0.2f, 5.0f);
+                    lamps.push_back(p);
                     if (lit) b.light(p.at(4.4f), {2.6f, 1.7f, 0.8f}, 13.0f);
                 }
                 for (; wide && nextCar < run; nextCar += 57.0f) {
                     if (r.f() > 0.45f) continue;
                     const float s = r.f() < 0.5f ? 1.0f : -1.0f;
                     const P2 p = e.a + e.dir * (nextCar - from) + e.n * (s * (road.width * 0.5f - 1.35f));
-                    if (!b.playable(p) || !freeSpot(p, 1.4f) || map.onBridge(p, 3.0f)) continue;
+                    if (!b.playable(p) || !freeSpot(p, 1.4f) || map.onBridge(p, 3.0f) || !clearOf(lamps, p) || !clearOf(cars, p)) continue;
+                    cars.push_back(p);
                     const float yaw = std::atan2(e.dir.x, e.dir.z) + (s > 0 ? 0.0f : PI) + r.range(-0.08f, 0.08f);
                     static const Vec3 paint[5] = {{0.55f, 0.06f, 0.05f}, {0.80f, 0.80f, 0.82f}, {0.07f, 0.09f, 0.14f}, {0.30f, 0.33f, 0.36f}, {0.10f, 0.22f, 0.38f}};
                     b.place(p);

@@ -124,6 +124,11 @@ void classify(const Map& map, Edge& e) {
             for (const MapPoly& s : map.squares)
                 if (s.contains(q)) e.facing = true;
         if (!e.facing && map.inWater(p + e.n * 14.0f)) e.facing = e.lungarno = true;
+        // La strada piu vicina puo essere un marciapiede senza nome: conta il fiume di fronte, senza case in mezzo.
+        for (float d = 8.0f; e.facing && !e.lungarno && d <= 36.0f; d += 4.0f) {
+            if (map.buildingAt(p + e.n * d) >= 0) break;
+            e.lungarno = map.inWater(p + e.n * d);
+        }
         if (e.facing) return;
     }
     // Un cortile o uno slargo senza strada: si vede lo stesso, e vuole finestre vere.
@@ -406,6 +411,29 @@ struct Town {
                 break;
             }
         }
+    }
+
+    // Oltre 85 m (l'altra riva) i pezzi spariscono: cornici e persiane restano disegnate, quattro quadrati per vano.
+    void farTrim(const Edge& e, const Style& s, const std::vector<Opening>& list, float groundDepth) {
+        const Vec3 n(e.n.x, 0, e.n.z);
+        for (const Opening& o : list) {
+            if (o.type != OP_WINDOW && o.type != OP_FRENCH && o.type != OP_SMALL) continue;
+            const float d = (o.row == 0 ? groundDepth : 0.0f) - 0.03f;
+            auto rect = [&](float u0, float u1, float v0, float v1, const Vec3& tint, int mat) {
+                b.quad(e.at(u0, v0, d), e.at(u1, v0, d), e.at(u1, v1, d), e.at(u0, v1, d), n, tint, mat, LOD_FAR);
+            };
+            rect(o.u0 - 0.14f, o.u1 + 0.14f, o.v1, o.v1 + 0.15f, kTwStone, MAT_MARBLE);   // architrave
+            rect(o.u0 - 0.17f, o.u1 + 0.17f, o.v0 - 0.12f, o.v0, kTwStone, MAT_MARBLE);   // davanzale
+            const bool leaves = s.shutters && o.open && o.type == OP_WINDOW;
+            const float side = leaves ? (o.u1 - o.u0) * 0.5f : 0.10f;
+            const Vec3 tint = leaves ? s.shutter : kTwStone;
+            const int mat = leaves ? MAT_WOOD : MAT_MARBLE;
+            rect(o.u0 - side, o.u0, o.v0, o.v1, tint, mat);
+            rect(o.u1, o.u1 + side, o.v0, o.v1, tint, mat);
+        }
+        if (s.floors > 0)   // marcapiano
+            b.quad(e.at(0, s.ground_ - 0.07f, -0.035f), e.at(e.len, s.ground_ - 0.07f, -0.035f), e.at(e.len, s.ground_ + 0.07f, -0.035f),
+                   e.at(0, s.ground_ + 0.07f, -0.035f), n, kTwStone, MAT_MARBLE, LOD_FAR);
     }
 
     // I lumini visti da lontano (dall'altra riva): punti di luce attorno alle finestre.
@@ -754,6 +782,7 @@ struct Town {
                     }
                     facadeWall(e, s, list, 0.17f, arcade ? kPortico : 0.0f, LOD_NEAR, gaps, passH);
                     facadeWall(e, s, list, 0.0f, arcade ? kPortico : 0.0f, LOD_FAR, gaps, passH);
+                    if (e.lungarno) farTrim(e, s, list, arcade ? kPortico : 0.0f);
                     voltMouth(e, s, gaps, passH, arcade ? kPortico : 0.0f);
                     fittings(e, s, list, arcade ? kPortico : 0.0f);
                     if (e.lungarno) farLumini(e, list);

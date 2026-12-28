@@ -552,9 +552,9 @@ GOut psGeo(VSOut i) {
             float big = noise3(float3(i.wp.x * 0.055, 3.0, i.wp.z * 0.055));
             float mid = noise3(float3(i.wp.x * 0.33, 11.0, i.wp.z * 0.33));
             albedo = lerp(albedo, lum(albedo) * float3(0.95, 0.99, 1.06), 0.45);
-            albedo *= 0.70 + 0.46 * big + 0.24 * (mid - 0.5);
+            albedo *= 0.78 + 0.32 * big + 0.18 * (mid - 0.5);
             float grime = smoothstep(0.54, 0.80, noise3(i.wp * 0.85) * 0.55 + noise3(i.wp * 0.19) * 0.45);
-            albedo *= lerp(float3(1, 1, 1), float3(0.62, 0.58, 0.50), grime);
+            albedo *= lerp(float3(1, 1, 1), float3(0.72, 0.69, 0.62), grime);
             if (rough > 0.3) rough = lerp(rough, 0.95, grime * 0.6);
         }
         if (m == MAT_ROOF) {   // coppi vecchi: bruciati, muschio spento, mai tutti dello stesso rosso

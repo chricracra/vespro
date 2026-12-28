@@ -2111,6 +2111,7 @@ int runCity(const std::wstring& dir, float every) {
             for (; carry < l; carry += every, n++) {
                 const P2 p = line[i] + d * carry;
                 wchar_t name[48];
+                logf("via_%d_%03d: %.0f %.0f, direzione %.2f %.2f", route, n, p.x, p.z, d.x, d.z);
                 for (int back = 0; back < 2; back++) {
                     const float s = back ? -1.0f : 1.0f;
                     swprintf(name, 48, L"via_%d_%03d_%ls", route, n, back ? L"b" : L"a");

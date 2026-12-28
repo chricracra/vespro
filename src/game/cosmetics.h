@@ -23,7 +23,8 @@ struct Cloth {
     void step(const Vec3& left, const Vec3& right, const Vec3& back, const Vec3& wind, const Capsule* caps, int capCount,
               const Mat4* torso, float floorY);
     // 'offset' segue il corpo nei fotogrammi fra un passo e l'altro.
-    void build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset = Vec3()) const;
+    // 'cross': il colore della croce cucita sul mantello (nessuna se nullo).
+    void build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset = Vec3(), const Vec3* cross = nullptr) const;
 };
 
 struct Ragdoll {

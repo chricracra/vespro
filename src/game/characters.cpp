@@ -1045,6 +1045,10 @@ void CharacterLib::append(SkinnedMesh& mesh, const SkinnedMesh& more) {
     mesh.parts = parts;
 }
 
+namespace {
+void skirtWeights(Surf& skirt);
+}
+
 SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
     SkinnedMesh out;
     const BodyData* B = body(spec.build, spec.face);
@@ -1059,6 +1063,10 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         float rough;
         Vec3 legs;
         bool moves = true, mouth = false;   // segue le espressioni; sta dentro la bocca e gira con la testa
+        int metal = -1;
+        Vec3 outer;
+        bool skirt = false;
+        float squeeze = 0;
     };
     std::vector<Piece> pieces;
     auto exists = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
@@ -1078,7 +1086,15 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         const std::wstring n = worn.name;
         const size_t before = pieces.size();
         add(L"clothes", n, n + L"\\" + n + L"_diffuse.png", worn.tint, TINT_CLOTH, false, n.rfind(L"shoes", 0) == 0 ? 0.55f : 0.86f);
-        if (pieces.size() > before) pieces.back().legs = worn.legs;
+        if (pieces.size() > before) {
+            Piece& added = pieces.back();
+            added.legs = worn.legs;
+            added.metal = worn.metal;
+            added.outer = worn.outer;
+            added.skirt = worn.skirt;
+            added.squeeze = worn.squeeze;
+            if (worn.metal >= 0) added.texture.clear(), added.normal.clear(), added.moves = false;
+        }
     }
     if (spec.hair) add(L"hair", spec.hair, std::wstring(spec.hair) + L"\\" + spec.hair + L"_diffuse.png", spec.hairTint, TINT_HAIR, true, 0.55f);
     if (spec.brows) add(L"eyebrows", spec.brows, std::wstring(spec.brows) + L"\\" + spec.brows + L".png", spec.hairTint, TINT_HAIR, true, 0.7f);
@@ -1102,7 +1118,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
     for (const Piece& piece : pieces)
         for (int i : piece.proxy.hidden)
             if (i >= 0 && i < (int)hidden.size()) hidden[i] = true;
-    {
+    if (spec.skinParts != SKIN_NONE) {
         std::vector<Obj::Tri> tris;
         for (const Obj::Tri& t : data->base.tri) {
             if (hidden[t.v[0]] || hidden[t.v[1]] || hidden[t.v[2]]) continue;
@@ -1147,6 +1163,20 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             }
             p[i] = B->poser.apply(B->convert(at), mixed, w[i]);
             if (piece.mouth) w[i] = only(B_HEAD);
+            if (piece.metal >= 0 && headness(w[i]) > 0.4f) w[i] = only(B_HEAD);   // un elmo non si piega col collo
+            if (piece.squeeze > 0 && arm(w[i]) < 0.45f) {
+                const float k = 1.0f - piece.squeeze * smooth01((p[i].y - 1.05f) / 0.08f) * smooth01((1.64f - p[i].y) / 0.05f);
+                p[i].x *= k;
+                p[i].z *= k;
+            }
+            if (piece.skirt && arm(w[i]) < 0.3f && p[i].y < 1.04f) {
+                Surf one;
+                one.p = {p[i]};
+                one.w = {w[i]};
+                skirtWeights(one);
+                const float below = smooth01((1.04f - p[i].y) / 0.14f);
+                for (int b = 0; b < kBones; b++) w[i][b] = lerpf(w[i][b], one.w[0][b], below);
+            }
         }
         // Sopracciglia e capelli seguono il viso come i vertici del corpo a cui sono cuciti; gli occhi stanno fermi.
         std::vector<int> moves(p.size(), -1);
@@ -1170,6 +1200,14 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
                     piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f,
                     moves, offsets);
+        if (piece.metal >= 0)
+            for (size_t i = firstVertex; i < out.v.size(); i++) {
+                SkinVertex& v = out.v[i];
+                v.mat = (v.mat & ~0xFFu) | (uint32_t)piece.metal;
+                const Vec3 d = v.p - B->head;
+                const float x = d.x / (B->headHalf.x * 1.32f), y = d.y / (B->headHalf.y * 1.30f), z = d.z / (B->headHalf.z * 1.32f);
+                if (piece.outer.x + piece.outer.y + piece.outer.z > 0 && x * x + y * y + z * z > 1) v.c = packColor(piece.outer);
+            }
         // Occhi, sopracciglia, ciglia e bocca restano nitidi; i peli sottili con la soglia piena da lontano sparirebbero.
         const bool brow = piece.texture.find(L"eyebrow") != std::wstring::npos, lash = piece.texture.find(L"eyelashes") != std::wstring::npos;
         if (!out.parts.empty() && (brow || lash || !piece.moves || piece.mouth)) {
@@ -1303,10 +1341,45 @@ void emblem(SkinnedMesh& out, F&& surface, int kind) {
         faceAway(s, {0, 1.29f, 0});
         emit(out, s, MAT_CLOTH, tint, TINT_TRIM);
     };
-    if (kind == 1) {   // la croce rossa di Santo Stefano su campo bianco
-        band(-0.62f, 0.62f, 1.215f, 1.425f, 0.004f, {0.80f, 0.78f, 0.72f});
-        band(-0.10f, 0.10f, 1.225f, 1.415f, 0.007f, {0.62f, 0.04f, 0.03f});
-        band(-0.52f, 0.52f, 1.318f, 1.362f, 0.008f, {0.62f, 0.04f, 0.03f});
+    // Un braccio di croce dal centro: si allarga verso la punta; 'notch' la incava (le otto punte).
+    auto limb = [&](float da, float dy, float narrow, float wide, float notch, float lift, const Vec3& tint) {
+        Surf s = grid(10, 8, only(B_TORSO), [&](float u, float v) {
+            const float side = u * 2 - 1, reach = v * (1.0f - notch * (1.0f - std::fabs(side)) * v * v), half = lerpf(narrow, wide, v);
+            const float a = da != 0 ? da * reach : side * half / 0.19f, y = 1.322f + (dy != 0 ? dy * reach : side * half);
+            return surface(a, y, lift);
+        });
+        faceAway(s, {0, 1.29f, 0});
+        emit(out, s, MAT_CLOTH, tint, TINT_TRIM);
+    };
+    if (kind == 1) {   // la croce rossa di Santo Stefano, a otto punte, su campo bianco
+        band(-0.78f, 0.78f, 1.175f, 1.455f, 0.004f, {0.92f, 0.90f, 0.84f});
+        const Vec3 red(0.78f, 0.03f, 0.02f);
+        for (float s : {-1.0f, 1.0f}) {
+            limb(0, s * 0.130f, 0.010f, 0.060f, 0.36f, 0.008f, red);
+            limb(s * 0.70f, 0, 0.010f, 0.060f, 0.36f, 0.009f, red);
+        }
+    } else if (kind == 3) {   // la croce bianca di Pisa, con le tre palle a ogni punta
+        const Vec3 white(1.45f, 1.42f, 1.32f);
+        for (float s : {-1.0f, 1.0f}) {
+            limb(0, s * 0.112f, 0.011f, 0.046f, 0, 0.008f, white);
+            limb(s * 0.56f, 0, 0.011f, 0.046f, 0, 0.009f, white);
+        }
+        auto dot_ = [&](float a, float y) {
+            Surf s = grid(12, 4, only(B_TORSO), [&](float u, float v) {
+                const float t = u * TAU, r = v * 0.016f;
+                return surface(a + std::cos(t) * r / 0.19f, y + std::sin(t) * r, 0.011f);
+            });
+            faceAway(s, {0, 1.29f, 0});
+            emit(out, s, MAT_CLOTH, white, TINT_TRIM);
+        };
+        for (float s : {-1.0f, 1.0f}) {
+            dot_(0, 1.322f + s * 0.131f);
+            dot_(s * 0.67f, 1.322f);
+            for (float side : {-1.0f, 1.0f}) {
+                dot_(side * 0.25f, 1.322f + s * 0.118f);
+                dot_(s * 0.59f, 1.322f + side * 0.048f);
+            }
+        }
     } else if (kind == 2) {   // le fasce delle due parti del Gioco: Tramontana e Mezzogiorno
         band(-0.62f, -0.14f, 1.10f, 1.44f, 0.005f, {0.62f, 0.05f, 0.03f});
         band(0.14f, 0.62f, 1.10f, 1.44f, 0.005f, {0.05f, 0.14f, 0.56f});
@@ -1375,7 +1448,7 @@ void cuirass(SkinnedMesh& out, const Surf& skin, const Vec3& steel, const Vec3& 
             return surface(a, y, 0.0035f);
         });
         faceAway(line, {0, 1.29f, 0});
-        if (!badge) emit(out, line, MAT_STEEL, gold, TINT_TRIM);
+        if (!badge) emit(out, line, MAT_STEEL, gold, TINT_TRIM);   // il filetto a V dove non c'e stemma
     }
     emblem(out, surface, badge);
 }
@@ -1600,11 +1673,26 @@ void beardShell(SkinnedMesh& out, const Surf& skin, const Vec3& head, float eyeY
         const float lips = std::fabs(p.x) < 0.030f ? mouth - 0.010f - p.y : mouth + 0.006f - p.y;
         return minf(minf(w[B_HEAD] - 0.45f, lips), minf(p.y - (chin - 0.022f), p.z - (head.z + 0.004f)));
     });
-    strands(out, jaw, 1500, colour, 0.0022f, [&](const Vec3& r) {
-        const float centre = saturate(1.0f - std::fabs(r.x) / 0.062f), low = saturate((mouth - 0.012f - r.y) / 0.045f);
-        const float len = 0.012f + length_ * centre * centre * low;
-        return Vec3(-r.x * 0.45f * centre, -len, len * 0.10f);
-    });
+    // Il corpo della barba e un volume pieno: la mascella ispessita e tirata giu verso la punta.
+    Surf body_ = jaw;
+    shell(body_, 0.009f, 2);
+    for (Vec3& p : body_.p) {
+        const float centre = std::sqrt(saturate(1.0f - std::fabs(p.x) / 0.068f)), low = smooth01((mouth - 0.014f - p.y) / 0.040f);
+        const float len = length_ * centre * low;
+        p.y -= len * (0.35f + 0.65f * centre);
+        p.x *= 1.0f - 0.18f * centre * low * saturate(length_ * 6.0f);
+        p.z += len * 0.16f + 0.0035f * std::sin(p.x * 620.0f) * low;
+    }
+    computeNormals(body_);
+    emit(out, body_, MAT_WOOL, colour * 0.92f, TINT_HAIR);
+    // I fili stanno sopra il volume, scuri e chiari mescolati: cosi la barba ha le ciocche e non sembra un blocco.
+    auto fall = [&](const Vec3& r) {
+        const float centre = saturate(1.0f - std::fabs(r.x) / 0.066f);
+        const float len = 0.016f + 0.30f * length_ * centre;
+        return Vec3(-r.x * 0.25f * centre, -len, 0.004f + len * 0.10f);
+    };
+    strands(out, body_, 620, colour, 0.0018f, fall);
+    strands(out, body_, 300, colour * 2.0f, 0.0012f, fall);
     Surf lip = clip(skin, [&](const Vec3& p, const Weights& w) {
         return minf(minf(w[B_HEAD] - 0.45f, minf(p.y - mouth - 0.004f, mouth + 0.017f - p.y)),
                     minf(0.030f - std::fabs(p.x), p.z - (head.z + 0.05f)));
@@ -1730,7 +1818,7 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
     {
         Surf s = clip(skin, [](const Vec3&, const Weights& w) { return minf(0.5f - headness(w), 0.55f - handness(w)); });
         shell(s, 0.006f, 1);
-        emit(out, clip(s, [](const Vec3& p, const Weights& w) { return maxf(p.y - 0.80f, arm(w) - 0.5f); }), MAT_STEEL, mail);
+        if (style.mail) emit(out, clip(s, [](const Vec3& p, const Weights& w) { return maxf(p.y - 0.80f, arm(w) - 0.5f); }), MAT_STEEL, mail);
         emit(out, clip(s, [](const Vec3& p, const Weights& w) { return minf(minf(0.80f - p.y, p.y - 0.10f), 0.5f - arm(w)); }), MAT_CLOTH, cloth * 0.55f);
     }
 
@@ -1769,16 +1857,32 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
         plate(legBand(0.115f, 0.455f), 0.017f, 5, kn, 0.010f);   // gambiera
         sabaton(out, skin, m, only(kn), steel);
 
-        // Spallaccio: cupola e due lamine che seguono il braccio.
-        const Vec3 pc(m * 0.268f, 1.458f, 0.0f);
-        auto pauldron = [&](const Vec3& r, float from, float to, float drop, float torsoShare) {
-            Surf s = dome(pc + Vec3(m * drop * 0.35f, -drop, 0), r, {m * 0.55f, 1.0f, 0.0f}, from, to, blend(sh, 1 - torsoShare, B_TORSO));
+        // Spallaccio: cupola e due lamine. La cupola sta soprattutto sulla clavicola, le lamine sul braccio: cosi
+        // resta sulla spalla quando il braccio si abbassa o ruota.
+        const bool big = !side && style.bigPauldron > 0;
+        const float grow = big ? style.bigPauldron : 1.0f;
+        const Vec3 pc(m * (0.272f + (grow - 1) * 0.05f), 1.462f + (grow - 1) * 0.03f, 0.0f);
+        const int clav = side ? B_CLAVL : B_CLAVR;
+        auto pauldron = [&](const Vec3& r, float from, float to, float drop, float armShare) {
+            Surf s = dome(pc + Vec3(m * drop * 0.35f, -drop * grow, 0), r * grow, {m * 0.55f, 1.0f, 0.0f}, from, to, blend(sh, armShare, clav));
             emit(out, s, MAT_STEEL, steel);
-            rim(out, s, 0.008f, 0.012f, MAT_STEEL, gold);
+            rim(out, s, 0.008f * grow, 0.012f * grow, MAT_STEEL, gold);
         };
-        pauldron({0.124f, 0.116f, 0.142f}, 0.0f, 1.42f, 0.0f, 0.25f);
-        pauldron({0.117f, 0.110f, 0.132f}, 1.15f, 1.62f, 0.034f, 0.08f);
-        pauldron({0.106f, 0.104f, 0.118f}, 1.25f, 1.70f, 0.076f, 0.0f);
+        pauldron({0.130f, 0.122f, 0.148f}, 0.0f, 1.42f, 0.0f, 0.40f);
+        pauldron({0.122f, 0.114f, 0.138f}, 1.15f, 1.62f, 0.034f, 0.65f);
+        pauldron({0.110f, 0.108f, 0.122f}, 1.25f, 1.70f, 0.076f, 0.85f);
+        if (big)
+            for (int i = 0; i < 4; i++) {
+                const float a = -0.9f + i * 0.6f;
+                const Vec3 dir_ = normalize(Vec3(m * 0.55f, 0.80f, std::sin(a) * 0.9f));
+                const Vec3 at = pc + dir_ * (0.128f * grow);
+                Surf spike = grid(10, 3, blend(sh, 0.40f, clav), [&](float u, float v) {
+                    const Vec3 x = normalize(cross(dir_, Vec3(0, 0, 1))), z = cross(dir_, x);
+                    return at + dir_ * (0.13f * v) + (x * std::cos(u * TAU) + z * std::sin(u * TAU)) * (0.030f * (1 - v) + 0.001f);
+                });
+                faceAway(spike, at + dir_ * 0.04f);
+                emit(out, spike, MAT_STEEL, gold);
+            }
 
         // Cubitiera e ginocchiera.
         for (int knee = 0; knee < 2; knee++) {
@@ -1890,7 +1994,7 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
             strip(a - 0.022f, a + 0.022f, y, y + 0.005f, 0.002f, MAT_PLAIN, dark, 1);   // fori di respiro
         }
     // Cresta.
-    {
+    if (style.comb) {
         Surf s = grid(30, 1, only(B_HEAD), [&](float u, float v) {
             const float t = lerpf(-1.0f, 1.0f, u), mid = hc.y + hh.y * 0.15f, rise = crown - mid;
             const float ang = t * PI * 0.46f;
@@ -1902,3 +2006,5 @@ SkinnedMesh CharacterLib::knight(const Look& L, const ArmorStyle& style) const {
     }
     return out;
 }
+
+#include "props.inl"

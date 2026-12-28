@@ -61,7 +61,7 @@ static std::vector<KindDef> buildKinds() {
         }};
 
     k[K_KNIGHT] = {"Cavaliere di Santo Stefano", 140, 60, 2.0f, 4.4f, 0.5f, 1.17f, 260, 17, 2.3f, false, false, WP_SWORD,
-        {{0.34f, 0.30f, 0.34f}, {0.36f, 0.07f, 0.10f}, {0.60f, 0.48f, 0.40f}, {0.72f, 0.55f, 0.24f}, HD_HELM, true, true, false, true},
+        {{0.34f, 0.30f, 0.34f}, {0.66f, 0.63f, 0.56f}, {0.60f, 0.48f, 0.40f}, {0.72f, 0.55f, 0.24f}, HD_HELM, true, true, false, true},
         {
             {AN_SLASH_R, AT_MELEE, 0.62f, 0.16f, 0.55f, 22, 30, 0.8f, 4, 0, 2.9f, 3, 1, 0, 0, 0, 0},
             {AN_SLASH_L, AT_MELEE, 0.36f, 0.16f, 0.75f, 22, 30, 0.7f, 3, 0, 2.9f, 0, -1, 0, 0, 0, 0},
@@ -70,7 +70,7 @@ static std::vector<KindDef> buildKinds() {
         }};
 
     k[K_CAMPIONE] = {"Il Campione del Ponte", 720, 130, 2.6f, 4.6f, 1.05f, 2.05f, 1600, 40, 3.8f, true, false, WP_HALBERD,
-        {{0.28f, 0.30f, 0.32f}, {0.20f, 0.17f, 0.13f}, {0.40f, 0.40f, 0.36f}, {0.55f, 0.42f, 0.22f}, HD_HORNS, true, false, false, true},
+        {{0.28f, 0.30f, 0.32f}, {0.20f, 0.17f, 0.13f}, {0.40f, 0.40f, 0.36f}, {0.55f, 0.42f, 0.22f}, HD_HORNS, false, false, false, true},
         {
             {AN_SWEEP, AT_MELEE, 0.95f, 0.30f, 0.90f, 28, 40, 0.9f, 2.6f, 0, 6.2f, 3, 1, AF_HEAVY, 0, 0, 0},
             {AN_SLASH_L, AT_MELEE, 0.55f, 0.24f, 0.95f, 25, 40, 0.9f, 2.0f, 0, 6.2f, 0, -1, 0, 0, 0, 0},
@@ -118,7 +118,7 @@ static std::vector<KindDef> buildKinds() {
 
     // Il Capitano di Mezzogiorno: comanda ancora un Gioco del Ponte che non si e mai giocato.
     k[K_CAPITANO] = {"Il Capitano di Mezzogiorno", 900, 150, 2.6f, 5.0f, 0.62f, 1.45f, 2600, 40, 3.0f, true, false, WP_SWORD,
-        {{0.42f, 0.36f, 0.24f}, {0.55f, 0.09f, 0.08f}, {0.55f, 0.50f, 0.46f}, {0.95f, 0.72f, 0.28f}, HD_HELM, true, true, false, true},
+        {{0.42f, 0.36f, 0.24f}, {0.55f, 0.09f, 0.08f}, {0.55f, 0.50f, 0.46f}, {0.95f, 0.72f, 0.28f}, HD_HELM, false, true, false, true},
         {
             {AN_SLASH_R, AT_MELEE, 0.66f, 0.16f, 0.42f, 22, 30, 1.2f, 4, 0, 3.6f, 3, 1, 0, 0, 0, 0},
             {AN_SLASH_L, AT_MELEE, 0.34f, 0.16f, 0.45f, 22, 30, 1.1f, 3.5f, 0, 3.6f, 0, 2, 0, 0, 0, 0},
@@ -141,14 +141,14 @@ static std::vector<KindDef> buildKinds() {
     // Personaggi: non combattono, servono solo aspetto e statura.
     k[K_GALILEO] = {"Galileo", 1, 1, 0, 0, 0.4f, 1.0f, 0, 0, 0, false, false, WP_STAFF,
         {{0.10f, 0.08f, 0.09f}, {0.09f, 0.07f, 0.10f}, {0.72f, 0.55f, 0.44f}, {0.70f, 0.55f, 0.28f}, HD_HUMAN, false, false, true, false,
-         {0.16f, 0.09f, 0.05f}, 0.11f},
+         {0.16f, 0.09f, 0.05f}, 0.072f},
         {}};
     k[K_KINZICA] = {"Kinzica", 1, 1, 0, 0, 0.4f, 0.97f, 0, 0, 0, false, false, WP_SWORD,
         {{0.30f, 0.26f, 0.24f}, {0.42f, 0.14f, 0.06f}, {0.74f, 0.56f, 0.46f}, {0.80f, 0.62f, 0.26f}, HD_HUMAN, true, false, true, false,
          {0.20f, 0.11f, 0.05f}, 0.0f},
         {}};
     k[K_UGOLINO] = {"Il Conte Ugolino", 1, 1, 0, 0, 0.5f, 1.08f, 0, 0, 0, false, false, WP_STAFF,
-        {{0.14f, 0.11f, 0.10f}, {0.20f, 0.06f, 0.05f}, {0.62f, 0.54f, 0.48f}, {0.60f, 0.45f, 0.20f}, HD_HUMAN, true, false, true, false,
+        {{0.14f, 0.11f, 0.10f}, {0.20f, 0.06f, 0.05f}, {0.62f, 0.54f, 0.48f}, {0.60f, 0.45f, 0.20f}, HD_HUMAN, false, false, true, false,
          {0.55f, 0.53f, 0.50f}, 0.22f},
         {}};
     // Com'erano alle 21:16: lui in giacca, lei in camice. Solo nell'introduzione.

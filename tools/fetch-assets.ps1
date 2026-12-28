@@ -210,6 +210,83 @@ if ($missing.Count) {
     Write-Host "vestiti, capelli e pelle: $count file"
 }
 
+# ---------------------------------------------------------------- abiti d'epoca ed elmo (MakeHuman community: CC0 e CC BY)
+# Solo gli asset in cui la licenza del pacchetto e quella scritta nel file coincidono. I nomi dei file si
+# uniformano a quelli che il gioco cerca e le texture si riducono a 1024 px; quelle delle vesti diventano
+# grigie, cosi il colore lo decide il gioco.
+function Save-Texture($entry, $target, [bool]$grey) {
+    Add-Type -AssemblyName System.Drawing
+    $memory = New-Object IO.MemoryStream
+    $stream = $entry.Open()
+    try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
+    $memory.Position = 0
+    $image = [Drawing.Image]::FromStream($memory)
+    $gain = 1.0
+    if ($grey) {   # luminosita media portata a un valore fisso
+        $small = New-Object Drawing.Bitmap(32, 32)
+        $g = [Drawing.Graphics]::FromImage($small)
+        $g.DrawImage($image, 0, 0, 32, 32)
+        $g.Dispose()
+        $sum = 0.0
+        for ($y = 0; $y -lt 32; $y++) { for ($x = 0; $x -lt 32; $x++) { $c = $small.GetPixel($x, $y); $sum += 0.3 * $c.R + 0.59 * $c.G + 0.11 * $c.B } }
+        $small.Dispose()
+        $gain = [float](0.55 * 255 / [Math]::Max(1.0, $sum / 1024))
+    }
+    $out = New-Object Drawing.Bitmap(1024, 1024, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [Drawing.Graphics]::FromImage($out)
+    $g.InterpolationMode = 'HighQualityBicubic'
+    $g.PixelOffsetMode = 'HighQuality'
+    $attributes = New-Object Drawing.Imaging.ImageAttributes
+    $attributes.SetWrapMode('TileFlipXY')
+    if ($grey) {
+        $matrix = New-Object Drawing.Imaging.ColorMatrix
+        $matrix.Matrix00 = $matrix.Matrix01 = $matrix.Matrix02 = [float](0.30 * $gain)
+        $matrix.Matrix10 = $matrix.Matrix11 = $matrix.Matrix12 = [float](0.59 * $gain)
+        $matrix.Matrix20 = $matrix.Matrix21 = $matrix.Matrix22 = [float](0.11 * $gain)
+        $attributes.SetColorMatrix($matrix)
+    }
+    $area = New-Object Drawing.Rectangle(0, 0, 1024, 1024)
+    $g.DrawImage($image, $area, 0, 0, $image.Width, $image.Height, [Drawing.GraphicsUnit]::Pixel, $attributes)
+    $g.Dispose()
+    $out.Save($target, [Drawing.Imaging.ImageFormat]::Png)
+    $out.Dispose(); $image.Dispose(); $memory.Dispose()
+}
+
+$community = @(
+    @{ pack = 'suits02'; file = 'suits02_cc0'; sha = '437F4D7AB92B698C1FB1047E7D62B22C11F195B2473E936118661DC8E6B7EB7A'; assets = @(
+        @{ name = 'donitz_monk_robe'; obj = 'Monks_Robe.obj'; diffuse = 'robe_brown__diffuse.png'; normal = 'robe__normal_gl.png'; grey = $true },
+        @{ name = 'donitz_monk_robe_hood'; obj = 'Monks_Hood.obj'; diffuse = 'robe_brown__diffuse.png'; normal = 'robe__normal_gl.png'; grey = $true },
+        @{ name = 'rehmanpolanski_viking_tunic'; obj = 'tunicviking.obj'; diffuse = 'TUNIC_Viking.png' },
+        @{ name = 'rehmanpolanski_viking_boots'; obj = 'bootsviking.obj'; diffuse = 'BootsViking.png' }) },
+    @{ pack = 'hats04'; file = 'hats04_cc-by'; sha = '7BADD55CE80DF6ED2528CC9C95BD2843EE5721B33ECA15BF503C120ECBFBE2DC'; assets = @(
+        @{ name = 'culturalibre_warrior_helmet_02'; obj = 'warrior_helmet_02.obj'; diffuse = 'helmet.png' }) }
+)
+foreach ($pack in $community) {
+    $needed = @($pack.assets | Where-Object { $d = Join-Path $chars "clothes\$($_.name)"; -not (Test-Path "$d\$($_.name).obj") -or -not (Test-Path "$d\$($_.name)_diffuse.png") })
+    if (-not $needed.Count) { continue }
+    Write-Host "pacchetto MakeHuman $($pack.pack)..."
+    $zip = Join-Path ([IO.Path]::GetTempPath()) "vespro-$($pack.pack).zip"
+    Get-File "https://files.makehumancommunity.org/asset_packs/$($pack.pack)/$($pack.file).zip" $zip $pack.sha
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($asset in $needed) {
+            $dir = Join-Path $chars "clothes\$($asset.name)"   # percorsi decisi qui, non dall'archivio
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $from = "clothes/$($asset.name)/"
+            $mhclo = $archive.GetEntry("$from$($asset.name).mhclo")
+            $obj = $archive.GetEntry("$from$($asset.obj)")
+            $diffuse = $archive.GetEntry("$from$($asset.diffuse)")
+            if (-not ($mhclo -and $obj -and $diffuse)) { throw "file mancanti nel pacchetto per $($asset.name)" }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($mhclo, "$dir\$($asset.name).mhclo", $true)
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($obj, "$dir\$($asset.name).obj", $true)
+            Save-Texture $diffuse "$dir\$($asset.name)_diffuse.png" ([bool]$asset.grey)
+            if ($asset.normal) { Save-Texture $archive.GetEntry("$from$($asset.normal)") "$dir\$($asset.name)_normal.png" $false }
+            Write-Host "  $($asset.name)"
+        }
+    } finally { $archive.Dispose() }
+}
+
 # ---------------------------------------------------------------- camminata e corsa (motion capture CMU)
 Write-Host 'movimenti registrati (CMU)'
 $cmu = 'https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data'
@@ -243,6 +320,12 @@ $lines += @(
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
     "  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e",
     "  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.",
+    "  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia e stivali (chars/clothes/rehmanpolanski_*)",
+    "  di Rehman Polanski: pacchetto suits02 - CC0 1.0. Texture ridotte a 1024 px, quelle della tonaca rese grigie.",
+    "",
+    "Elmo cornuto (chars/clothes/culturalibre_warrior_helmet_02): di culturalibre, da un modello originale di Maria del Mar",
+    "  Martinez - licenza CC BY (https://creativecommons.org/licenses/by/4.0/). Pacchetto MakeHuman hats04,",
+    "  https://files.makehumancommunity.org/asset_packs/hats04/hats04_cc-by.zip ; texture ridotta, colore cambiato nel gioco.",
     "",
     "Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne",
     "  (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.",

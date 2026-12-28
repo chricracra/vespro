@@ -30,15 +30,33 @@ struct Worn {
     const wchar_t* name;           // cartella in assets\chars\clothes
     Vec3 tint = Vec3(1, 1, 1);
     Vec3 legs = Vec3(0, 0, 0);     // tinta a parte per i pantaloni (nero = la stessa del resto)
+    int metal = -1;                // >= 0: materiale del gioco (MatId) al posto della texture, per elmi e ferri
+    Vec3 outer = Vec3(0, 0, 0);    // con metal: colore di cio che sporge molto dalla testa (le corna)
+    bool skirt = false;            // sotto la vita segue le gambe come una gonna
+    float squeeze = 0;             // stringe il busto, perche non buchi la corazza che ci va sopra
 };
 
 // Quanta pelle disegnare: sotto armature e tonache resta solo quella scoperta.
-enum SkinParts { SKIN_ALL, SKIN_HEAD_HANDS, SKIN_HEAD };
+enum SkinParts { SKIN_ALL, SKIN_HEAD_HANDS, SKIN_HEAD, SKIN_NONE };
+
+// Cio che si indossa o si porta addosso e distingue un nemico o un personaggio (vedi props.inl).
+enum Gear {
+    PROP_MORION, PROP_PLUME, PROP_CREST, PROP_BANNER, PROP_TARGE, PROP_CLOCK, PROP_CHAINS, PROP_IRON_CROWN, PROP_BELL,
+    PROP_RUINS, PROP_WINGS, PROP_DRAPE, PROP_WASHING, PROP_RAGS, PROP_CANDLES, PROP_MASK, PROP_CAP, PROP_CURLS, PROP_BRAID, PROP_KERCHIEF
+};
+// Il punto di una fiammella, nella posa di riposo, e l'osso che la porta.
+struct Tip {
+    int bone;
+    Vec3 at;
+};
 
 struct ArmorStyle {
     Build build = BUILD_STRONG;
     bool helmet = true;
-    int emblem = 0;   // 1 croce di Santo Stefano, 2 fasce del Gioco del Ponte
+    int emblem = 0;   // 1 croce di Santo Stefano, 2 fasce del Gioco del Ponte, 3 croce di Pisa
+    bool mail = true;              // la maglia sotto le piastre di busto e braccia (no se c'e una tunica)
+    bool comb = true;              // la cresta dorata dell'elmo
+    float bigPauldron = 0;         // uno spallaccio destro piu grande, con le punte (0 = come l'altro)
     FaceShape face = SHAPE_PLAIN;   // la testa su cui si misura l'elmo
 };
 
@@ -73,6 +91,8 @@ public:
     SkinnedMesh statue(const Look& look) const;                // Colosso di marmo
     SkinnedMesh dress(Build build, const Vec3& colour, const Vec3& trim) const;   // vestito estivo al ginocchio
     SkinnedMesh apron(Build build, const Vec3& colour) const;  // grembiule
+    SkinnedMesh prop(Gear what, Build build, FaceShape face, const Vec3& colour, const Vec3& accent = Vec3(),
+                     std::vector<Tip>* tips = nullptr) const;
     SkinnedMesh beard(Build build, const Vec3& colour, float length, FaceShape face = SHAPE_PLAIN) const;
     // Una persona vestita.
     SkinnedMesh person(const PersonSpec& spec) const;

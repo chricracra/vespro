@@ -16,6 +16,7 @@ struct Sculpted {
     Mat4 restInverse[kBones];
     Rig rig[K_COUNT][kVariants];         // i giunti di ogni corpo, per i movimenti registrati
     Mat4 fist[K_COUNT][kVariants][30];   // e le dita a pugno, per chi usa le pose calcolate
+    std::vector<Tip> flames;             // i lumini addosso allo Scordato della seconda variante
     Sculpted() {
         for (int k = 0; k < K_COUNT; k++) {
             variants[k] = 0;
@@ -380,13 +381,19 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         }
         if (L.head == HD_VEIL)
             r.glow(MESH_RING, scaling({0.72f, 1, 0.72f}) * rotX(PI * 0.5f) * translation({0, 0.20f, -0.19f}) * k.head, L.trim, 1.6f);
-        if (L.head == HD_HORNS)
-            for (float s : {-1.0f, 1.0f}) {
-                r.draw(MESH_CONE, scaling({0.075f, 0.28f, 0.075f}) * rotZ(-s * 1.15f) * translation({s * 0.20f, 0.215f, 0}) * k.head,
-                       {0.72f, 0.66f, 0.52f}, Material(marble ? MAT_MARBLE : MAT_BONE, flash));
-                r.draw(MESH_CONE, scaling({0.05f, 0.20f, 0.05f}) * rotZ(-s * 0.15f) * translation({s * 0.315f, 0.345f, 0}) * k.head,
-                       {0.62f, 0.56f, 0.44f}, Material(marble ? MAT_MARBLE : MAT_BONE, flash));
+        if (a.kind == K_HOLLOW && gSculpted.variant(a) == 1 && a.alive() && !gSculpted.flames.empty()) {   // i lumini accesi
+            Vec3 centre;
+            int n = 0;
+            for (const Tip& tip : gSculpted.flames) {
+                const Vec3 at = transformPoint(tip.at, bones[tip.bone]);
+                const float flicker = 1.0f + 0.22f * std::sin(g.time * 13.0f + n * 2.1f) * std::sin(g.time * 7.3f + n);
+                r.glow(MESH_SPHERE, scaling({0.030f, 0.062f * flicker, 0.030f}) * translation(at), {1.0f, 0.55f, 0.14f}, 6.5f * flicker);
+                r.particle(at, 0.20f, {1.0f, 0.50f, 0.12f}, 0.35f, true);
+                centre += at;
+                n++;
             }
+            r.light(centre * (1.0f / n), Vec3(1.6f, 0.85f, 0.30f), 3.2f);
+        }
     } else {
     // Corpo
     if (L.robe) {
@@ -519,7 +526,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     }
 
     // Mantello (o lungo velo) simulato.
-    if (L.cape || L.head == HD_VEIL) {
+    if (L.cape || (L.head == HD_VEIL && !(skin >= 0 && a.kind == K_LAVANDAIA))) {   // la Lavandaia porta la cesta, non il velo
         const bool veil = L.head == HD_VEIL;
         float s = d.scale;
         if (cloth.p.empty()) {
@@ -550,13 +557,16 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
             {at(k.hipL, {0, 0, 0}), at(k.knL, {0, 0, 0}), 0.14f * s},
             {at(k.knL, {0, 0, 0}), at(k.knL, {0, -0.45f, 0}), 0.12f * s},
         };
-        Vec3 wind = Vec3(0.9f, 0, 0.5f) * (1.0f + std::sin(g.time * 1.7f + a.home.x)) + back * 0.8f;
+        const float breeze = index < 0 || g.mode == M_DIALOG ? 0.3f : 1.0f;   // chi sta fermo a parlare non ha il mantello al vento
+        Vec3 wind = (Vec3(0.9f, 0, 0.5f) * (1.0f + std::sin(g.time * 1.7f + a.home.x)) + back * 0.8f) * breeze;
         float floor = g.world.ground(pos.x, pos.z) - sink;
         for (int i = 0; i < steps; i++) cloth.step(left, right, back, wind, caps, 5, a.state == ST_DEAD ? nullptr : &spine, floor);
         static MeshData mesh;
         mesh.v.clear();
         mesh.i.clear();
-        cloth.build(mesh, cloth_, MAT_CLOTH, cloth.ready ? (left + right) * 0.5f - cloth.anchor : Vec3());
+        static const Vec3 white(1.0f, 0.98f, 0.90f), red(0.68f, 0.02f, 0.015f);
+        const Vec3* cross_ = veil || skin < 0 ? nullptr : a.kind == K_PLAYER ? &white : a.kind == K_KNIGHT ? &red : nullptr;
+        cloth.build(mesh, cloth_, MAT_CLOTH, cloth.ready ? (left + right) * 0.5f - cloth.anchor : Vec3(), cross_);
         r.dynamicMesh(mesh);
     }
     if (L.shield) {
@@ -1246,17 +1256,34 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     const wchar_t* female = L"young_caucasian_female\\young_lightskinned_female_diffuse.png";
 
     // ---- Armature.
-    auto armour = [&](Kind kind, int emblem, bool helmet = true) {
-        ArmorStyle style;
+    auto armour = [&](Kind kind, ArmorStyle style) {
         style.build = buildOf(kind);
         style.face = shapeOf(kind);
-        style.helmet = helmet;
-        style.emblem = emblem;
         eyes(kind);
         return lib.knight(kindDef(kind).look, style);
     };
-    {   // Elia sotto l'armatura: sotto la celata c'e il suo viso.
-        SkinnedMesh m = armour(K_PLAYER, 0);
+    auto prop = [&](SkinnedMesh& m, Kind kind, Gear what, const Vec3& colour, const Vec3& accent = Vec3(), std::vector<Tip>* tips = nullptr) {
+        CharacterLib::append(m, lib.prop(what, buildOf(kind), shapeOf(kind), colour, accent, tips));
+    };
+    // Capi indossati senza il corpo sotto (maglia sotto le piastre, elmo).
+    auto outfit = [&](SkinnedMesh& m, Kind kind, std::vector<Worn> wear) {
+        PersonSpec w;
+        w.build = buildOf(kind);
+        w.face = shapeOf(kind);
+        w.skinParts = SKIN_NONE;
+        if (!wear.empty()) wear.front().squeeze = 0.13f;   // il primo e la maglia: sta sotto la corazza
+        w.wear = wear;
+        CharacterLib::append(m, lib.person(w));
+    };
+    const wchar_t* tunic = L"rehmanpolanski_viking_tunic";
+    const Vec3 brass(0.95f, 0.70f, 0.28f), iron(0.30f, 0.29f, 0.30f), crimson(0.72f, 0.04f, 0.03f);
+    {   // Elia sotto l'armatura: sotto la celata c'e il suo viso. Croce di Pisa sul petto e maglia di ferro.
+        ArmorStyle style;
+        style.emblem = 3;
+        style.mail = false;
+        SkinnedMesh m = armour(K_PLAYER, style);
+        outfit(m, K_PLAYER, {{tunic, {1.5f, 1.55f, 1.7f}}});
+        prop(m, K_PLAYER, PROP_PLUME, {1.30f, 1.28f, 1.20f}, {0.05f, 0.42f, 0.48f});
         PersonSpec head;
         head.build = buildOf(K_PLAYER);
         head.face = shapeOf(K_PLAYER);
@@ -1269,16 +1296,89 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         CharacterLib::append(m, lib.person(head));
         gSculpted.add(K_PLAYER, upload(m));
     }
-    gSculpted.add(K_KNIGHT, upload(armour(K_KNIGHT, 1)));
-    gSculpted.add(K_CAMPIONE, upload(armour(K_CAMPIONE, 2)));
-    gSculpted.add(K_PENDENTE, upload(armour(K_PENDENTE, 0)));
-    gSculpted.add(K_CAPITANO, upload(armour(K_CAPITANO, 2)));
-    gSculpted.add(K_BRUTE, upload(lib.statue(kindDef(K_BRUTE).look)));
-    eyes(K_BRUTE, {1.0f, 0.45f, 0.15f}, 2.2f);
+    // Un viso scoperto per chi porta un elmo aperto.
+    auto soldier = [&](SkinnedMesh& m, Kind kind, const Vec3& skinTint, float beard, const Vec3& beardColour) {
+        PersonSpec head;
+        head.build = buildOf(kind);
+        head.face = shapeOf(kind);
+        head.skin = middle;
+        head.skinTint = skinTint;
+        head.skinPale = 0.6f;
+        head.grime = 0.4f;
+        head.skinParts = SKIN_HEAD;
+        head.brows = L"eyebrow009";
+        head.eyes = L"grey_eye";
+        head.lashes = L"eyelashes01";
+        head.hairTint = beardColour * 2.0f;
+        CharacterLib::append(m, lib.person(head));
+        CharacterLib::append(m, lib.beard(buildOf(kind), beardColour, beard, shapeOf(kind)));
+    };
+    {   // Il Cavaliere di Santo Stefano: morione, pennacchio e sopravveste bianca con la croce rossa.
+        ArmorStyle style;
+        style.helmet = false;
+        style.emblem = 1;
+        style.mail = false;
+        SkinnedMesh m = armour(K_KNIGHT, style);
+        soldier(m, K_KNIGHT, {0.72f, 0.66f, 0.60f}, 0.050f, {0.10f, 0.07f, 0.05f});
+        outfit(m, K_KNIGHT, {{tunic, {1.6f, 0.40f, 0.35f}}});
+        prop(m, K_KNIGHT, PROP_MORION, {0.66f, 0.68f, 0.74f}, crimson);
+        gSculpted.add(K_KNIGHT, upload(m));
+        eyes(K_KNIGHT, {1.0f, 0.55f, 0.20f}, 1.4f);
+    }
+    {   // Il Campione del Ponte: elmo cornuto, uno spallaccio enorme e il targone sulla schiena.
+        ArmorStyle style;
+        style.helmet = false;
+        style.emblem = 2;
+        style.mail = false;
+        style.bigPauldron = 1.55f;
+        SkinnedMesh m = armour(K_CAMPIONE, style);
+        soldier(m, K_CAMPIONE, {0.62f, 0.62f, 0.56f}, 0.16f, {0.34f, 0.31f, 0.27f});
+        Worn helm{L"culturalibre_warrior_helmet_02", {0.55f, 0.57f, 0.62f}};
+        helm.metal = MAT_STEEL;
+        helm.outer = {0.86f, 0.76f, 0.56f};
+        outfit(m, K_CAMPIONE, {{tunic, {0.9f, 0.75f, 0.60f}}, helm});
+        prop(m, K_CAMPIONE, PROP_TARGE, {0.55f, 0.07f, 0.05f}, {0.07f, 0.17f, 0.55f});
+        gSculpted.add(K_CAMPIONE, upload(m));
+        eyes(K_CAMPIONE, {1.0f, 0.45f, 0.15f}, 2.0f);
+    }
+    {   // Il Pendente: l'armatura di Elia annerita, l'orologio fermo alle 21:17 e le catene.
+        SkinnedMesh m = armour(K_PENDENTE, ArmorStyle());
+        outfit(m, K_PENDENTE, {{tunic, {0.55f, 0.60f, 0.75f}}});
+        prop(m, K_PENDENTE, PROP_CLOCK, brass, {0.04f, 0.035f, 0.03f});
+        prop(m, K_PENDENTE, PROP_CHAINS, iron);
+        gSculpted.add(K_PENDENTE, upload(m));
+    }
+    {   // Il Capitano di Mezzogiorno: cimiero alto di crini e lo stendardo sulla schiena.
+        ArmorStyle style;
+        style.emblem = 2;
+        style.comb = false;
+        style.mail = false;
+        SkinnedMesh m = armour(K_CAPITANO, style);
+        outfit(m, K_CAPITANO, {{tunic, {1.7f, 0.45f, 0.35f}}});
+        prop(m, K_CAPITANO, PROP_CREST, {0.82f, 0.05f, 0.03f});
+        prop(m, K_CAPITANO, PROP_BANNER, {0.66f, 0.04f, 0.03f});
+        gSculpted.add(K_CAPITANO, upload(m));
+    }
+    {   // Il Colosso: una statua caduta, con un'ala sola, un capitello per spallaccio e il drappo.
+        const Look& L = kindDef(K_BRUTE).look;
+        const Vec3 stone = L.armor * 1.25f;
+        SkinnedMesh m = lib.statue(L);
+        SkinnedMesh beard = lib.beard(buildOf(K_BRUTE), stone, 0.14f, shapeOf(K_BRUTE));
+        for (SkinVertex& v : beard.v) v.mat = (v.mat & ~0xFFu) | (uint32_t)MAT_MARBLE;
+        CharacterLib::append(m, beard);
+        prop(m, K_BRUTE, PROP_CURLS, stone);
+        prop(m, K_BRUTE, PROP_WINGS, stone * 1.05f);
+        prop(m, K_BRUTE, PROP_RUINS, stone * 0.95f);
+        prop(m, K_BRUTE, PROP_DRAPE, L.cloth * 1.05f);
+        gSculpted.add(K_BRUTE, upload(m));
+    }
+    eyes(K_BRUTE, {1.0f, 0.45f, 0.15f}, 3.0f);
 
     // Kinzica Scordata: l'armatura senza elmo, con la sua testa.
     {
-        SkinnedMesh m = armour(K_KINZICA_LOST, 0, false);
+        ArmorStyle style;
+        style.helmet = false;
+        SkinnedMesh m = armour(K_KINZICA_LOST, style);
         PersonSpec s;
         s.build = buildOf(K_KINZICA_LOST);
         s.face = shapeOf(K_KINZICA_LOST);
@@ -1293,6 +1393,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         s.lashes = L"eyelashes01";
         CharacterLib::append(m, lib.person(s));
         CharacterLib::append(m, lib.hood(buildOf(K_KINZICA_LOST), kindDef(K_KINZICA_LOST).look.cloth));
+        prop(m, K_KINZICA_LOST, PROP_RAGS, {0.20f, 0.07f, 0.04f}, {1, 1, 1});
         gSculpted.add(K_KINZICA_LOST, upload(m));
         eyes(K_KINZICA_LOST, kindDef(K_KINZICA_LOST).look.trim, 2.0f);
     }
@@ -1306,30 +1407,56 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     s.skinPale = 0.85f;
     s.grime = 0.9f;
     s.hairTint = {0.45f, 0.42f, 0.36f};
-    s.wear = {{L"male_casualsuit03", {0.85f, 0.80f, 0.76f}}, {L"shoes01", {0.5f, 0.45f, 0.4f}}};
-    s.hair = L"short04";
     s.brows = L"eyebrow001";
     s.eyes = L"grey_eye";
     s.lashes = L"eyelashes01";
-    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
-    s.wear = {{L"male_worksuit01", {0.70f, 0.66f, 0.62f}}, {L"shoes02", {0.5f, 0.45f, 0.4f}}};
-    s.hair = nullptr;
-    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
-    s.skin = young;
-    s.wear = {{L"male_casualsuit05", {0.85f, 0.80f, 0.72f}}, {L"shoes04", {0.5f, 0.45f, 0.4f}}};
-    s.hair = L"short01";
-    gSculpted.add(K_HOLLOW, upload(lib.person(s)));
+    const Vec3 rotten(0.17f, 0.13f, 0.09f);   // i calzoni sporchi, qualunque fossero
+    {   // Il primo col cappuccio e la mantellina sfrangiata.
+        s.wear = {{L"male_worksuit01", {0.62f, 0.56f, 0.50f}, rotten}, {L"shoes01", {0.5f, 0.45f, 0.4f}}};
+        s.hair = nullptr;
+        SkinnedMesh m = lib.person(s);
+        CharacterLib::append(m, lib.hood(buildOf(K_HOLLOW), {0.17f, 0.12f, 0.08f}));
+        prop(m, K_HOLLOW, PROP_RAGS, {0.19f, 0.15f, 0.11f});
+        gSculpted.add(K_HOLLOW, upload(m));
+    }
+    {   // Il secondo coperto dei lumini della Luminara, colati addosso.
+        s.wear = {{L"male_casualsuit03", {0.55f, 0.50f, 0.48f}, rotten}, {L"shoes02", {0.5f, 0.45f, 0.4f}}};
+        s.hair = nullptr;
+        SkinnedMesh m = lib.person(s);
+        prop(m, K_HOLLOW, PROP_RAGS, {0.11f, 0.10f, 0.12f});
+        gSculpted.flames.clear();
+        prop(m, K_HOLLOW, PROP_CANDLES, Vec3(), Vec3(), &gSculpted.flames);
+        gSculpted.add(K_HOLLOW, upload(m));
+    }
+    {   // Il terzo senza piu un volto: una maschera bianca.
+        s.skin = young;
+        s.wear = {{L"male_casualsuit05", {0.60f, 0.52f, 0.46f}, rotten}, {L"shoes04", {0.5f, 0.45f, 0.4f}}};
+        s.hair = L"short01";
+        SkinnedMesh m = lib.person(s);
+        prop(m, K_HOLLOW, PROP_MASK, {1.55f, 1.50f, 1.38f});
+        prop(m, K_HOLLOW, PROP_RAGS, {0.20f, 0.06f, 0.05f});
+        gSculpted.add(K_HOLLOW, upload(m));
+    }
     eyes(K_HOLLOW, amber, 2.2f);
 
     // ---- Vesti lunghe: la tonaca, poi testa, mani, scarpe ed eventuale barba.
-    auto robed = [&](Kind kind, PersonSpec spec, float beard, const Vec3& beardColour) {
+    // habit: tinta della tonaca da monaco (nera = la veste liscia di prima); cowl: col cappuccio.
+    auto robed = [&](Kind kind, PersonSpec spec, float beard, const Vec3& beardColour, const Vec3& habit = Vec3(), bool cowl = false,
+                     const std::function<void(SkinnedMesh&)>& extra = nullptr) {
         spec.skinParts = SKIN_HEAD_HANDS;
         spec.wear = {{L"shoes01", {0.45f, 0.38f, 0.32f}}};
-        SkinnedMesh m = lib.robe(kindDef(kind).look, spec.build);
+        const bool monkish = habit.x + habit.y + habit.z > 0;
+        if (monkish) {
+            Worn gown{L"donitz_monk_robe", habit};
+            gown.skirt = true;
+            spec.wear.push_back(gown);
+            if (cowl) spec.wear.push_back({L"donitz_monk_robe_hood", habit});
+        }
+        SkinnedMesh m;
+        if (!monkish) m = lib.robe(kindDef(kind).look, spec.build);
         CharacterLib::append(m, lib.person(spec));
         if (beard > 0) CharacterLib::append(m, lib.beard(spec.build, beardColour, beard, spec.face));
-        const Head head = kindDef(kind).look.head;
-        if (head == HD_HOOD || head == HD_VEIL) CharacterLib::append(m, lib.hood(spec.build, kindDef(kind).look.cloth));
+        if (extra) extra(m);
         gSculpted.add(kind, upload(m));
         eyes(kind);
     };
@@ -1342,8 +1469,9 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         monk.skinPale = 0.9f;
         monk.eyes = L"grey_eye";
         monk.lashes = L"eyelashes01";
-        robed(K_MONK, monk, 0, Vec3());
-        eyes(K_MONK, kindDef(K_MONK).look.trim, 2.5f);
+        robed(K_MONK, monk, 0, Vec3(), {0.13f, 0.17f, 0.15f}, true,
+              [&](SkinnedMesh& m) { prop(m, K_MONK, PROP_BELL, {0.62f, 0.50f, 0.24f}, {0.30f, 0.19f, 0.10f}); });
+        eyes(K_MONK, kindDef(K_MONK).look.trim, 3.0f);
 
         PersonSpec conte = monk;   // il Conte, consumato dalla fame
         conte.build = buildOf(K_CONTE);
@@ -1352,7 +1480,10 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         conte.brows = L"eyebrow009";
         conte.hairTint = {1.5f, 1.5f, 1.5f};
         conte.hairPale = 1.0f;
-        robed(K_CONTE, conte, 0.20f, {0.42f, 0.40f, 0.38f});
+        robed(K_CONTE, conte, 0.22f, {0.62f, 0.60f, 0.56f}, {0.62f, 0.07f, 0.06f}, false, [&](SkinnedMesh& m) {
+            prop(m, K_CONTE, PROP_IRON_CROWN, {0.34f, 0.30f, 0.28f});
+            prop(m, K_CONTE, PROP_CHAINS, iron);
+        });
         eyes(K_CONTE, kindDef(K_CONTE).look.trim, 3.5f);
 
         PersonSpec galileo;
@@ -1364,7 +1495,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         galileo.brows = L"eyebrow001";
         galileo.eyes = L"brown_eye";
         galileo.lashes = L"eyelashes01";
-        robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair);
+        robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair, {0.085f, 0.072f, 0.11f});
 
         PersonSpec kinzica;
         kinzica.build = buildOf(K_KINZICA);
@@ -1376,14 +1507,18 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         kinzica.brows = L"eyebrow005";
         kinzica.eyes = L"grey_eye";
         kinzica.lashes = L"eyelashes01";
-        robed(K_KINZICA, kinzica, 0, Vec3());
+        robed(K_KINZICA, kinzica, 0, Vec3(), Vec3(), false, [&](SkinnedMesh& m) { prop(m, K_KINZICA, PROP_BRAID, {0.32f, 0.13f, 0.05f}); });
 
         PersonSpec washer = kinzica;   // la Lavandaia: livida, con l'acqua negli occhi
         washer.face = shapeOf(K_LAVANDAIA);
         washer.skinTint = {0.52f, 0.64f, 0.72f};
         washer.skinPale = 0.95f;
-        washer.hairTint = {0.20f, 0.24f, 0.28f};
-        robed(K_LAVANDAIA, washer, 0, Vec3());
+        washer.hairTint = {0.42f, 0.50f, 0.58f};
+        washer.brows = L"eyebrow006";
+        robed(K_LAVANDAIA, washer, 0, Vec3(), Vec3(), false, [&](SkinnedMesh& m) {
+            prop(m, K_LAVANDAIA, PROP_WASHING, Vec3());
+            prop(m, K_LAVANDAIA, PROP_KERCHIEF, {0.88f, 0.90f, 0.92f});
+        });
         eyes(K_LAVANDAIA, kindDef(K_LAVANDAIA).look.trim, 2.8f);
 
         PersonSpec ugolino;
@@ -1396,7 +1531,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ugolino.brows = L"eyebrow009";
         ugolino.eyes = L"grey_eye";
         ugolino.lashes = L"eyelashes01";
-        robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair);
+        robed(K_UGOLINO, ugolino, kindDef(K_UGOLINO).look.beard, kindDef(K_UGOLINO).look.hair, {0.45f, 0.12f, 0.09f});
     }
 
     // ---- La gente del laboratorio, com'era alle 21:16.
@@ -1423,8 +1558,8 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ghelardi.brows = L"eyebrow005";
         ghelardi.eyes = L"green_eye";
         ghelardi.lashes = L"eyelashes01";
-        ghelardi.hairTint = {1.9f, 1.9f, 1.9f};
-        ghelardi.hairPale = 1.0f;
+        ghelardi.hairTint = {0.62f, 0.60f, 0.62f};
+        ghelardi.hairPale = 0.15f;
         SkinnedMesh m = lib.person(ghelardi);
         CharacterLib::append(m, lib.coat(buildOf(K_GHELARDI), {1.55f, 1.58f, 1.60f}));
         gSculpted.add(K_GHELARDI, upload(m));
@@ -1474,7 +1609,8 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         bruno.eyes = L"grey_eye";
         bruno.lashes = L"eyelashes01";
         SkinnedMesh bm = lib.person(bruno);
-        CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.07f, bruno.face));
+        CharacterLib::append(bm, lib.beard(buildOf(K_BRUNO), {0.62f, 0.61f, 0.58f}, 0.012f, bruno.face));
+        prop(bm, K_BRUNO, PROP_CAP, {0.17f, 0.13f, 0.09f});
         gSculpted.add(K_BRUNO, upload(bm));
         eyes(K_BRUNO);
 
@@ -1486,11 +1622,12 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         ada.wear = {{L"female_elegantsuit01", {1.10f, 0.55f, 0.45f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
         ada.hair = L"ponytail01";
         ada.hairTint = {0.70f, 0.48f, 0.34f};
-        ada.brows = L"eyebrow005";
+        ada.brows = L"eyebrow001";
         ada.eyes = L"brown_eye";
         ada.lashes = L"eyelashes01";
         SkinnedMesh am = lib.person(ada);
         CharacterLib::append(am, lib.apron(buildOf(K_ADA), {0.82f, 0.80f, 0.74f}));
+        prop(am, K_ADA, PROP_KERCHIEF, {0.93f, 0.90f, 0.82f});
         gSculpted.add(K_ADA, upload(am));
         eyes(K_ADA);
 
@@ -1513,8 +1650,8 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         rosa.skin = female;
         rosa.skinTint = {0.90f, 0.78f, 0.70f};
         rosa.wear = {{L"female_elegantsuit01", {0.60f, 0.80f, 1.15f}}, {L"shoes02", {0.5f, 0.4f, 0.3f}}};
-        rosa.hair = L"short04";
-        rosa.hairTint = {2.6f, 2.6f, 2.6f};
+        rosa.hair = L"long01";
+        rosa.hairTint = {0.80f, 0.72f, 0.66f};
         rosa.hairPale = 1.0f;
         rosa.brows = L"eyebrow005";
         rosa.eyes = L"green_eye";

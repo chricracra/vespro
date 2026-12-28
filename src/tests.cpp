@@ -2750,6 +2750,18 @@ int runGallery(const std::wstring& dir) {
             r.present(false);
         }
     };
+    // Il primo piano segue la testa dov'e davvero: chi sta curvo o chino non resta fuori campo.
+    auto aimFace = [&](const Actor& a, float angle, float dist) {
+        const int index = &a == &g.player() ? 0 : 1;
+        const float s = kindDef(a.kind).scale;
+        for (const HeadSpot& h : g.cosmetics.heads) {
+            if (h.index != index) continue;
+            const float facing = yawOf(Vec3(h.ahead.x, 0, h.ahead.z));
+            g.photoEye = h.face + yawDir(facing + angle) * (dist * s) + Vec3(0, 0.04f * s, 0);
+            g.photoTarget = h.face + Vec3(0, -0.03f * s, 0);
+            return;
+        }
+    };
     // Controllo dello scheletro: le clip imposte, di fronte e di fianco (VESPRO_CLIP=nome,istante;...).
     wchar_t wanted[1024];
     if (GetEnvironmentVariableW(L"VESPRO_CLIP", wanted, 1024)) {
@@ -2789,8 +2801,22 @@ int runGallery(const std::wstring& dir) {
         settle(40);
         shot(L"p_" + wide(kindNames[k]));
         aim(a, 0.30f, 0.80f, 1.70f + lift, 1.66f + lift);
-        settle(4);
+        settle(1);
+        aimFace(a, 0.30f, 0.80f);
+        settle(3);
         shot(L"v_" + wide(kindNames[k]));
+    }
+    // Gli altri due Scordati (col primo fanno tre).
+    for (int v = 0; v < 2 && !GetEnvironmentVariableW(L"VESPRO_SOLO_AZIONI", nullptr, 0); v++) {
+        Actor& a = subject(K_HOLLOW);
+        a.home = v ? Vec3(0.7f, 0, 0.1f) : Vec3(0.5f, 0, 0);
+        const std::wstring name = L"scordato" + std::to_wstring(v + 2);
+        aim(a, 0.55f, 3.1f, 1.35f, 0.95f);
+        settle(40);
+        shot(L"p_" + name);
+        aimFace(a, 0.30f, 0.80f);
+        settle(3);
+        shot(L"v_" + name);
     }
     // Le pose in azione.
     struct Act {

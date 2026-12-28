@@ -33,6 +33,12 @@ Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza C
   https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)
   Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e
   visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.
+  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia e stivali (chars/clothes/rehmanpolanski_*)
+  di Rehman Polanski: pacchetto suits02 - CC0 1.0. Texture ridotte a 1024 px, quelle della tonaca rese grigie.
+
+Elmo cornuto (chars/clothes/culturalibre_warrior_helmet_02): di culturalibre, da un modello originale di Maria del Mar
+  Martinez - licenza CC BY (https://creativecommons.org/licenses/by/4.0/). Pacchetto MakeHuman hats04,
+  https://files.makehumancommunity.org/asset_packs/hats04/hats04_cc-by.zip ; texture ridotta, colore cambiato nel gioco.
 
 Camminata e corsa (cartella anim): CMU Graphics Lab Motion Capture Database, nella conversione BVH di Bruce Hahne
   (copia: https://github.com/una-dinosauria/cmu-mocap). walk.bvh = 07_01, run.bvh = 09_01. Uso libero; non rivendere i file di movimento in se'.

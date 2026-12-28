@@ -132,7 +132,7 @@ void Cloth::step(const Vec3& left, const Vec3& right, const Vec3& back, const Ve
     }
 }
 
-void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset) const {
+void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset, const Vec3* emblem) const {
     if (!ready) return;
     uint32_t base = (uint32_t)out.v.size();
     uint32_t col = packColor(tint);
@@ -152,6 +152,35 @@ void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset
         for (int i = 0; i + 1 < cols; i++) {
             uint32_t a = base + j * cols + i, b = a + 1, c = a + cols, d = c + 1;
             out.i.insert(out.i.end(), {a, b, d, a, d, c});
+        }
+    if (!emblem) return;
+    // La croce a otto punte segue il telo: appena sopra, su tutte e due le facce.
+    auto sample = [&](float u, float v) {
+        const float x = saturate(u) * (cols - 1), y = saturate(v) * (rows - 1);
+        const int i = std::min((int)x, cols - 2), j = std::min((int)y, rows - 2);
+        const float fx = x - i, fy = y - j;
+        return lerp3(lerp3(p[j * cols + i], p[j * cols + i + 1], fx), lerp3(p[(j + 1) * cols + i], p[(j + 1) * cols + i + 1], fx), fy);
+    };
+    const uint32_t ink = packColor(*emblem);
+    for (int arm = 0; arm < 4; arm++)
+        for (float face : {-1.0f, 1.0f}) {
+            constexpr int kU = 8, kV = 6;
+            const uint32_t first = (uint32_t)out.v.size();
+            for (int j = 0; j <= kV; j++)
+                for (int i = 0; i <= kU; i++) {
+                    const float side = (float)i / kU * 2 - 1, t = (float)j / kV;
+                    const float reach = t * (1.0f - 0.36f * (1.0f - std::fabs(side)) * t * t), sign = arm % 2 ? 1.0f : -1.0f;
+                    const float u = arm < 2 ? 0.5f + side * lerpf(0.035f, 0.17f, t) : 0.5f + sign * reach * 0.36f;
+                    const float v = arm < 2 ? 0.40f + sign * reach * 0.24f : 0.40f + side * lerpf(0.020f, 0.105f, t);
+                    const Vec3 at = sample(u, v);
+                    const Vec3 n = normalize(cross(sample(u + 0.06f, v) - sample(u - 0.06f, v), sample(u, v + 0.06f) - sample(u, v - 0.06f)));
+                    out.v.push_back({at + offset + n * (face * 0.012f), n * face, ink, {u - 0.5f, -v * height, 0}, {0, 0, 1}, m});
+                }
+            for (int j = 0; j < kV; j++)
+                for (int i = 0; i < kU; i++) {
+                    const uint32_t a = first + j * (kU + 1) + i, b = a + 1, c = a + kU + 1, d = c + 1;
+                    out.i.insert(out.i.end(), {a, b, d, a, d, c});
+                }
         }
 }
 

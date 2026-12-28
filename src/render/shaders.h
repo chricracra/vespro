@@ -922,7 +922,7 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
 
     // Ambiente quasi piatto e appena violaceo: le ombre restano leggibili e colorate.
     float3 amb = lerp(irradiance(N), irradiance(float3(0, 1, 0)), 0.65) * gAmbient.x * float3(0.92, 0.90, 1.22) * 1.3;
-    float shadow = smoothstep(0.30, 0.70, shadowSoft(wp, N, ign(pixel + gFlags.w * 5.588)));
+    float shadow = smoothstep(0.30, 0.70, shadowSoft(wp, N, 0.0));   // rotazione fissa: il taglio netto trasformerebbe il rumore in puntini
     float3 light = amb * ao;
     light += gSunColor.rgb * smoothstep(0.02, 0.14, dot(N, gSunDir.xyz)) * shadow * 0.75;
     int count = (int)gFlags.x;

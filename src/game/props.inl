@@ -314,13 +314,20 @@ void shackles(SkinnedMesh& out, const Measures& m, const Rig& rig, const Vec3& i
 }
 
 // Corona di ferro: le sbarre della torre della fame.
+float headRadius(const Measures& m, float angle, float y);
 void ironCrown(SkinnedMesh& out, const Measures& m, const Vec3& iron) {
     const Weights head = only(B_HEAD);
-    const float y = m.eye + 0.075f, rx = m.hh.x + 0.030f, rz = m.hh.z + 0.032f;
-    emit(out, torus({0, y, m.hc.z}, {1, 0, 0}, {0, 0, 1}, rx, rz, 0.015f, head), MAT_METAL, iron);
+    const float y = m.eye + 0.066f;
+    auto radius = [&](float a) { return headRadius(m, a, y) + 0.012f; };
+    std::vector<Vec3> ring;
+    for (int i = 0; i <= 48; i++) {
+        const float a = TAU * i / 48;
+        ring.push_back({std::sin(a) * radius(a), y, m.hc.z + std::cos(a) * radius(a)});
+    }
+    emit(out, tube(ring, std::vector<float>(ring.size(), 0.013f), 8, head), MAT_METAL, iron);
     for (int i = 0; i < 9; i++) {
         const float a = TAU * i / 9, h = i % 2 ? 0.105f : 0.175f;
-        const Vec3 from(std::sin(a) * rx, y, m.hc.z + std::cos(a) * rz), lean(std::sin(a) * 0.045f, h, std::cos(a) * 0.045f);
+        const Vec3 from(std::sin(a) * radius(a), y, m.hc.z + std::cos(a) * radius(a)), lean(std::sin(a) * 0.045f, h, std::cos(a) * 0.045f);
         emit(out, rod(from, from + lean, 0.015f, 0.002f, head, 6), MAT_METAL, iron);
         if (!(i % 2)) emit(out, ball(from + lean * 0.55f, 0.019f, head), MAT_METAL, iron);
     }
@@ -670,6 +677,29 @@ void curls(SkinnedMesh& out, const Measures& m, const Vec3& marble) {
     emit(out, s, MAT_MARBLE, marble);
 }
 
+// Il raggio della testa a una certa quota e in una certa direzione: cerchietti e corone ci si appoggiano.
+float headRadius(const Measures& m, float angle, float y) {
+    const Vec3 dir(std::sin(angle), 0, std::cos(angle));
+    float best = 0;
+    for (const Vec3& p : m.skin.p) {
+        const Vec3 d(p.x, 0, p.z - m.hc.z);
+        const float along = dot(d, dir);
+        if (std::fabs(p.y - y) < 0.012f && along > best && length(d - dir * along) < 0.018f) best = along;
+    }
+    return best > 0 ? best : m.hh.x;
+}
+
+// La gorgiera a cannoncini, bassa sul collo.
+void ruff(SkinnedMesh& out, const Measures& m, const Vec3& linen) {
+    const float y = m.shoulder + 0.062f;
+    Surf s = lathe({0, 0, -0.004f}, {{0.062f, y - 0.014f}, {0.100f, y - 0.026f}, {0.128f, y - 0.006f}, {0.108f, y + 0.020f}, {0.062f, y + 0.008f}},
+                   120, only(B_TORSO), [](const Vec3& p, float a, int i) {
+                       const float k = i == 2 ? 1.0f + 0.11f * std::fabs(std::sin(a * 15.0f)) : 1.0f + 0.05f * std::fabs(std::sin(a * 15.0f));
+                       return Vec3(p.x * k, p.y + (i == 2 ? 0.010f * std::sin(a * 30.0f) : 0.0f), p.z * k);
+                   });
+    emit(out, s, MAT_CLOTH, linen);
+}
+
 // La lunga treccia di Kinzica sul petto, e il cerchietto d'oro.
 void braid(SkinnedMesh& out, const Measures& m, const Vec3& hair) {
     const Weights torso = only(B_TORSO), head = only(B_HEAD);
@@ -689,9 +719,14 @@ void braid(SkinnedMesh& out, const Measures& m, const Vec3& hair) {
     }
     emit(out, torus(spine.back(), {1, 0, 0}, {0, 0, 1}, 0.014f, 0.014f, 0.007f, torso, 12), MAT_METAL, gold);
     emit(out, tube({spine.back(), spine.back() + Vec3(0, -0.11f, 0.004f)}, {0.016f, 0.002f}, 7, torso), MAT_WOOL, hair, TINT_HAIR);
-    emit(out, torus({0, m.eye + 0.072f, m.hc.z}, {1, 0, 0}, normalize(Vec3(0, -0.22f, 1)), m.hh.x + 0.016f, m.hh.z + 0.022f, 0.0065f, head, 40),
-         MAT_METAL, gold);
-    emit(out, ball({0, m.eye + 0.047f, m.hc.z + m.hh.z + 0.020f}, 0.013f, head), MAT_STEEL, {0.85f, 0.05f, 0.08f});
+    std::vector<Vec3> ring;
+    for (int i = 0; i <= 48; i++) {
+        const float a = TAU * i / 48, y = m.eye + 0.066f - 0.016f * std::cos(a);
+        const float r = headRadius(m, a, y) + 0.012f;
+        ring.push_back({std::sin(a) * r, y, m.hc.z + std::cos(a) * r});
+    }
+    emit(out, tube(ring, std::vector<float>(ring.size(), 0.0055f), 7, head), MAT_METAL, gold);
+    emit(out, ball(ring[0] + Vec3(0, 0, 0.004f), 0.012f, head), MAT_STEEL, {0.85f, 0.05f, 0.08f});
 }
 
 // Il fazzoletto annodato dietro la nuca.
@@ -702,10 +737,10 @@ void kerchief(SkinnedMesh& out, const Measures& m, const Vec3& cloth) {
         return minf(w[B_HEAD] - 0.45f, p.y - low);
     });
     if (s.tri.empty()) return;
-    shell(s, 0.032f, 9);
+    shell(s, 0.030f, 22);
     for (Weights& w : s.w) w = head;
     emit(out, s, MAT_CLOTH, cloth);
-    rim(out, s, 0.010f, 0.008f, MAT_CLOTH, cloth * 0.75f);
+    rim(out, s, 0.016f, 0.014f, MAT_CLOTH, cloth * 0.82f);
     const Vec3 knot(0, m.eye - 0.035f, m.hc.z - m.hh.z - 0.040f);
     emit(out, ball(knot, 0.034f, head), MAT_CLOTH, cloth * 0.9f);
     for (float side : {-1.0f, 1.0f}) {
@@ -743,6 +778,7 @@ SkinnedMesh CharacterLib::prop(Gear what, Build build, FaceShape face, const Vec
     case PROP_CURLS: curls(out, m, colour); break;
     case PROP_BRAID: braid(out, m, colour); break;
     case PROP_KERCHIEF: kerchief(out, m, colour); break;
+    case PROP_RUFF: ruff(out, m, colour); break;
     }
     return out;
 }

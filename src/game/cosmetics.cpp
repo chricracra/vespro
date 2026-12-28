@@ -79,7 +79,7 @@ void Cloth::step(const Vec3& left, const Vec3& right, const Vec3& back, const Ve
     auto rowWidth = [&](int j) { return lerpf(topWidth, bottomWidth, (float)j / (rows - 1)); };
     auto pin = [&](int i) { return lerp3(left, right, (float)i / (cols - 1)); };
     // Prima volta o teletrasporto: stoffa distesa dietro le spalle.
-    if (!ready || length(p[cols / 2] - pin(cols / 2)) > 1.5f) {
+    if (!ready || length(p[cols / 2] - pin(cols / 2)) > 1.5f || dot(side, facing) < 0.8f) {
         for (int j = 0; j < rows; j++)
             for (int i = 0; i < cols; i++) {
                 float u = (float)i / (cols - 1) - 0.5f;
@@ -88,6 +88,7 @@ void Cloth::step(const Vec3& left, const Vec3& right, const Vec3& back, const Ve
         prev = p;
         ready = true;
     }
+    facing = side;
     for (int j = 1; j < rows; j++)
         for (int i = 0; i < cols; i++) {
             size_t k = (size_t)j * cols + i;
@@ -119,6 +120,7 @@ void Cloth::step(const Vec3& left, const Vec3& right, const Vec3& back, const Ve
             for (int j = 1; j < rows; j++)
                 for (int i = 0; i < cols; i++) {
                     Vec3& q = p[(size_t)j * cols + i];
+                    const Vec3 before = q;
                     for (int c = 0; c < capCount; c++) pushOut(q, caps[c]);
                     if (torso) {   // resta dietro la schiena
                         Vec3 l = transformPoint(q, inv);
@@ -128,11 +130,18 @@ void Cloth::step(const Vec3& left, const Vec3& right, const Vec3& back, const Ve
                         }
                     }
                     if (q.y < floorY + 0.03f) q.y = floorY + 0.03f;
+                    prev[(size_t)j * cols + i] += (q - before) * 0.9f;   // chi viene spinto fuori non ne esce lanciato
                 }
+    }
+    // E comunque nessun punto del telo corre piu di cosi.
+    for (size_t k = cols; k < p.size(); k++) {
+        const Vec3 v = p[k] - prev[k];
+        const float l = length(v), most = 0.045f;
+        if (l > most) prev[k] = p[k] - v * (most / l);
     }
 }
 
-void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset, const Vec3* emblem) const {
+void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset, const Vec3* emblem, bool pisan) const {
     if (!ready) return;
     uint32_t base = (uint32_t)out.v.size();
     uint32_t col = packColor(tint);
@@ -154,7 +163,7 @@ void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset
             out.i.insert(out.i.end(), {a, b, d, a, d, c});
         }
     if (!emblem) return;
-    // La croce a otto punte segue il telo: appena sopra, su tutte e due le facce.
+    // La croce segue il telo: appena sopra, su tutte e due le facce.
     auto sample = [&](float u, float v) {
         const float x = saturate(u) * (cols - 1), y = saturate(v) * (rows - 1);
         const int i = std::min((int)x, cols - 2), j = std::min((int)y, rows - 2);
@@ -162,28 +171,41 @@ void Cloth::build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset
         return lerp3(lerp3(p[j * cols + i], p[j * cols + i + 1], fx), lerp3(p[(j + 1) * cols + i], p[(j + 1) * cols + i + 1], fx), fy);
     };
     const uint32_t ink = packColor(*emblem);
-    for (int arm = 0; arm < 4; arm++)
+    // Un pezzo di stoffa cucito: 'map' porta (s, t) fra 0 e 1 nelle coordinate del mantello.
+    auto patch = [&](int nu, int nv, auto&& map) {
         for (float face : {-1.0f, 1.0f}) {
-            constexpr int kU = 8, kV = 6;
             const uint32_t first = (uint32_t)out.v.size();
-            for (int j = 0; j <= kV; j++)
-                for (int i = 0; i <= kU; i++) {
-                    const float side = (float)i / kU * 2 - 1, t = (float)j / kV;
-                    const float reach = t * (1.0f - 0.36f * (1.0f - std::fabs(side)) * t * t), sign = arm % 2 ? 1.0f : -1.0f;
-                    const float u = arm < 2 ? 0.5f + side * lerpf(0.035f, 0.17f, t) : 0.5f + sign * reach * 0.36f;
-                    const float v = arm < 2 ? 0.40f + sign * reach * 0.24f : 0.40f + side * lerpf(0.020f, 0.105f, t);
+            for (int j = 0; j <= nv; j++)
+                for (int i = 0; i <= nu; i++) {
+                    float u = 0, v = 0;
+                    map((float)i / nu, (float)j / nv, u, v);
                     const Vec3 at = sample(u, v);
                     const Vec3 n = normalize(cross(sample(u + 0.06f, v) - sample(u - 0.06f, v), sample(u, v + 0.06f) - sample(u, v - 0.06f)));
                     out.v.push_back({at + offset + n * (face * 0.012f), n * face, ink, {u - 0.5f, -v * height, 0}, {0, 0, 1}, m});
                 }
-            for (int j = 0; j < kV; j++)
-                for (int i = 0; i < kU; i++) {
-                    const uint32_t a = first + j * (kU + 1) + i, b = a + 1, c = a + kU + 1, d = c + 1;
+            for (int j = 0; j < nv; j++)
+                for (int i = 0; i < nu; i++) {
+                    const uint32_t a = first + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
                     out.i.insert(out.i.end(), {a, b, d, a, d, c});
                 }
         }
+    };
+    const float notch = pisan ? 0.0f : 0.36f;
+    for (int arm = 0; arm < 4; arm++)
+        patch(8, 6, [&](float s, float t, float& u, float& v) {
+            const float side = s * 2 - 1, reach = t * (1.0f - notch * (1.0f - std::fabs(side)) * t * t), sign = arm % 2 ? 1.0f : -1.0f;
+            u = arm < 2 ? 0.5f + side * lerpf(0.035f, pisan ? 0.13f : 0.17f, t) : 0.5f + sign * reach * (pisan ? 0.30f : 0.36f);
+            v = arm < 2 ? 0.40f + sign * reach * (pisan ? 0.20f : 0.24f) : 0.40f + side * lerpf(0.020f, pisan ? 0.080f : 0.105f, t);
+        });
+    if (!pisan) return;
+    static const float balls[12][2] = {{0, -0.245f}, {0, 0.245f}, {-0.375f, 0}, {0.375f, 0}, {-0.17f, -0.215f}, {0.17f, -0.215f},
+                                       {-0.17f, 0.215f}, {0.17f, 0.215f}, {-0.315f, -0.095f}, {-0.315f, 0.095f}, {0.315f, -0.095f}, {0.315f, 0.095f}};
+    for (const auto& ball : balls)
+        patch(10, 2, [&](float s, float t, float& u, float& v) {
+            u = 0.5f + ball[0] + std::cos(s * TAU) * 0.042f * t;
+            v = 0.40f + ball[1] + std::sin(s * TAU) * 0.024f * t;
+        });
 }
-
 // ---------------------------------------------------------------- Corpi
 
 void Ragdoll::start(const Skeleton& k, float actorScale, const Vec3& velocity) {

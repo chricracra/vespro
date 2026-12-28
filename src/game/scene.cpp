@@ -511,8 +511,8 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     }
     }   // fine del corpo a pezzi
 
-    if (a.kind == K_GALILEO) {   // gorgiera bianca e la lampada del Duomo nella mano sinistra
-        part(MESH_CYL, k.torso, {0, 0.625f, 0.005f}, {0.27f, 0.04f, 0.26f}, {0.92f, 0.90f, 0.86f}, MAT_CLOTH);
+    if (a.kind == K_GALILEO) {   // gorgiera bianca (se non ha quella a cannoncini) e la lampada del Duomo nella mano sinistra
+        if (skin < 0) part(MESH_CYL, k.torso, {0, 0.625f, 0.005f}, {0.27f, 0.04f, 0.26f}, {0.92f, 0.90f, 0.86f}, MAT_CLOTH);
         part(MESH_CYL, k.handL, {0, -0.09f, 0.02f}, {0.02f, 0.14f, 0.02f}, kBronze, MAT_GOLD);
         part(MESH_CYL, k.handL, {0, -0.17f, 0.02f}, {0.17f, 0.035f, 0.17f}, kBronze, MAT_GOLD);
         part(MESH_CYL, k.handL, {0, -0.33f, 0.02f}, {0.14f, 0.03f, 0.14f}, kBronze, MAT_GOLD);
@@ -566,7 +566,7 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
         mesh.i.clear();
         static const Vec3 white(1.0f, 0.98f, 0.90f), red(0.68f, 0.02f, 0.015f);
         const Vec3* cross_ = veil || skin < 0 ? nullptr : a.kind == K_PLAYER ? &white : a.kind == K_KNIGHT ? &red : nullptr;
-        cloth.build(mesh, cloth_, MAT_CLOTH, cloth.ready ? (left + right) * 0.5f - cloth.anchor : Vec3(), cross_);
+        cloth.build(mesh, cloth_, MAT_CLOTH, cloth.ready ? (left + right) * 0.5f - cloth.anchor : Vec3(), cross_, a.kind == K_PLAYER);
         r.dynamicMesh(mesh);
     }
     if (L.shield) {
@@ -1392,7 +1392,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         s.eyes = L"grey_eye";
         s.lashes = L"eyelashes01";
         CharacterLib::append(m, lib.person(s));
-        CharacterLib::append(m, lib.hood(buildOf(K_KINZICA_LOST), kindDef(K_KINZICA_LOST).look.cloth));
+        CharacterLib::append(m, lib.hood(buildOf(K_KINZICA_LOST), kindDef(K_KINZICA_LOST).look.cloth, shapeOf(K_KINZICA_LOST)));
         prop(m, K_KINZICA_LOST, PROP_RAGS, {0.20f, 0.07f, 0.04f}, {1, 1, 1});
         gSculpted.add(K_KINZICA_LOST, upload(m));
         eyes(K_KINZICA_LOST, kindDef(K_KINZICA_LOST).look.trim, 2.0f);
@@ -1411,16 +1411,20 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     s.eyes = L"grey_eye";
     s.lashes = L"eyelashes01";
     const Vec3 rotten(0.17f, 0.13f, 0.09f);   // i calzoni sporchi, qualunque fossero
+    auto faded = [](Worn w) {   // il colore se n'e andato con la memoria
+        w.pale = 0.92f;
+        return w;
+    };
     {   // Il primo col cappuccio e la mantellina sfrangiata.
-        s.wear = {{L"male_worksuit01", {0.62f, 0.56f, 0.50f}, rotten}, {L"shoes01", {0.5f, 0.45f, 0.4f}}};
+        s.wear = {faded({L"male_worksuit01", {0.62f, 0.56f, 0.50f}, rotten}), {L"shoes01", {0.5f, 0.45f, 0.4f}}};
         s.hair = nullptr;
         SkinnedMesh m = lib.person(s);
-        CharacterLib::append(m, lib.hood(buildOf(K_HOLLOW), {0.17f, 0.12f, 0.08f}));
+        CharacterLib::append(m, lib.hood(buildOf(K_HOLLOW), {0.17f, 0.12f, 0.08f}, shapeOf(K_HOLLOW)));
         prop(m, K_HOLLOW, PROP_RAGS, {0.19f, 0.15f, 0.11f});
         gSculpted.add(K_HOLLOW, upload(m));
     }
     {   // Il secondo coperto dei lumini della Luminara, colati addosso.
-        s.wear = {{L"male_casualsuit03", {0.55f, 0.50f, 0.48f}, rotten}, {L"shoes02", {0.5f, 0.45f, 0.4f}}};
+        s.wear = {faded({L"male_casualsuit03", {0.55f, 0.50f, 0.48f}, rotten}), {L"shoes02", {0.5f, 0.45f, 0.4f}}};
         s.hair = nullptr;
         SkinnedMesh m = lib.person(s);
         prop(m, K_HOLLOW, PROP_RAGS, {0.11f, 0.10f, 0.12f});
@@ -1430,7 +1434,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     }
     {   // Il terzo senza piu un volto: una maschera bianca.
         s.skin = young;
-        s.wear = {{L"male_casualsuit05", {0.60f, 0.52f, 0.46f}, rotten}, {L"shoes04", {0.5f, 0.45f, 0.4f}}};
+        s.wear = {faded({L"male_casualsuit05", {0.60f, 0.52f, 0.46f}, rotten}), {L"shoes04", {0.5f, 0.45f, 0.4f}}};
         s.hair = L"short01";
         SkinnedMesh m = lib.person(s);
         prop(m, K_HOLLOW, PROP_MASK, {1.55f, 1.50f, 1.38f});
@@ -1495,7 +1499,8 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         galileo.brows = L"eyebrow001";
         galileo.eyes = L"brown_eye";
         galileo.lashes = L"eyelashes01";
-        robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair, {0.085f, 0.072f, 0.11f});
+        robed(K_GALILEO, galileo, kindDef(K_GALILEO).look.beard, kindDef(K_GALILEO).look.hair, {0.085f, 0.072f, 0.11f}, false,
+              [&](SkinnedMesh& m) { prop(m, K_GALILEO, PROP_RUFF, {1.05f, 1.02f, 0.96f}); });
 
         PersonSpec kinzica;
         kinzica.build = buildOf(K_KINZICA);

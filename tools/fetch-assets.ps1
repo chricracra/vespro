@@ -256,8 +256,7 @@ $community = @(
     @{ pack = 'suits02'; file = 'suits02_cc0'; sha = '437F4D7AB92B698C1FB1047E7D62B22C11F195B2473E936118661DC8E6B7EB7A'; assets = @(
         @{ name = 'donitz_monk_robe'; obj = 'Monks_Robe.obj'; diffuse = 'robe_brown__diffuse.png'; normal = 'robe__normal_gl.png'; grey = $true },
         @{ name = 'donitz_monk_robe_hood'; obj = 'Monks_Hood.obj'; diffuse = 'robe_brown__diffuse.png'; normal = 'robe__normal_gl.png'; grey = $true },
-        @{ name = 'rehmanpolanski_viking_tunic'; obj = 'tunicviking.obj'; diffuse = 'TUNIC_Viking.png' },
-        @{ name = 'rehmanpolanski_viking_boots'; obj = 'bootsviking.obj'; diffuse = 'BootsViking.png' }) },
+        @{ name = 'rehmanpolanski_viking_tunic'; obj = 'tunicviking.obj'; diffuse = 'TUNIC_Viking.png' }) },
     @{ pack = 'hats04'; file = 'hats04_cc-by'; sha = '7BADD55CE80DF6ED2528CC9C95BD2843EE5721B33ECA15BF503C120ECBFBE2DC'; assets = @(
         @{ name = 'culturalibre_warrior_helmet_02'; obj = 'warrior_helmet_02.obj'; diffuse = 'helmet.png' }) }
 )
@@ -320,7 +319,7 @@ $lines += @(
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
     "  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e",
     "  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.",
-    "  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia e stivali (chars/clothes/rehmanpolanski_*)",
+    "  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia (chars/clothes/rehmanpolanski_*)",
     "  di Rehman Polanski: pacchetto suits02 - CC0 1.0. Texture ridotte a 1024 px, quelle della tonaca rese grigie.",
     "",
     "Elmo cornuto (chars/clothes/culturalibre_warrior_helmet_02): di culturalibre, da un modello originale di Maria del Mar",

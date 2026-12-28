@@ -16,6 +16,7 @@ struct Cloth {
     float topWidth = 0, bottomWidth = 0, height = 0;
     std::vector<Vec3> p, prev;
     Vec3 anchor;            // punto di aggancio all'ultimo passo
+    Vec3 facing;            // l'asse delle spalle all'ultimo passo
     bool ready = false;
 
     void init(int columns, int lines, float top, float bottom, float length);
@@ -23,8 +24,10 @@ struct Cloth {
     void step(const Vec3& left, const Vec3& right, const Vec3& back, const Vec3& wind, const Capsule* caps, int capCount,
               const Mat4* torso, float floorY);
     // 'offset' segue il corpo nei fotogrammi fra un passo e l'altro.
-    // 'cross': il colore della croce cucita sul mantello (nessuna se nullo).
-    void build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset = Vec3(), const Vec3* cross = nullptr) const;
+    // 'cross': il colore della croce cucita sul mantello (nessuna se nullo); pisan: con le tre palle a ogni punta,
+    // altrimenti a otto punte.
+    void build(MeshData& out, const Vec3& tint, MatId mat, const Vec3& offset = Vec3(), const Vec3* cross = nullptr,
+               bool pisan = false) const;
 };
 
 struct Ragdoll {

@@ -2450,7 +2450,8 @@ int runCity(const std::wstring& dir, float every) {
             int placed = 0;
             for (size_t i = 1; i < g.actors.size() && placed < 30; i++, placed++) {
                 Actor& a = g.actors[i];
-                a = makeActor((Kind)(1 + placed % (K_COUNT - 1)), {}, -0.7f + PI);
+                a = makeActor(placed % 4 == 0 ? K_HOLLOW : (Kind)(1 + placed % (K_COUNT - 1)), {}, -0.7f + PI);
+                if (placed % 4 == 0) a.home = Vec3(0.5f, 0, 0);   // gli Scordati coi lumini accesi: la variante che costa di piu
                 a.pos = a.prevPos = at + ahead * (3.0f + (placed / 6) * 1.8f) + side * ((placed % 6 - 2.5f) * 1.5f);
                 a.active = true;
             }
@@ -2863,6 +2864,12 @@ int runGallery(const std::wstring& dir) {
         {"34_campione_pestone", K_CAMPIONE, ST_ATTACK, 4, 0.9f, 0, 0, false},
         {"35_campione_balzo", K_CAMPIONE, ST_ATTACK, 5, 0.9f, 0, 0, false},
         {"36_pendente_due_mani", K_PENDENTE, ST_ATTACK, 0, 1.0f, 0.6f, 0, false},
+        {"37_campione_caduta", K_CAMPIONE, ST_DEAD, -1, 2.6f, 0, 0, false},
+        {"38_pendente_caduta", K_PENDENTE, ST_DEAD, -1, 2.6f, 0, 0, false},
+        {"39_capitano_caduta", K_CAPITANO, ST_DEAD, -1, 2.6f, 0, 0, false},
+        {"40_colosso_caduta", K_BRUTE, ST_DEAD, -1, 2.6f, 0, 0, false},
+        {"41_campanaro_caduta", K_MONK, ST_DEAD, -1, 2.6f, 0, 0, false},
+        {"42_scordato_caduta", K_HOLLOW, ST_DEAD, -1, 2.6f, 0, 0, false},
     };
     for (const Act& act : acts) {
         Actor& a = subject(act.kind);
@@ -2898,6 +2905,16 @@ int runGallery(const std::wstring& dir) {
             a.t = until;
         }
         shot(L"a_" + wide(act.name));
+    }
+    // Elia di spalle, alla distanza da cui lo si vede giocando.
+    for (int moving = 0; moving < 2; moving++) {
+        Actor& a = subject(K_PLAYER);
+        aim(a, PI, 4.2f, 2.45f, 1.10f);
+        settle(30);
+        a.speed = moving ? 4.5f : 0.0f;
+        a.walkPhase = 1.1f;
+        settle(24);
+        shot(moving ? L"g_spalle_corsa" : L"g_spalle_fermo");
     }
     r.shutdown();
     window.destroy();

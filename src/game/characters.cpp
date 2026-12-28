@@ -1066,7 +1066,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
         int metal = -1;
         Vec3 outer;
         bool skirt = false;
-        float squeeze = 0;
+        float squeeze = 0, pale = 0;
     };
     std::vector<Piece> pieces;
     auto exists = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
@@ -1093,6 +1093,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             added.outer = worn.outer;
             added.skirt = worn.skirt;
             added.squeeze = worn.squeeze;
+            added.pale = worn.pale;
             if (worn.metal >= 0) added.texture.clear(), added.normal.clear(), added.moves = false;
         }
     }
@@ -1198,7 +1199,7 @@ SkinnedMesh CharacterLib::person(const PersonSpec& spec) const {
             }
         const size_t firstVertex = out.v.size();
         addTextured(out, p, w, proxy.obj.tri, proxy.obj.vt, piece.tint, piece.slot, piece.texture, piece.normal, piece.cutout,
-                    piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : 0.0f, piece.slot == TINT_CLOTH ? spec.grime : 0.0f,
+                    piece.rough, piece.slot == TINT_HAIR && spec.hairPale > 0 ? 1.0f + spec.hairPale : piece.pale, piece.slot == TINT_CLOTH ? spec.grime : 0.0f,
                     moves, offsets);
         if (piece.metal >= 0)
             for (size_t i = firstVertex; i < out.v.size(); i++) {
@@ -1670,7 +1671,7 @@ void strands(SkinnedMesh& out, const Surf& roots, int count, const Vec3& colour,
 void beardShell(SkinnedMesh& out, const Surf& skin, const Vec3& head, float eyeY, const Vec3& colour, float length_) {
     const float mouth = eyeY - 0.068f, chin = eyeY - 0.118f;
     Surf jaw = clip(skin, [&](const Vec3& p, const Weights& w) {
-        const float lips = std::fabs(p.x) < 0.030f ? mouth - 0.010f - p.y : mouth + 0.006f - p.y;
+        const float lips = std::fabs(p.x) < 0.032f ? mouth - 0.019f - p.y : mouth + 0.001f - p.y;
         return minf(minf(w[B_HEAD] - 0.45f, lips), minf(p.y - (chin - 0.022f), p.z - (head.z + 0.004f)));
     });
     // Il corpo della barba e un volume pieno: la mascella ispessita e tirata giu verso la punta.
@@ -1693,11 +1694,12 @@ void beardShell(SkinnedMesh& out, const Surf& skin, const Vec3& head, float eyeY
     };
     strands(out, body_, 620, colour, 0.0018f, fall);
     strands(out, body_, 300, colour * 2.0f, 0.0012f, fall);
+    // I baffi stanno sopra il labbro e scendono ai lati: la bocca resta in vista.
     Surf lip = clip(skin, [&](const Vec3& p, const Weights& w) {
-        return minf(minf(w[B_HEAD] - 0.45f, minf(p.y - mouth - 0.004f, mouth + 0.017f - p.y)),
-                    minf(0.030f - std::fabs(p.x), p.z - (head.z + 0.05f)));
+        return minf(minf(w[B_HEAD] - 0.45f, minf(p.y - mouth - 0.012f, mouth + 0.021f - p.y)),
+                    minf(0.026f - std::fabs(p.x), p.z - (head.z + 0.05f)));
     });
-    strands(out, lip, 260, colour, 0.0018f, [](const Vec3& r) { return Vec3(r.x >= 0 ? 0.022f : -0.022f, -0.016f, 0.0f); });
+    strands(out, lip, 150, colour, 0.0015f, [](const Vec3& r) { return Vec3(r.x >= 0 ? 0.026f : -0.026f, -0.009f, -0.002f); });
 }
 
 // Cappuccio: cala dalla sommita, lascia libero il viso e si appoggia sulle spalle.
@@ -1785,9 +1787,9 @@ SkinnedMesh CharacterLib::coat(Build build, const Vec3& colour) const {
     return out;
 }
 
-SkinnedMesh CharacterLib::hood(Build build, const Vec3& colour) const {
+SkinnedMesh CharacterLib::hood(Build build, const Vec3& colour, FaceShape face) const {
     SkinnedMesh out;
-    const BodyData* b = body(build);
+    const BodyData* b = body(build, face);
     if (b) hoodShell(out, b->head, b->headHalf, colour);
     return out;
 }

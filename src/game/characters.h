@@ -34,6 +34,7 @@ struct Worn {
     Vec3 outer = Vec3(0, 0, 0);    // con metal: colore di cio che sporge molto dalla testa (le corna)
     bool skirt = false;            // sotto la vita segue le gambe come una gonna
     float squeeze = 0;             // stringe il busto, perche non buchi la corazza che ci va sopra
+    float pale = 0;                // quanto e scolorito (0..1): i vestiti di chi si e scordato
 };
 
 // Quanta pelle disegnare: sotto armature e tonache resta solo quella scoperta.
@@ -42,7 +43,7 @@ enum SkinParts { SKIN_ALL, SKIN_HEAD_HANDS, SKIN_HEAD, SKIN_NONE };
 // Cio che si indossa o si porta addosso e distingue un nemico o un personaggio (vedi props.inl).
 enum Gear {
     PROP_MORION, PROP_PLUME, PROP_CREST, PROP_BANNER, PROP_TARGE, PROP_CLOCK, PROP_CHAINS, PROP_IRON_CROWN, PROP_BELL,
-    PROP_RUINS, PROP_WINGS, PROP_DRAPE, PROP_WASHING, PROP_RAGS, PROP_CANDLES, PROP_MASK, PROP_CAP, PROP_CURLS, PROP_BRAID, PROP_KERCHIEF
+    PROP_RUINS, PROP_WINGS, PROP_DRAPE, PROP_WASHING, PROP_RAGS, PROP_CANDLES, PROP_MASK, PROP_CAP, PROP_CURLS, PROP_BRAID, PROP_KERCHIEF, PROP_RUFF
 };
 // Il punto di una fiammella, nella posa di riposo, e l'osso che la porta.
 struct Tip {
@@ -87,7 +88,7 @@ public:
     SkinnedMesh knight(const Look& look, const ArmorStyle& style = ArmorStyle()) const;
     SkinnedMesh robe(const Look& look, Build build) const;     // tonaca (senza testa ne mani)
     SkinnedMesh coat(Build build, const Vec3& colour) const;   // camice aperto
-    SkinnedMesh hood(Build build, const Vec3& colour) const;   // cappuccio
+    SkinnedMesh hood(Build build, const Vec3& colour, FaceShape face = SHAPE_PLAIN) const;   // cappuccio
     SkinnedMesh statue(const Look& look) const;                // Colosso di marmo
     SkinnedMesh dress(Build build, const Vec3& colour, const Vec3& trim) const;   // vestito estivo al ginocchio
     SkinnedMesh apron(Build build, const Vec3& colour) const;  // grembiule

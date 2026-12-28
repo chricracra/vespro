@@ -61,7 +61,10 @@ public:
             auto bare = [&](float u, float half, bool ground) {
                 if (u - half < 0.15f || u + half > f.len - 0.15f) return false;
                 for (const Front::Hole& h : f.holes)
-                    if ((h.row == 0) == ground && u + half > h.u0 - 0.12f && u - half < h.u1 + 0.12f) return false;
+                {
+                    const bool relevant = (h.row == 0) == ground || (!ground && h.v1 > f.height - 4.2f);   // l'edera scende fino li
+                    if (relevant && u + half > h.u0 - 0.12f && u - half < h.u1 + 0.12f) return false;
+                }
                 return true;
             };
             if (f.height > 6.5f && f.len > 3.0f && rng.f() < 0.13f)

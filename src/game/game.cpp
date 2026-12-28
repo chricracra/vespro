@@ -982,8 +982,21 @@ Camera Game::makeCamera(float alpha, float dt) {
             c.target = labTarget;
             c.eye = labTarget + labEyeDir * lerpf(near_, far_, k) + Vec3(0, high + rise * k, 0);
             if (!world.openEye(c.eye)) c.eye = labTarget + labEyeDir + Vec3(0, high + rise * k, 0);
+        } else if (s.anchor == INTRO_ELIA) {
+            // Il risveglio di profilo: Elia a terra e Galileo accanto, nessuno dei due davanti all'altro.
+            if (labShot != introShot) {
+                const Vec3 me = actors[0].pos, him = world.galileoSpot[0];
+                const std::vector<Vec3> who = {me + Vec3(0, 1.0f, 0), me + Vec3(0, 0.35f, 0), him + Vec3(0, 1.65f, 0), him + Vec3(0, 0.8f, 0)};
+                labShot = introShot;
+                labTarget = (me + him) * 0.5f + Vec3(0, 0.8f, 0);
+                const Vec3 eye = world.frameShot(labTarget, who, yawOf(yawRight(yawOf(him - me))), 4.0f, 0.55f, {});
+                labEyeDir = eye - labTarget - Vec3(0, 0.55f, 0);
+            }
+            c.target = labTarget;
+            c.eye = labTarget + labEyeDir * lerpf(0.92f, 1.12f, k) + Vec3(0, 0.55f + 0.35f * k, 0);
+            if (!world.openEye(c.eye)) c.eye = labTarget + labEyeDir + Vec3(0, 0.55f, 0);
         } else {
-            const Vec3 base = s.anchor == INTRO_TOWER ? world.towerBase : s.anchor == INTRO_ELIA ? actors[0].pos : Vec3();
+            const Vec3 base = s.anchor == INTRO_TOWER ? world.towerBase : Vec3();
             c.eye = base + lerp3(s.eyeA, s.eyeB, k);
             c.target = base + lerp3(s.targetA, s.targetB, k);
         }

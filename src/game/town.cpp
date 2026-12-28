@@ -948,6 +948,8 @@ struct Town {
                     if (!arcade && m.kind == 0) {
                         Front front{e.a, e.dir, e.n, e.len, s.height, e.lungarno, {}};
                         for (const Opening& o : list) front.holes.push_back({o.u0, o.u1, o.v0, o.v1, o.type, o.row});
+                        // i voltoni sono passaggi: niente manifesti nel vuoto e niente oggetti davanti
+                        for (const auto& gap : gaps) front.holes.push_back({gap.first, gap.second, 0.0f, passH, OP_DOOR, 0});
                         b.fronts.push_back(front);
                     }
                     if (e.lungarno) farLumini(e, list);

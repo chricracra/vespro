@@ -124,7 +124,7 @@ dialoghi e nelle scene iniziali. I testi per generarli sono in
 [`docs\PROMPT_IMMAGINI.md`](docs/PROMPT_IMMAGINI.md).
 
 **Prestazioni:** su una RTX 3070 a 2560×1440, in stile cartone, un fotogramma richiede circa 6,3–6,5 ms
-(misurato con `--tempi`, con il V-Sync a 160 Hz). La geometria della città occupa circa 1 GB di memoria
+(misurato con `--tempi`, con il V-Sync a 160 Hz). La geometria della città occupa circa 1,6 GB di memoria
 video.
 
 Se il gioco va a scatti, in ordine: **Risoluzione 3D** più bassa, **Ombre** Medie, **Erba** Rada,

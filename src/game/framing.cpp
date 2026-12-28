@@ -34,7 +34,7 @@ Vec3 World::frameShot(const Vec3& target, const std::vector<Vec3>& subjects, flo
     static const float turns[] = {0, 0.25f, -0.25f, 0.5f, -0.5f, 0.8f, -0.8f, 1.15f, -1.15f, 1.55f, -1.55f, 2.1f, -2.1f, 2.7f, -2.7f, PI};
     Vec3 best = target + Vec3(0, 2.6f, 0) - yawDir(yaw) * 0.2f;
     float bestScore = -1e9f;
-    for (float far_ : {1.0f, 0.82f, 1.2f, 0.62f})
+    for (float far_ : {1.0f, 0.82f, 1.2f, 0.62f, 1.55f})   // piu indietro, se da vicino ci si copre
         for (float turn : turns) {
             const Vec3 eye = target + yawDir(yaw + turn) * (dist * far_) + Vec3(0, height, 0);
             if (!openEye(eye)) continue;

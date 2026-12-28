@@ -87,7 +87,7 @@ tutto). Esc non sceglie mai al posto tuo.
 **Frammenti:** dieci documenti sparsi per la città raccontano quello che nessuno dice. Si rileggono
 nel **Diario** (menu di pausa). Uno di loro serve per arrivare al finale migliore.
 
-Salvataggi, opzioni e log: `%LOCALAPPDATA%\Vespro\` (questa storia salva in `save_pisa.txt`).
+Salvataggi, opzioni e log: `%LOCALAPPDATA%\Vespro\` (la città salva in `save_citta.txt`; i salvataggi delle versioni precedenti restano intatti).
 
 ## Grafica
 

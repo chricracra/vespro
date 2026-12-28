@@ -1577,10 +1577,31 @@ void apronShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     const float cz = (front + back) * 0.5f, hz = (front - back) * 0.5f;
     float waist, waistBack, waistFront;   // la vita, piu' stretta dei fianchi
     girth(skin, 1.05f, waist, waistBack, waistFront);
-    Surf bib = clip(skin, [](const Vec3& p, const Weights& w) {
-        return minf(minf(p.y - 1.02f, 1.34f - p.y), minf(0.125f - std::fabs(p.x), minf(p.z - 0.02f, 0.4f - arm(w))));
-    });
-    shell(bib, 0.052f, 12);
+    // La pettorina e' un telo appeso: a ogni quota sta davanti al punto piu' sporgente che ha sopra, cosi' la
+    // camicetta non la taglia.
+    constexpr int kAcross = 10, kDown = 12;
+    const float high = 1.345f, low = 1.050f;
+    auto halfAt = [](float v) { return lerpf(0.090f, 0.128f, v); };
+    float hang[kAcross + 1][kDown + 1];
+    for (int i = 0; i <= kAcross; i++) {
+        float reach = 0.0f;
+        for (int j = 0; j <= kDown; j++) {
+            const float v = (float)j / kDown, x = (i / (float)kAcross * 2 - 1) * halfAt(v), y = lerpf(high, low, v);
+            for (size_t n = 0; n < skin.p.size(); n++) {
+                const Vec3& p = skin.p[n];
+                if (std::fabs(p.x - x) < 0.022f && std::fabs(p.y - y) < 0.022f && arm(skin.w[n]) < 0.3f) reach = maxf(reach, p.z);
+            }
+            const float onto = cz + hz + 0.070f;   // dove comincia il telo di sotto
+            hang[i][j] = lerpf(onto, maxf(reach + 0.058f, onto), smooth01((y - 1.07f) / 0.13f));
+        }
+    }
+    auto bibPoint = [&](float u, float v) {
+        const int i = std::min((int)(u * kAcross + 0.5f), kAcross), j = std::min((int)(v * kDown + 0.5f), kDown);
+        return Vec3((u * 2 - 1) * halfAt(v), lerpf(high, low, v), hang[i][j]);
+    };
+    Surf bib = grid(kAcross, kDown, only(B_TORSO), bibPoint);
+    for (size_t i = 0; i < bib.p.size(); i++) bib.w[i] = blend(B_TORSO, smooth01((bib.p[i].y - 1.05f) / 0.12f), B_ROOT);
+    faceAway(bib, {0, 1.2f, cz});
     emit(out, bib, MAT_WOOL, colour);
     rim(out, bib, 0.004f, 0.014f, MAT_WOOL, colour * 0.72f);
     // Le spalline: dagli angoli della pettorina, sopra le spalle, fino alla vita sulla schiena.
@@ -1593,7 +1614,7 @@ void apronShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
     }
     for (float side : {-1.0f, 1.0f}) {
         std::vector<Vec3> path;
-        const Vec3 a(side * 0.105f, 1.325f, chest + 0.056f), b(side * 0.120f, top + 0.060f, chest * 0.6f),
+        const Vec3 a = bibPoint(side > 0 ? 0.92f : 0.08f, 0.0f), b(side * 0.120f, top + 0.060f, maxf(a.z - 0.02f, chest * 0.8f)),
             c(side * 0.100f, top + 0.045f, waistBack - 0.052f), d(side * 0.030f, 1.06f, waistBack - 0.036f);
         for (int i = 0; i <= 16; i++) {
             const float t = i / 16.0f, s = 1 - t;
@@ -1604,8 +1625,7 @@ void apronShell(SkinnedMesh& out, const Surf& skin, const Vec3& colour) {
             return path[i] + Vec3(std::cos(u * TAU) * 0.018f, 0, std::sin(u * TAU) * 0.007f);
         });
         emit(out, strap, MAT_WOOL, colour * 0.9f);
-    }
-    // La fascia segue la vita, che e' piu' stretta dei fianchi.
+    }    // La fascia segue la vita, che e' piu' stretta dei fianchi.
     const float wz = (waistFront + waistBack) * 0.5f, wh = (waistFront - waistBack) * 0.5f;
     Surf band = grid(48, 3, only(B_ROOT), [&](float u, float v) {
         const float a = u * TAU, bulge = std::sin(v * PI) * 0.006f;

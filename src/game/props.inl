@@ -716,8 +716,8 @@ void braid(SkinnedMesh& out, const Measures& m, const Vec3& hair) {
     const Weights torso = only(B_TORSO), head = only(B_HEAD);
     const Vec3 gold(0.95f, 0.72f, 0.28f);
     const Vec3 start(0.075f, m.eye - 0.070f, m.hc.z - 0.015f);
-    const auto spine = bezier(start, {0.125f, m.shoulder + 0.02f, 0.075f}, {0.110f, 1.32f, m.front(1.32f) + 0.050f},
-                              {0.075f, 1.04f, m.front(1.06f) + 0.055f}, 40);
+    const auto spine = bezier(start, {0.125f, m.shoulder + 0.02f, 0.150f}, {0.110f, 1.32f, m.front(1.32f) + 0.108f},
+                              {0.075f, 1.04f, m.front(1.06f) + 0.066f}, 40);
     for (int strand = 0; strand < 3; strand++) {
         std::vector<Vec3> path;
         std::vector<float> radius;
@@ -767,7 +767,10 @@ void kerchief(SkinnedMesh& out, const Measures& m, const Vec3& cloth) {
     for (int i = 0; i <= 48; i++) hem.push_back(drape(TAU * i / 48, 0, 0.001f));
     emit(out, tube(hem, std::vector<float>(hem.size(), 0.0055f), 6, head), MAT_CLOTH, cloth * 0.72f);
     const Vec3 knot(0, m.eye - 0.035f, m.hc.z - m.hh.z - 0.052f);
-    emit(out, ball(knot, 0.034f, head), MAT_CLOTH, cloth * 0.9f);
+    emit(out, ball(knot, 0.040f, head), MAT_CLOTH, cloth * 0.9f);
+    const auto flap = bezier({0, m.eye + 0.095f, m.hc.z - m.hh.z - 0.014f}, {0, m.eye + 0.060f, m.hc.z - m.hh.z - 0.050f},
+                             {0, m.eye + 0.010f, m.hc.z - m.hh.z - 0.062f}, knot, 10);
+    emit(out, tube(flap, taper(flap.size(), 0.012f, 0.040f, 0.024f), 9, head, 0.40f), MAT_CLOTH, cloth * 0.95f);
     for (float side : {-1.0f, 1.0f}) {
         const auto tail = bezier(knot, knot + Vec3(side * 0.06f, -0.04f, -0.03f), knot + Vec3(side * 0.07f, -0.12f, -0.02f),
                                  knot + Vec3(side * 0.05f, -0.20f, -0.01f), 8);
@@ -800,6 +803,23 @@ void mantle(SkinnedMesh& out, const Measures& m, const Vec3& colour, const Vec3&
     rim(out, s, 0.006f, style == 2 ? 0.010f : 0.022f, style == 2 ? MAT_WOOL : MAT_CLOTH, trim);
     const Weights torso = only(B_TORSO);
     const Vec3 gold(0.95f, 0.72f, 0.28f);
+    if (style == 1) {   // il colletto: segue il punto piu' alto della mantelletta tutto intorno al collo
+        constexpr int n = 40;
+        std::vector<Vec3> ring(n + 1);
+        std::vector<float> best(n, -1e9f);
+        for (const Vec3& p : s.p) {
+            const int k = (int)std::floor((std::atan2(p.x, p.z + 0.01f) / TAU + 1.0f) * n + 0.5f) % n;
+            if (std::fabs(p.x) < 0.17f && p.y > best[k]) best[k] = p.y, ring[k] = p;
+        }
+        for (int k = 0; k < n * 2; k++)
+            if (best[k % n] < -1e8f) ring[k % n] = ring[(k + n - 1) % n];
+        for (int it = 0; it < 4; it++) {
+            const std::vector<Vec3> q = ring;
+            for (int k = 0; k < n; k++) ring[k] = (q[(k + n - 1) % n] + q[k] * 2.0f + q[(k + 1) % n]) * 0.25f;
+        }
+        ring[n] = ring[0];
+        emit(out, tube(ring, std::vector<float>(n + 1, 0.013f), 8, torso), MAT_CLOTH, trim);
+    }
     if (style == 0) {   // il nodo sul petto, con i due capi che pendono
         const Vec3 knot(0, frontLow + 0.01f, m.front(frontLow) + offset + 0.012f);
         emit(out, ball(knot, 0.032f, torso), MAT_WOOL, trim);

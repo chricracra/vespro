@@ -91,15 +91,15 @@ static void frameTalk(const World& world, const Vec3& me, const Vec3& other, flo
     Vec3 line(other.x - me.x, 0, other.z - me.z);
     line = length(line) > 0.3f ? normalize(line) : Vec3(0, 0, 1);
     target = mid + Vec3(0, 0.95f, 0);
-    const std::vector<Vec3> who = {me + Vec3(0, 1.68f, 0), me + Vec3(0, 1.15f, 0), other + Vec3(0, otherHeight * 0.92f, 0),
+    const std::vector<Vec3> who = {me + Vec3(0, 1.86f, 0), me + Vec3(0, 1.15f, 0), other + Vec3(0, otherHeight * 0.98f, 0),
                                    other + Vec3(0, otherHeight * 0.65f, 0)};
     std::vector<P2> people;   // nei ricordi la camera non si mette dietro la schiena di un passante
     if (crowd)
         for (const Actor& a : *crowd)
             if (distXZ(a.pos, mid) >= 1.2f) people.push_back(P2(a.pos));
     float first = 0, second = 0;
-    const Vec3 right = world.frameShot(target, who, yawOf(line) + 1.85f, dist, 0.75f, people, &first);
-    const Vec3 left = world.frameShot(target, who, yawOf(line) - 1.85f, dist, 0.75f, people, &second);
+    const Vec3 right = world.frameShot(target, who, yawOf(line) + 1.85f, dist, 0.75f, people, &first, &other, &me);
+    const Vec3 left = world.frameShot(target, who, yawOf(line) - 1.85f, dist, 0.75f, people, &second, &other, &me);
     eye = first >= second ? right : left;
 }
 void Game::openDialog(int id, const Vec3* focus) {

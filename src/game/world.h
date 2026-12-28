@@ -144,7 +144,7 @@ struct World {
     float openBehind(const Vec3& eye, const Vec3& target) const;   // quanto e aperto lo sfondo oltre il bersaglio
     // Il punto attorno a 'target' da cui si vedono tutti i soggetti, vicino alla direzione 'yaw' e con uno sfondo aperto.
     Vec3 frameShot(const Vec3& target, const std::vector<Vec3>& subjects, float yaw, float dist, float height,
-                   const std::vector<P2>& crowd, float* score = nullptr) const;
+                   const std::vector<P2>& crowd, float* score = nullptr, const Vec3* speaker = nullptr, const Vec3* listener = nullptr) const;
     void placeLab();                                            // dove lavorano Elia e Ghelardi, dal lato aperto
     // Vero se un cerchio di raggio r sta tutto fuori da case, muri e acqua.
     bool freeAt(const P2& p, float r) const;

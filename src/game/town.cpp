@@ -1066,7 +1066,11 @@ struct Town {
                     if (d.first < 0) d.first = u;
                     d.last = u;
                 }
-            if (d.first >= 0 && d.last - d.first >= 4.0f) decks.push_back(d);
+            if (d.first >= 0 && d.last - d.first >= 4.0f) {
+                decks.push_back(d);
+                const P2 a = d.at(d.first, nullptr), z = d.at(d.last, nullptr);
+                logf("Ponte %s: (%.1f, %.1f)-(%.1f, %.1f) largo %.1f", road.name.c_str(), a.x, a.z, z.x, z.z, d.half * 2);
+            }
         }
     }
 
@@ -1304,36 +1308,63 @@ struct Town {
     // ------------------------------------------------------------ Mura e confini
     void cityWalls() {
         const Vec3 tint(0.86f, 0.78f, 0.64f);
+        struct Piece {
+            P2 p0, p1, dir, n;
+            float yaw;
+            bool dry, gate;
+        };
         for (const auto& line : map.walls) {
+            std::vector<Piece> pieces;
             for (size_t i = 0; i + 1 < line.size(); i++) {
                 const Edge e = makeEdge(line[i], line[i + 1]);
                 const int parts = std::max(1, (int)std::ceil(e.len / 3.0f));
                 const float step = e.len / parts;
                 for (int k = 0; k < parts; k++) {
                     const P2 p0 = e.a + e.dir * (step * k), p1 = e.a + e.dir * (step * (k + 1)), mid = (p0 + p1) * 0.5f;
-                    if (!dry(mid)) continue;
                     const MapRoad* road = nullptr;
                     const float d = map.roadDistance(mid, nullptr, &road);
-                    const bool gate = road && d < road->width * 0.5f + 0.8f;
-                    b.place(mid);
-                    const float base = gate ? 4.6f : -0.1f;
-                    for (float side : {-0.9f, 0.9f})
-                        b.wall(p0 + e.n * side, p1 + e.n * side, base, 10.4f, e.n * (side > 0 ? 1.0f : -1.0f), tint, MAT_COURT_WALL);
-                    b.quad((p0 + e.n * 0.9f).at(10.4f), (p1 + e.n * 0.9f).at(10.4f), (p1 - e.n * 0.9f).at(10.4f),
-                           (p0 - e.n * 0.9f).at(10.4f), {0, 1, 0}, tint, MAT_COURT_WALL);
-                    if (gate)
-                        b.quad((p0 + e.n * 0.9f).at(base), (p1 + e.n * 0.9f).at(base), (p1 - e.n * 0.9f).at(base),
-                               (p0 - e.n * 0.9f).at(base), {0, -1, 0}, tint, MAT_COURT_WALL);
-                    b.copy(MOD_MERLON, (mid + e.n * 0.62f).at(10.4f), e.yaw(), {1.4f, 1.2f, 1}, tint);
-                    if (!gate && b.playable(mid, 10)) {
-                        b.solidLine(p0 + e.n * 0.9f, p1 + e.n * 0.9f, 10.4f);
-                        b.solidLine(p0 - e.n * 0.9f, p1 - e.n * 0.9f, 10.4f);
-                    }
+                    pieces.push_back({p0, p1, e.dir, e.n, e.yaw(), dry(mid), road && d < road->width * 0.5f + 0.8f});
+                }
+            }
+            auto stands = [&](size_t k) { return k < pieces.size() && pieces[k].dry && !pieces[k].gate; };
+            for (size_t k = 0; k < pieces.size(); k++) {
+                const Piece& q = pieces[k];
+                if (!q.dry) continue;
+                const P2 mid = (q.p0 + q.p1) * 0.5f, out = q.n * 0.9f;
+                b.place(mid);
+                const float base = q.gate ? 4.6f : -0.1f;
+                for (float s : {-1.0f, 1.0f}) b.wall(q.p0 + out * s, q.p1 + out * s, base, 10.4f, P2(q.n * s), tint, MAT_COURT_WALL);
+                b.quad((q.p0 + out).at(10.4f), (q.p1 + out).at(10.4f), (q.p1 - out).at(10.4f), (q.p0 - out).at(10.4f), {0, 1, 0}, tint,
+                       MAT_COURT_WALL);
+                if (q.gate)
+                    b.quad((q.p0 + out).at(base), (q.p1 + out).at(base), (q.p1 - out).at(base), (q.p0 - out).at(base), {0, -1, 0}, tint,
+                           MAT_COURT_WALL);
+                b.copy(MOD_MERLON, (mid + q.n * 0.62f).at(10.4f), q.yaw, {1.4f, 1.2f, 1}, tint);
+                const bool solid = b.playable(mid, 10);
+                if (!q.gate && solid)
+                    for (float s : {-1.0f, 1.0f}) b.solidLine(q.p0 + out * s, q.p1 + out * s, 10.4f);
+                // Le testate dove il muro finisce o si apre su una via: senza, si entrava fra le due facce.
+                for (int end = 0; end < 2 && !q.gate; end++) {
+                    const size_t next = end ? k + 1 : k - 1;   // k - 1 con k = 0 va oltre il fondo: non c'e nessuno
+                    if (stands(next)) continue;
+                    const P2 p = end ? q.p1 : q.p0;
+                    const bool underArch = next < pieces.size() && pieces[next].dry;
+                    b.wall(p - out, p + out, -0.1f, underArch ? 4.6f : 10.4f, P2(q.dir * (end ? 1.0f : -1.0f)), tint, MAT_COURT_WALL);
+                    if (solid) b.solidLine(p - out, p + out, 10.4f);
+                }
+                // Dove le mura piegano, le due facce si raccordano: sul lato esterno restava una fessura.
+                if (k + 1 >= pieces.size() || !pieces[k + 1].dry || len2(pieces[k + 1].n - q.n) < 0.02f) continue;
+                const Piece& r = pieces[k + 1];
+                for (float s : {-1.0f, 1.0f}) {
+                    const P2 from = q.p1 + out * s, to = r.p0 + r.n * (0.9f * s);
+                    if (len2(to - from) < 0.03f) continue;
+                    b.wall(from, to, q.gate || r.gate ? 4.6f : -0.1f, 10.4f, P2((q.n + r.n) * (0.5f * s)), tint, MAT_COURT_WALL);
+                    b.quad(from.at(10.4f), to.at(10.4f), q.p1.at(10.4f), q.p1.at(10.4f), {0, 1, 0}, tint, MAT_COURT_WALL);
+                    if (!q.gate && !r.gate && solid) b.solidLine(from, to, 10.4f);
                 }
             }
         }
     }
-
     // Il confine della zona giocabile: un muro invisibile e, sulle strade, una barricata di macerie.
     void bounds() {
         const P2 c[4] = {{b.area[0], b.area[1]}, {b.area[2], b.area[1]}, {b.area[2], b.area[3]}, {b.area[0], b.area[3]}};
@@ -1489,8 +1520,8 @@ void buildCity(CityBuilder& b) {
     t.bridges();
     t.findArcades();
     for (int i = 0; i < (int)b.w.map.buildings.size(); i++) t.building(i);
+    t.cityWalls();   // prima dei muri di chiusura, che vi si appoggiano
     buildClosures(b, t.height);
-    t.cityWalls();
     t.bounds();
     t.vegetation();
     t.furniture();

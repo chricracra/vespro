@@ -425,7 +425,7 @@ void placeStory(World& w) {
     for (const auto& n : notes) w.notes.push_back({w.openSpot({n[0], n[1]}, 0.7f), (int)n[2]});
     w.galileoSpot[1] = w.openSpot({-100, 338}, 0.8f);
     w.galileoSpot[2] = w.openSpot({-428, 718}, 0.8f);
-    w.kinzicaSpot = w.openSpot({-38, -68}, 1.0f);
+    w.kinzicaSpot = w.openSpot({-38, -68}, 2.2f);   // spazio attorno: ci si combatte e ci si parla
     w.adaSpot = w.openSpot({4, 106}, 0.8f);
     w.brunoSpot = w.openSpot({-290, -36}, 0.8f);
     w.tommasoSpot = w.openSpot({455, -420}, 0.8f);

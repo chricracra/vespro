@@ -30,7 +30,7 @@ float World::openBehind(const Vec3& eye, const Vec3& target) const {
 }
 
 Vec3 World::frameShot(const Vec3& target, const std::vector<Vec3>& subjects, float yaw, float dist, float height,
-                      const std::vector<P2>& crowd, float* score) const {
+                      const std::vector<P2>& crowd, float* score, const Vec3* speaker, const Vec3* listener) const {
     static const float turns[] = {0, 0.25f, -0.25f, 0.5f, -0.5f, 0.8f, -0.8f, 1.15f, -1.15f, 1.55f, -1.55f, 2.1f, -2.1f, 2.7f, -2.7f, PI};
     Vec3 best = target + Vec3(0, 2.6f, 0) - yawDir(yaw) * 0.2f;
     float bestScore = -1e9f;
@@ -40,8 +40,12 @@ Vec3 World::frameShot(const Vec3& target, const std::vector<Vec3>& subjects, flo
             if (!openEye(eye)) continue;
             int seen = 0;
             for (const Vec3& s : subjects) {
-                bool visible = sees(eye, s);
-                for (const P2& o : crowd) visible = visible && segDist(o, P2(s), P2(eye)) > 0.55f;
+                // Dentro il campo visivo (verticale 60 gradi), con un margine per teste ed elmi.
+                const Vec3 f = normalize(target - eye), right = normalize(Vec3(f.z, 0, -f.x)), v = s - eye;
+                const float z = dot(v, f);
+                const float x = dot(v, right), y2 = dot(v, v) - z * z - x * x;
+                const bool inFrame = z > 0.5f && std::fabs(x) < z * 0.72f && std::sqrt(maxf(0.0f, y2)) < z * 0.44f;
+                bool visible = inFrame && sees(eye, s);                for (const P2& o : crowd) visible = visible && segDist(o, P2(s), P2(eye)) > 0.55f;
                 seen += visible;
             }
             float value = seen * 100.0f + minf(openBehind(eye, target), 12.0f) - std::fabs(turn) * 5.0f - std::fabs(far_ - 1.0f) * 6.0f;
@@ -51,9 +55,13 @@ Vec3 World::frameShot(const Vec3& target, const std::vector<Vec3>& subjects, flo
                 for (size_t j = i + 1; j < subjects.size(); j++) {
                     if (distXZ(subjects[i], subjects[j]) < 0.5f) continue;
                     const P2 a = norm2(P2(subjects[i]) - P2(eye)), b = norm2(P2(subjects[j]) - P2(eye));
-                    covered = covered || dot2(a, b) > 0.975f;
+                    // Ne nella stessa direzione, ne a ridosso della linea di vista verso l'altro (l'armatura e larga).
+                    covered = covered || dot2(a, b) > 0.975f || segDist(P2(subjects[i]), P2(subjects[j]), P2(eye)) < 0.62f ||
+                              segDist(P2(subjects[j]), P2(subjects[i]), P2(eye)) < 0.62f;
                 }
             if (covered) value -= 150.0f;
+            // Chi parla si vede in faccia: la camera non gli sta alle spalle.
+            if (speaker && listener && dot2(norm2(P2(eye) - P2(*speaker)), norm2(P2(*listener) - P2(*speaker))) < 0.15f) value -= 60.0f;
             if (value > bestScore) bestScore = value, best = eye;
         }
     if (score) *score = bestScore;

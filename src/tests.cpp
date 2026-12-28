@@ -276,7 +276,7 @@ static void testClosure(Report& rep, const World& w) {
     rep.check(r.water == 0, "l'Arno non si raggiunge da nessuna parte");
     rep.check(r.inside < 60, "nessuna casa in cui si entra");
     rep.check(r.loose == 0, "ogni muro che chiude una via e attaccato da tutti e due i capi");
-    rep.check(r.crevice < 3000, "niente fessure fra due muri, se non i cortili delle strade della mappa");
+    rep.check(r.crevice < 2200, "niente fessure fra due muri, se non i cortili delle strade della mappa");
     rep.check(r.unreachable.empty(), "lumini, persone, nemici e luoghi della storia si raggiungono tutti");
 }
 
@@ -1654,6 +1654,12 @@ int runScenes(const std::wstring& dir) {
             g.dialogTime = 3.0f;
             logf("%s %d: occhio %.1f %.1f %.1f", t.name, k, g.dialogEye.x, g.dialogEye.y, g.dialogEye.z);
             shot(std::string("d_") + t.name + "_" + std::to_string(k));
+            if (k == 0 && !g.dialog.options.empty()) {   // la riga della scelta, con i pulsanti
+                g.openDialog(t.id, &t.pos);
+                g.dialogLine = (int)g.dialog.lines.size() - 1;
+                g.dialogTime = 3.0f;
+                shot(std::string("s_") + t.name);
+            }
         }
     }
 

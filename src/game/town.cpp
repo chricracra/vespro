@@ -170,7 +170,10 @@ struct Town {
 
     explicit Town(CityBuilder& builder) : b(builder), w(builder.w), map(builder.w.map) {
         height.resize(map.buildings.size());
-        for (size_t i = 0; i < height.size(); i++) height[i] = buildingHeight(map.buildings[i], (int)i);
+        for (size_t i = 0; i < height.size(); i++) {
+            const float palace = palaceHeight(map.buildings[i]);
+            height[i] = palace > 0 ? palace : buildingHeight(map.buildings[i], (int)i);
+        }
     }
 
     // ------------------------------------------------------------ Edifici
@@ -953,6 +956,16 @@ struct Town {
         Rng r((uint32_t)index * 747796405u + 2891336453u);
         r.f();
         Style s = style(m, index, r);
+        if (palaceHeight(m) > 0) {   // muri e collisioni come le altre case; l'aspetto e disegnato a mano
+            std::vector<Side> walls;
+            for (size_t i = 0; i < m.ring.size(); i++) {
+                const Edge e = makeEdge(m.ring[i], m.ring[(i + 1) % m.ring.size()]);
+                if (e.len >= 0.05f) walls.push_back({e, Gaps{}, 0.0f});
+            }
+            solidRing(walls, s);
+            buildPalace(b, m);
+            return;
+        }
         // Le scelte delle case vengono da un generatore a parte: non spostano il resto.
         Rng look((uint32_t)index * 2246822519u + 374761393u);
         look.f();

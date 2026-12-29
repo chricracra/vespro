@@ -91,6 +91,12 @@ struct Place {
     int region;               // 0 Lungarni, 1 Borgo e Cavalieri, 2 Miracoli, 3 Ponente
 };
 
+// Una statua di marmo da disegnare come un personaggio fermo (la posa e di chi disegna).
+struct Statue {
+    Vec3 pos;
+    float yaw, scale;
+};
+
 struct World {
     Map map;
     std::vector<Collider> colliders;
@@ -108,6 +114,7 @@ struct World {
     std::vector<GrassBlade> grass;
     std::vector<Banner> banners;
     std::vector<Prop> props;
+    std::vector<Statue> statues;
     std::vector<Place> places;
     std::vector<std::pair<P2, P2>> closures;    // i muri che chiudono le vie (closures.cpp)
     std::vector<std::pair<P2, P2>> porticoes;   // l'asse dei portici, largo 2,2 m: si cammina dentro la casa

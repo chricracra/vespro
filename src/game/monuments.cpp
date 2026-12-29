@@ -577,7 +577,20 @@ void cavalieriFront(CityBuilder& b, const Face& f) {
     b.light(f.at(f.len * 0.5f, 5.0f, 4.0f), {1.6f, 1.05f, 0.6f}, 17.0f);
 }
 
+#include "cavalieri.inl"
+
 }  // namespace
+
+float palaceHeight(const MapBuilding& m) {
+    if (m.name == "Palazzo della Carovana") return 20.2f;
+    if (m.name == "Palazzo dell'Orologio") return 15.2f;
+    return 0.0f;
+}
+
+void buildPalace(CityBuilder& b, const MapBuilding& m) {
+    if (m.name == "Palazzo della Carovana") carovana(b, m);
+    else orologio(b, m);
+}
 
 void churchRelief(CityBuilder& b, const P2& a, const P2& c, float height, const Vec3& tint, int mat) {
     const Face f = face(a, c);

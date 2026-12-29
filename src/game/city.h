@@ -117,6 +117,10 @@ void buildCity(CityBuilder& b);       // suolo, Arno, ponti, mura, edifici, albe
 void buildStreetLife(CityBuilder& b); // fiori, edera, manifesti, panni stesi, festoni e oggetti (props.cpp)
 void buildLandmarks(CityBuilder& b);  // Torre, Logge, rottami e arredi della storia
 bool buildMonument(CityBuilder& b, const MapBuilding& m);   // chiese e Miracoli (monuments.cpp)
+// I palazzi di Piazza dei Cavalieri: l'altezza (0 se non e uno di loro) e l'aspetto. Muri e collisioni
+// restano quelli di una casa qualunque.
+float palaceHeight(const MapBuilding& m);
+void buildPalace(CityBuilder& b, const MapBuilding& m);
 // Lesene e arcate cieche per le chiese qualunque.
 void churchRelief(CityBuilder& b, const P2& a, const P2& c, float height, const Vec3& tint, int mat);
 // Vero se l'edificio e un monumento modellato a mano (la citta generica lo salta).

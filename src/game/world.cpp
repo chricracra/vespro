@@ -480,6 +480,7 @@ void World::build() {
     grass.clear();
     banners.clear();
     props.clear();
+    statues.clear();
     notes.clear();
     porticoes.clear();
     closures.clear();

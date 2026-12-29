@@ -17,6 +17,7 @@ struct Sculpted {
     Rig rig[K_COUNT][kVariants];         // i giunti di ogni corpo, per i movimenti registrati
     Mat4 fist[K_COUNT][kVariants][30];   // e le dita a pugno, per chi usa le pose calcolate
     std::vector<Tip> flames;             // i lumini addosso allo Scordato della seconda variante
+    int statue = -1;                     // Cosimo I di marmo, in Piazza dei Cavalieri
     Sculpted() {
         for (int k = 0; k < K_COUNT; k++) {
             variants[k] = 0;
@@ -702,6 +703,28 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
 // Il tempo del mondo: fermo alle 21:17 finche un finale non lo libera.
 static bool timeFlows(const Game& g) { return g.mode == M_ENDING && g.story.ending != END_CYCLE; }
 
+// Le statue: un personaggio di marmo, sempre nella stessa posa (la destra col bastone, un piede sul delfino).
+static void drawStatues(Game& g, Renderer& r, const Camera& cam) {
+    if (gSculpted.statue < 0 || !g.settings.gfx.sculpted) return;
+    for (const Statue& s : g.world.statues) {
+        if (length(s.pos - cam.eye) > 190.0f) continue;
+        Pose p{};
+        p.a[SRP] = -28.0f;
+        p.a[SRR] = -6.0f;
+        p.a[ELR] = -68.0f;
+        p.a[SLP] = 6.0f;
+        p.a[SLR] = 10.0f;
+        p.a[ELL] = -28.0f;
+        p.a[HLP] = -34.0f;
+        p.a[KNL] = 52.0f;
+        p.a[HEADY] = 16.0f;
+        Mat4 bones[kBones];
+        skeletonBones(buildSkeleton(s.pos, s.yaw, s.scale, p), bones);
+        for (int i = 0; i < kBones; i++) bones[i] = gSculpted.restInverse[i] * bones[i];
+        r.skinned(gSculpted.statue, bones, nullptr, 0.0f);
+    }
+}
+
 static void drawTower(Game& g, Renderer& r) {
     const World& w = g.world;
     // Pende piu di quanto dovrebbe. Nel vero finale, per un istante, e dritta.
@@ -1203,6 +1226,7 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
     }
 
     drawTower(g, r);
+    drawStatues(g, r, cam);
     drawStoryThings(g, r, cam);
 }
 
@@ -1701,6 +1725,33 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         one.brows = L"eyebrow001";
         gSculpted.add(K_CITIZEN, upload(lib.person(one)));
         eyes(K_CITIZEN);    }
+    {   // Cosimo I di marmo: l'armatura dell'Ordine, il mantello e la barba, tutto di una pietra.
+        ArmorStyle style;
+        style.build = BUILD_STRONG;
+        style.face = SHAPE_GHELARDI;
+        style.helmet = false;
+        style.mail = false;
+        style.comb = false;
+        style.emblem = 1;
+        const Look& look = kindDef(K_KNIGHT).look;
+        SkinnedMesh m = lib.knight(look, style);
+        PersonSpec head;
+        head.build = BUILD_STRONG;
+        head.face = SHAPE_GHELARDI;
+        head.skin = middle;
+        head.skinParts = SKIN_HEAD;
+        head.eyes = L"brown_eye";
+        CharacterLib::append(m, lib.person(head));
+        CharacterLib::append(m, lib.beard(BUILD_STRONG, {1, 1, 1}, 0.09f, SHAPE_GHELARDI));
+        for (Gear what : {PROP_CURLS, PROP_DRAPE, PROP_RUFF}) CharacterLib::append(m, lib.prop(what, BUILD_STRONG, SHAPE_GHELARDI, {1, 1, 1}));
+        const uint32_t marble = packColor({0.90f, 0.88f, 0.82f});
+        for (SkinVertex& v : m.v) {
+            v.mat = (v.mat & ~0xFFu) | (uint32_t)MAT_MARBLE;
+            v.c = marble;
+        }
+        m.parts.clear();   // niente texture: solo il marmo
+        gSculpted.statue = upload(m);
+    }
     fitRigs(lib);
     logf("Personaggi scolpiti pronti in %.2f s", (GetTickCount64() - start) / 1000.0);
 }

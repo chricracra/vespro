@@ -1147,7 +1147,7 @@ static void drawCrowd(Game& g, Renderer& r, const Camera& cam) {
         gAnimator.loop(rig, clip, n.walking ? gAnimator.walkTime(rig, clip, n.walked, scale) : time, frame, !sits && !n.walking && p.act != PA_RAIL);
         Vec3 at = n.pos;
         if (p.act == PA_RAIL)   // le mani sul marmo della spalletta
-            at = p.pos - yawDir(n.yaw) * ((frame.pos[B_HANDR].z + frame.pos[B_HANDL].z) * 0.5f * scale);
+            at = p.pos + p.nudge - yawDir(n.yaw) * ((frame.pos[B_HANDR].z + frame.pos[B_HANDL].z) * 0.5f * scale);
         if (sits) {   // il bacino sul sedile
             const Vec3 pelvis = frame.pos[B_ROOT] * scale;
             at = p.pos - yawRight(n.yaw) * pelvis.x - yawDir(n.yaw) * pelvis.z;

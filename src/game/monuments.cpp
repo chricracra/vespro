@@ -41,9 +41,13 @@ void lume(CityBuilder& b, const Vec3& p, float size = 0.12f) {
     b.put(MESH_BOX, p, {size, size * 1.4f, size}, b.shade({0.92f, 0.50f, 0.15f}, 0.12f), MAT_PLAIN, 0, 0, 0, LOD_ALL, L_LUMINI);
 }
 
-void lumeRow(CityBuilder& b, const Vec3& from, const Vec3& to, float step = 0.55f) {
+void lumeRow(CityBuilder& b, const Vec3& from, const Vec3& to, float step = 0.55f, float size = 0.12f) {
     const int n = std::max(1, (int)(length(to - from) / step));
-    for (int i = 0; i <= n; i++) lume(b, from + (to - from) * ((float)i / n));
+    for (int i = 0; i <= n; i++) lume(b, from + (to - from) * ((float)i / n), size);
+}
+
+void lumeArch(CityBuilder& b, const Vec3& c, const Vec3& along, float rx, float ry, int n, float size) {
+    for (int k = 0; k <= n; k++) lume(b, c + along * (std::cos(PI * k / n) * rx) + Vec3(0, std::sin(PI * k / n) * ry, 0), size);
 }
 
 void cavStatue(CityBuilder& b, const Vec3& p, float k, float yaw, const Vec3& tint = Vec3(0.93f, 0.91f, 0.86f));   // cavalieri.inl
@@ -123,11 +127,12 @@ void blindOrder(CityBuilder& b, const Face& f, float y0, float y1, float bay, bo
 }
 
 // Loggia: colonnine e archetti davanti a un muro arretrato.
-void loggia(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y1, float spacing = 1.55f) {
+void loggia(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y1, float spacing = 1.55f, float frieze = 0,
+            const Vec3& back = kMoShade) {
     const int n = std::max(1, (int)((u1 - u0) / spacing + 0.5f));
     const float w = (u1 - u0) / n, rx = w * 0.5f - 0.09f;
-    const float height = y1 - y0, ry = minf(rx, height * 0.22f), spring = height - ry - 0.55f;
-    panel(b, f, u0, u1, y0, y1, kMoShade, MAT_MARBLE, -0.85f);
+    const float height = y1 - y0, ry = minf(rx, height * 0.22f), spring = height - ry - 0.55f - frieze;
+    panel(b, f, u0, u1, y0, y1, back, MAT_MARBLE, -0.85f);
     b.quad(f.at(u0, y1 - 0.02f, -0.85f), f.at(u1, y1 - 0.02f, -0.85f), f.at(u1, y1 - 0.02f, 0.1f), f.at(u0, y1 - 0.02f, 0.1f), {0, -1, 0},
            kMoShade, MAT_MARBLE);
     b.quad(f.at(u0, y0 + 0.01f, -0.85f), f.at(u1, y0 + 0.01f, -0.85f), f.at(u1, y0 + 0.01f, 0.1f), f.at(u0, y0 + 0.01f, 0.1f), {0, 1, 0},
@@ -150,6 +155,28 @@ void loggia(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y
         s.oval(u, top - r * 2.0f, r * 1.45f, r * 1.45f, kMoGrey, 0.036f, 12, MAT_MARBLE);
         s.oval(u, top - r * 2.0f, r, r, inlay, 0.044f, 12, MAT_MARBLE);
     }
+    if (frieze <= 0) return;
+    // Il fregio: fondo grigio, losanghe rosse e tondi verdi col bordo chiaro.
+    const float lo = top + 0.06f, hi = y1 - 0.08f, mid = (lo + hi) * 0.5f, half = (hi - lo) * 0.5f;
+    s.rect(u0, lo, u1, hi, {0.30f, 0.31f, 0.36f}, 0.035f, MAT_MARBLE);
+    const int pieces = std::max(1, (int)((u1 - u0) / (half * 2.5f)));
+    for (int i = 0; i < pieces; i++) {
+        const float u = u0 + (u1 - u0) * (i + 0.5f) / pieces;
+        if (i % 2) {
+            s.oval(u, mid, half * 0.92f, half * 0.92f, kMoWhite, 0.042f, 14, MAT_MARBLE);
+            s.oval(u, mid, half * 0.66f, half * 0.66f, {0.10f, 0.34f, 0.24f}, 0.050f, 14, MAT_MARBLE);
+        } else {
+            s.quad(u - half, mid, u, mid - half, u + half, mid, u, mid + half, kMoWhite, 0.042f, MAT_MARBLE);
+            s.quad(u - half * 0.68f, mid, u, mid - half * 0.68f, u + half * 0.68f, mid, u, mid + half * 0.68f, {0.66f, 0.12f, 0.07f}, 0.050f, MAT_MARBLE);
+        }
+    }
+}
+
+// I lumini che seguono gli archetti di una loggia (stesse misure di loggia).
+void loggiaLamps(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y1, float spacing, float frieze) {
+    const int n = std::max(1, (int)((u1 - u0) / spacing + 0.5f));
+    const float w = (u1 - u0) / n, rx = w * 0.5f - 0.09f, ry = minf(rx, (y1 - y0) * 0.22f), spring = y1 - y0 - ry - 0.55f - frieze;
+    for (int i = 0; i < n; i++) lumeArch(b, f.at(u0 + (i + 0.5f) * w, y0 + spring, 0.22f), f.along(), rx, ry, 6, 0.11f);
 }
 
 // Portale con la porta di bronzo, gli stipiti e la lunetta.
@@ -378,10 +405,18 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
     for (int k : {1, 3, 5}) portal(b, f, (k + 0.5f) * f.len / 7.0f, k == 3 ? 3.4f : 2.6f, k == 3 ? 6.0f : 4.8f);
     cornice(b, f, 11.1f, 0.55f, 0.3f);
     auto part = [&](float u0, float u1) { return face(P2(f.at(u0, 0)), P2(f.at(u1, 0))); };
-    loggia(b, f, 0.1f, f.len - 0.1f, 11.4f, 16.4f);
+    const Vec3 deep(0.20f, 0.18f, 0.19f);   // il fondo scuro delle logge, perche le colonnine stacchino
+    // I lumini lungo i sette archi del pianterreno (stesse misure di blindOrder).
+    {
+        const float w = f.len / 7.0f, rx = w * 0.5f - 0.2f, ry = minf(rx, 10.8f * 0.35f), spring = 10.8f - ry - 0.45f;
+        for (int i = 0; i < 7; i++) lumeArch(b, f.at((i + 0.5f) * w, spring + 0.2f, 0.42f), f.along(), rx + 0.04f, ry + 0.04f, 22, 0.15f);
+    }
+    loggia(b, f, 0.1f, f.len - 0.1f, 11.4f, 16.4f, 1.55f, 0.55f, deep);
+    loggiaLamps(b, f, 0.1f, f.len - 0.1f, 11.4f, 16.4f, 1.55f, 0.55f);
     cornice(b, f, 16.6f, 0.45f, 0.26f);
     // Sopra le navatelle: i mezzi frontoni, con la loro loggia al centro.
-    loggia(b, f, 9.2f, f.len - 9.2f, 16.8f, 21.8f);
+    loggia(b, f, 9.2f, f.len - 9.2f, 16.8f, 21.8f, 1.55f, 0.55f, deep);
+    loggiaLamps(b, f, 9.2f, f.len - 9.2f, 16.8f, 21.8f, 1.55f, 0.55f);
     for (float side : {0.0f, 1.0f}) {
         const float u0 = side > 0 ? f.len - 9.2f : 0.1f, u1 = side > 0 ? f.len - 0.1f : 9.2f;
         const float high = side > 0 ? u0 : u1, low = side > 0 ? u1 : u0;
@@ -392,25 +427,35 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
         rose(b, f, (low + 2.0f * high) / 3.0f, 18.2f, 0.9f);
         b.block(f.at(low, 17.9f, 0.1f), {0.9f, 1.2f, 0.9f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.06f);
         cavStatue(b, f.at(low, 18.5f, 0.1f), 1.7f, f.yaw());
-        lumeRow(b, f.at(low, 17.85f, 0.45f), f.at(high, 21.85f, 0.45f), 0.6f);
+        lumeRow(b, f.at(low, 17.85f, 0.45f), f.at(high, 21.85f, 0.45f), 0.5f, 0.16f);
+        // Le tarsie nel mezzo frontone.
+        const Sketch s{b, f};
+        for (int k = 0; k < 3; k++) {
+            const float u = low + (high - low) * (0.34f + 0.24f * k), y = 17.25f + 0.55f * k;
+            if (k == 2) continue;   // li c'e il rosone
+            s.oval(u, y, 0.42f, 0.42f, kMoGrey, 0.03f, 14, MAT_MARBLE);
+            s.oval(u, y, 0.28f, 0.28f, k ? Vec3(0.10f, 0.34f, 0.24f) : Vec3(0.66f, 0.12f, 0.07f), 0.04f, 14, MAT_MARBLE);
+        }
     }
     // I cornicioni della facciata tracciati dai lumini.
-    for (float y : {11.5f, 16.95f}) lumeRow(b, f.at(0.0f, y, 0.62f), f.at(f.len, y, 0.62f), 0.6f);
+    for (float y : {11.5f, 16.95f}) lumeRow(b, f.at(0.0f, y, 0.62f), f.at(f.len, y, 0.62f), 0.55f, 0.16f);
     const Face nave = part(9.2f, f.len - 9.2f);
     for (float u : {0.0f, nave.len}) cavStatue(b, nave.at(u, 22.25f, 0.2f), 1.7f, f.yaw());
-    lumeRow(b, nave.at(0, 22.34f, 0.58f), nave.at(nave.len, 22.34f, 0.58f), 0.6f);
-    lumeRow(b, nave.at(0, 27.34f, 0.58f), nave.at(nave.len, 27.34f, 0.58f), 0.6f);
+    lumeRow(b, nave.at(0, 22.34f, 0.58f), nave.at(nave.len, 22.34f, 0.58f), 0.55f, 0.16f);
+    lumeRow(b, nave.at(0, 27.34f, 0.58f), nave.at(nave.len, 27.34f, 0.58f), 0.55f, 0.16f);
     cornice(b, nave, 22.0f, 0.45f, 0.26f);
-    loggia(b, nave, 0.1f, nave.len - 0.1f, 22.2f, 26.8f);
+    loggia(b, nave, 0.1f, nave.len - 0.1f, 22.2f, 26.8f, 1.55f, 0.5f, deep);
+    loggiaLamps(b, nave, 0.1f, nave.len - 0.1f, 22.2f, 26.8f, 1.55f, 0.5f);
     cornice(b, nave, 27.0f, 0.45f, 0.26f);
     const Face crown = part(10.4f, f.len - 10.4f);
-    loggia(b, crown, 0.1f, crown.len - 0.1f, 27.2f, 30.0f, 1.4f);
+    loggia(b, crown, 0.1f, crown.len - 0.1f, 27.2f, 30.0f, 1.4f, 0, deep);
+    loggiaLamps(b, crown, 0.1f, crown.len - 0.1f, 27.2f, 30.0f, 1.4f, 0);
     cornice(b, crown, 30.2f, 0.4f, 0.24f);
     gable(b, crown, 0, crown.len, 30.3f, 34.4f, kMoWhite, MAT_MARBLE);
     rose(b, crown, crown.len * 0.5f, 31.8f, 0.85f);
     for (float u : {0.0f, crown.len}) cavStatue(b, crown.at(u, 30.45f, 0.1f), 1.8f, f.yaw());
-    lumeRow(b, crown.at(0, 30.55f, 0.55f), crown.at(crown.len, 30.55f, 0.55f), 0.55f);
-    for (float u : {0.0f, crown.len}) lumeRow(b, crown.at(u, 30.55f, 0.55f), crown.at(crown.len * 0.5f, 34.65f, 0.55f), 0.55f);
+    lumeRow(b, crown.at(0, 30.55f, 0.55f), crown.at(crown.len, 30.55f, 0.55f), 0.5f, 0.16f);
+    for (float u : {0.0f, crown.len}) lumeRow(b, crown.at(u, 30.55f, 0.55f), crown.at(crown.len * 0.5f, 34.65f, 0.55f), 0.5f, 0.16f);
     // La Madonna in cima al frontone.
     cavStatue(b, crown.at(crown.len * 0.5f, 34.5f, 0.1f), 2.2f, f.yaw());
     // Il portale maggiore: due colonne per parte e la cuspide sopra la lunetta.
@@ -419,7 +464,7 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
     for (float side : {-1.0f, 1.0f})
         b.block(f.at(f.len * 0.5f + side * 2.8f, 6.75f, 0.45f), {1.1f, 0.5f, 0.8f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.07f);
     for (float side : {-1.0f, 1.0f}) cavStatue(b, f.at(f.len * 0.5f + side * 2.8f, 7.0f, 0.55f), 1.25f, f.yaw());
-    b.light(f.at(f.len * 0.5f, 7.0f, 4.0f), {1.6f, 1.1f, 0.6f}, 22.0f);
+    b.light(f.at(f.len * 0.5f, 5.0f, 4.0f), {0.75f, 0.50f, 0.28f}, 16.0f);
 }
 
 // ---------------------------------------------------------------- Battistero

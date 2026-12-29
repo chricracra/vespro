@@ -302,6 +302,31 @@ static void testCrowd(Report& rep, const World& w) {
     rep.check(fighting == 0, "nessuno nelle arene dei guardiani");
 }
 
+// Urtando qualcuno e lui che si sposta, e senza finire in un muro.
+static void testStepAside(Report& rep, Game& g) {
+    g.spawnActors();
+    Actor& p = g.actors[0];
+    int tried = 0, moved = 0, stuck = 0;
+    for (size_t i = 0; i < g.world.crowd.size() && tried < 300; i += 7) {
+        Person& q = g.world.crowd[i];
+        if (q.act == PA_SIT || q.act == PA_SIT_TALK || q.act == PA_WALK) continue;
+        Vec3 before, after;
+        float yaw, walked;
+        personNow(q, g.time, before, yaw, walked);
+        p.yaw = (float)i;
+        p.pos = before - yawDir(p.yaw) * 0.2f;
+        for (int k = 0; k < 30; k++) g.shoveCrowd();
+        personNow(q, g.time, after, yaw, walked);
+        tried++;
+        moved += distXZ(after, before) > 0.25f;
+        stuck += g.world.solidAt(after + Vec3(0, 0.5f, 0), 0.12f, false);
+        q.nudge = {};
+    }
+    rep.line("       urtate %d persone, spostate %d", tried, moved);
+    rep.check(tried > 100 && moved * 10 >= tried * 9, "chi viene urtato si fa da parte");
+    rep.check(stuck == 0, "scansandosi nessuno finisce in un muro");
+}
+
 // Vie chiuse, Arno irraggiungibile, case piene: si percorre tutta la citta.
 static void testClosure(Report& rep, const World& w) {
     rep.line("\n== La citta e chiusa ==");
@@ -319,6 +344,7 @@ static void testReach(Report& rep) {    rep.line("\n== Portata degli attacchi (C
     g.init(false);
     g.world.releaseGeometry();
     testCrowd(rep, g.world);
+    testStepAside(rep, g);
     testClosure(rep, g.world);
     rep.line("");
     for (int kind = 0; kind < K_COUNT; kind++) {

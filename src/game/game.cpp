@@ -954,12 +954,16 @@ bool Game::closeUp(Camera& c) const {
     // Di tre quarti, dal lato della ripresa larga; se li c'e un muro, dall'altro.
     Vec3 best;
     float score = -1e9f;
-    for (float side : {0.45f, -0.45f, 0.2f, -0.2f}) {
+    // Gli angoli larghi (oltre 0.5) servono solo se gli altri sono coperti da qualcuno.
+    for (float side : {0.45f, -0.45f, 0.2f, -0.2f, 0.95f, -0.95f, 1.3f, -1.3f}) {
         // Se ha il capo chino si scende, per guardarlo in faccia da sotto.
         Vec3 eye = face + yawDir(towards + side) * 1.1f + Vec3(0, clampf(speaker->ahead.y * 0.9f + 0.03f, -0.5f, 0.15f), 0);
         eye.y = maxf(eye.y, world.ground(eye.x, eye.z) + 0.25f);
         if (world.solidAt(eye, 0.12f, true) || !world.clearLine(P2(face), P2(eye))) continue;
-        const float value = -length(eye - dialogEye) + std::fabs(side);
+        float value = std::fabs(side) > 0.5f ? -50.0f - std::fabs(side) : -length(eye - dialogEye) + std::fabs(side);
+        // Nessuno davanti all'obiettivo: chi ascolta, se e vicino, sta fra la camera e il viso.
+        for (const HeadSpot& h : cosmetics.heads)
+            if (&h != speaker && h.face.y > face.y - 0.35f && segDist(P2(h.feet), P2(face), P2(eye)) < 0.6f) value -= 100.0f;
         if (value > score) score = value, best = eye;
     }
     if (score <= -1e9f) return false;

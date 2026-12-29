@@ -219,6 +219,7 @@ public:
     void sound(Sfx s, const Vec3& at, float volume = 1.0f, float pitch = 1.0f);
     bool invulnerable() const;
     void perfectDodge();
+    void shoveCrowd();   // urtata, la gente si scansa (pubblica per la prova)
 
 private:
     void sim(const GameInput& in, float dt);
@@ -247,7 +248,6 @@ private:
     void memoryChoice(int dialogId, int result);
     void updateRadio(float dt);
     void updateCrowd(float dt);   // una frase da chi ti sta accanto
-    void shoveCrowd();            // non si attraversano: ci si scansa
     struct { Vec3 pos; float yaw, camYaw, camPitch, hp, stamina; int flasks; } memoryReturn = {};
     void startDefense();
     void spawnKinzicaLost();

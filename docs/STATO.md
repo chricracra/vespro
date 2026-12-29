@@ -33,6 +33,8 @@ Della tappa 2, da sapere:
 
 - La gente è in `src/game/crowd.cpp`: circa 5500 persone, disegnate al massimo 36 alla volta entro
   62 m. Non ha collisioni: urtata, si scansa lei (`shoveCrowd`), così non blocca nessun passaggio.
+- I primi piani dei dialoghi evitano anche le persone (`Game::closeUp`), non solo i muri: nei
+  ricordi la camera finiva dietro la spalla di Elia.
 - Lore nuova: chi tiene accesa una fiamma si ricorda ancora chi è (`STORIA.md`).
 - Restano semplici: il Camposanto, i fianchi di San Michele, la gente seduta solo su panchine e
   tavolini; da vicino certe giacche hanno le spalle un po' gonfie.

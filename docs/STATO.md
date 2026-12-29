@@ -1,4 +1,4 @@
-# Stato del lavoro — punto di ripresa (28 dicembre 2026)
+# Stato del lavoro — punto di ripresa (29 dicembre 2026)
 
 Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalati. Trama in
 `STORIA.md` (spoiler). Commit solo locali: **pubblicare su GitHub solo quando viene chiesto**.
@@ -17,7 +17,9 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
 
 1. **Personaggi**: consegnata, in attesa del giudizio dell'utente. Foto prima e dopo in
    `foto\tappa1\` (non versionate).
-2. Città (facciate, monumenti, gente per strada): da iniziare.
+2. **Città**: consegnata il 29 dicembre, in attesa del giudizio dell'utente. Commit locali **non
+   pubblicati** (da `fdea643`). Foto in `foto\tappa2\` (`confronto_viste`, `confronto_vicine`,
+   `confronto_monumenti`, `dopo_viste_reale`).
 3. Texture. 4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare).
 
 Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e
@@ -27,12 +29,23 @@ Della tappa 1 restano: pestata, balzo, lancio in alto, passo indietro, riposo e 
 mano; nessuna armatura a piastre con licenza adatta, quindi i pezzi nuovi sono modellati da noi;
 scialle, mantelline e grembiule rigidi; volti un po' da bambola da vicino.
 
+Della tappa 2, da sapere:
+
+- La gente è in `src/game/crowd.cpp`: circa 5500 persone, disegnate al massimo 36 alla volta entro
+  62 m. Non ha collisioni: urtata, si scansa lei (`shoveCrowd`), così non blocca nessun passaggio.
+- Lore nuova: chi tiene accesa una fiamma si ricorda ancora chi è (`STORIA.md`).
+- Restano semplici: il Camposanto, i fianchi di San Michele, la gente seduta solo su panchine e
+  tavolini; da vicino certe giacche hanno le spalle un po' gonfie.
+- Tempi a 2560×1440, punto peggiore (Borgo Stretto): 7,8 ms a cartone, 9,6 ms realistico.
+
 ## Cosa resta
 
 - Prova a mano: difficoltà diverse da Normale, stile a cartone in movimento, passaggi accanto agli
   oggetti, audio, controller, ritmo della storia.
 - Le immagini di Gemini non ci sono ancora: il gioco funziona anche senza.
-- La geometria della città occupa circa 1,6 GB di memoria (vertici e indici).
+- La geometria della città occupa circa 1,8 GB di memoria (vertici e indici); il processo arriva a
+  quasi 7 GB di memoria impegnata nel modo `--monumenti` (le mesh restano anche in RAM fino al
+  rilascio): si può ridurre liberandole cella per cella durante il caricamento.
 - `--shots`: alcune inquadrature dei luoghi sono ancora quelle del percorso a corridoio.
 
 ## Da sapere

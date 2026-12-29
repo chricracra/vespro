@@ -116,6 +116,7 @@ void buildClosures(CityBuilder& b, const std::vector<float>& height);   // muri 
 void buildCity(CityBuilder& b);       // suolo, Arno, ponti, mura, edifici, alberi, arredo
 void buildStreetLife(CityBuilder& b); // fiori, edera, manifesti, panni stesi, festoni e oggetti (props.cpp)
 void buildLandmarks(CityBuilder& b);  // Torre, Logge, rottami e arredi della storia
+void placeCrowd(CityBuilder& b);      // la gente della Luminara (crowd.cpp)
 bool buildMonument(CityBuilder& b, const MapBuilding& m);   // chiese e Miracoli (monuments.cpp)
 // I palazzi di Piazza dei Cavalieri: l'altezza (0 se non e uno di loro) e l'aspetto. Muri e collisioni
 // restano quelli di una casa qualunque.

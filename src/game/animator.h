@@ -55,6 +55,10 @@ public:
     float forcedTime = 0;
     bool load(const std::wstring& assetDir);
     void pose(const PoseInput& in, const Rig& rig, AnimState& state, RigFrame& out) const;
+    // Un movimento solo, ripetuto: per la gente per strada, senza dissolvenze ne memoria.
+    void loop(const Rig& rig, const char* name, float time, RigFrame& out, bool relaxed = false) const;   // relaxed: piedi vicini
+    // A che istante del passo si e dopo tanti metri (cosi i piedi non scivolano).
+    float walkTime(const Rig& rig, const char* name, float metres, float scale) const;
     // Le dita chiuse a pugno sull'arma, per chi si muove con le pose calcolate: da moltiplicare per la matrice della mano.
     void fist(const Rig& rig, Mat4 out[30]) const;
 

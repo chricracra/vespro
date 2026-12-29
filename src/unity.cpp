@@ -30,6 +30,7 @@
 #include "game/enemy.cpp"
 #include "game/memory.cpp"
 #include "game/props.cpp"
+#include "game/crowd.cpp"
 #include "game/game.cpp"
 #include "game/scene.cpp"
 #include "game/hud.cpp"

@@ -481,6 +481,9 @@ void World::build() {
     banners.clear();
     props.clear();
     statues.clear();
+    crowd.clear();
+    seats.clear();
+    rails.clear();
     notes.clear();
     porticoes.clear();
     closures.clear();
@@ -504,6 +507,8 @@ void World::build() {
     buildLandmarks(b);
     indexColliders();
     buildStreetLife(b);
+    indexColliders();   // la gente deve vedere panchine, tavolini e bidoni
+    placeCrowd(b);
     b.finish();
     indexColliders();
 

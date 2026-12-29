@@ -6,7 +6,7 @@
 param([switch]$SoloPersonaggi, [string]$Pacchetto)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$agent = 'vespro-asset-fetch/1.0'
+$agent = 'asset-fetch/1.0'
 $root = Join-Path (Split-Path $PSScriptRoot -Parent) 'assets'
 
 # ---------------------------------------------------------------- texture e cieli (CC0)
@@ -182,38 +182,22 @@ $single = @(
     'skins/young_caucasian_female/young_lightskinned_female_diffuse.png', 'skins/young_caucasian_male/young_lightskinned_male_diffuse.png'
 )
 $wanted = { param($n) ($single -contains $n) -or (($parts | Where-Object { $n.StartsWith("$_/") }) -and ($n -match '\.(obj|mhclo)$|_(diffuse|normal)\.png$|eyebrow\d+\.png$|eyelashes\d+\.png$|teeth\.png$')) }
-$missing = @($single | Where-Object { -not (Test-Path (Join-Path $chars $_)) }) + @($parts | Where-Object { -not (Test-Path (Join-Path $chars "$_/$(Split-Path $_ -Leaf).obj")) })
-if ($missing.Count) {
-    $zipSha = 'B542127A8E25547C7C29C19F2D1D2ADB9A664C80396ECD694095DBC8028A0107'
-    $zip = $Pacchetto
-    if (-not $zip) {
-        $zip = Join-Path ([IO.Path]::GetTempPath()) 'vespro-makehuman-system-assets.zip'
-        if (-not (Test-Sha $zip $zipSha)) {
-            Write-Host 'pacchetto MakeHuman (268 MB)...'
-            Invoke-WebRequest 'https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip' -UserAgent $agent -OutFile $zip -TimeoutSec 3600 -UseBasicParsing
-        }
-    }
-    if (-not (Test-Sha $zip $zipSha)) { throw "SHA256 errato per il pacchetto MakeHuman: $zip" }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-    $count = 0
-    try {
-        foreach ($entry in $archive.Entries) {
-            # Si estraggono solo i nomi attesi: niente percorsi decisi dall'archivio.
-            if ($entry.FullName.Contains('..') -or -not (& $wanted $entry.FullName)) { continue }
-            $target = Join-Path $chars $entry.FullName
-            New-Item -ItemType Directory -Force (Split-Path $target -Parent) | Out-Null
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
-            $count++
-        }
-    } finally { $archive.Dispose() }
-    Write-Host "vestiti, capelli e pelle: $count file"
+# La gente per strada: altri capi, pettinature e pelli dello stesso pacchetto, con le texture ridotte a 1024 px.
+$folk = @(
+    'clothes/female_casualsuit01', 'clothes/female_casualsuit02', 'clothes/female_sportsuit01', 'clothes/male_casualsuit01',
+    'clothes/male_casualsuit02', 'clothes/male_casualsuit04', 'clothes/male_casualsuit06', 'clothes/fedora01', 'clothes/shoes05',
+    'clothes/shoes06', 'hair/bob01', 'hair/bob02', 'hair/braid01', 'hair/short03', 'hair/afro01', 'eyebrows/eyebrow002',
+    'eyebrows/eyebrow010', 'skins/young_african_female', 'skins/young_african_male', 'skins/middleage_african_female',
+    'skins/middleage_caucasian_female', 'skins/old_caucasian_female'
+)
+function Test-Folk($name) {
+    $dir = Join-Path $chars $name
+    $leaf = Split-Path $name -Leaf
+    if ($name.StartsWith('skins/')) { return [bool](Get-ChildItem $dir -Filter '*_diffuse.png' -ErrorAction SilentlyContinue) }
+    if ($name.StartsWith('eyebrows/')) { return (Test-Path "$dir\$leaf.obj") -and (Test-Path "$dir\$leaf.png") }
+    return (Test-Path "$dir\$leaf.obj") -and (Test-Path "$dir\${leaf}_diffuse.png")
 }
 
-# ---------------------------------------------------------------- abiti d'epoca ed elmo (MakeHuman community: CC0 e CC BY)
-# Solo gli asset in cui la licenza del pacchetto e quella scritta nel file coincidono. I nomi dei file si
-# uniformano a quelli che il gioco cerca e le texture si riducono a 1024 px; quelle delle vesti diventano
-# grigie, cosi il colore lo decide il gioco.
 function Save-Texture($entry, $target, [bool]$grey) {
     Add-Type -AssemblyName System.Drawing
     $memory = New-Object IO.MemoryStream
@@ -221,6 +205,11 @@ function Save-Texture($entry, $target, [bool]$grey) {
     try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
     $memory.Position = 0
     $image = [Drawing.Image]::FromStream($memory)
+    if (-not $grey -and $image.Width -le 1024) {   # gia piccola: resta com'e
+        [IO.File]::WriteAllBytes($target, $memory.ToArray())
+        $image.Dispose(); $memory.Dispose()
+        return
+    }
     $gain = 1.0
     if ($grey) {   # luminosita media portata a un valore fisso
         $small = New-Object Drawing.Bitmap(32, 32)
@@ -252,6 +241,53 @@ function Save-Texture($entry, $target, [bool]$grey) {
     $out.Dispose(); $image.Dispose(); $memory.Dispose()
 }
 
+$missing = @($single | Where-Object { -not (Test-Path (Join-Path $chars $_)) }) + @($parts | Where-Object { -not (Test-Path (Join-Path $chars "$_/$(Split-Path $_ -Leaf).obj")) }) +
+    @($folk | Where-Object { -not (Test-Folk $_) })
+if ($missing.Count) {
+    $zipSha = 'B542127A8E25547C7C29C19F2D1D2ADB9A664C80396ECD694095DBC8028A0107'
+    $zip = $Pacchetto
+    if (-not $zip) {
+        $zip = Join-Path ([IO.Path]::GetTempPath()) 'vespro-makehuman-system-assets.zip'
+        if (-not (Test-Sha $zip $zipSha)) {
+            Write-Host 'pacchetto MakeHuman (268 MB)...'
+            Invoke-WebRequest 'https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip' -UserAgent $agent -OutFile $zip -TimeoutSec 3600 -UseBasicParsing
+        }
+    }
+    if (-not (Test-Sha $zip $zipSha)) { throw "SHA256 errato per il pacchetto MakeHuman: $zip" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $count = 0
+    try {
+        foreach ($entry in $archive.Entries) {
+            # Si estraggono solo i nomi attesi: niente percorsi decisi dall'archivio.
+            if ($entry.FullName.Contains('..') -or -not (& $wanted $entry.FullName)) { continue }
+            $target = Join-Path $chars $entry.FullName
+            New-Item -ItemType Directory -Force (Split-Path $target -Parent) | Out-Null
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            $count++
+        }
+        foreach ($name in $folk) {
+            if (Test-Folk $name) { continue }
+            $leaf = Split-Path $name -Leaf
+            $dir = Join-Path $chars $name   # cartella e nomi decisi qui, non dall'archivio
+            foreach ($entry in $archive.Entries) {
+                if ($entry.FullName -ne "$name/$($entry.Name)" -or $entry.Name -notmatch '\.(obj|mhclo|png)$' -or $entry.Name -match '_ao\.png$') { continue }
+                # Il cappello e i capelli ricci hanno file col nome senza numero: il gioco li cerca col nome della cartella.
+                $file = $entry.Name -replace '^(fedora|afro)(?=[._])', $leaf
+                New-Item -ItemType Directory -Force $dir | Out-Null
+                if ($file.EndsWith('.png')) { Save-Texture $entry (Join-Path $dir $file) $false }
+                else { [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dir $file), $true) }
+                $count++
+            }
+        }
+    } finally { $archive.Dispose() }
+    Write-Host "vestiti, capelli e pelle: $count file"
+}
+
+# ---------------------------------------------------------------- abiti d'epoca ed elmo (MakeHuman community: CC0 e CC BY)
+# Solo gli asset in cui la licenza del pacchetto e quella scritta nel file coincidono. I nomi dei file si
+# uniformano a quelli che il gioco cerca e le texture si riducono a 1024 px; quelle delle vesti diventano
+# grigie, cosi il colore lo decide il gioco.
 $community = @(
     @{ pack = 'suits02'; file = 'suits02_cc0'; sha = '437F4D7AB92B698C1FB1047E7D62B22C11F195B2473E936118661DC8E6B7EB7A'; assets = @(
         @{ name = 'donitz_monk_robe'; obj = 'Monks_Robe.obj'; diffuse = 'robe_brown__diffuse.png'; normal = 'robe__normal_gl.png'; grey = $true },
@@ -317,6 +353,7 @@ $lines += @(
     "Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).",
     "  https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)",
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
+    "  La gente per strada usa altri capi, pettinature e pelli dello stesso pacchetto CC0, con le texture ridotte a 1024 px.",
     "  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e",
     "  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.",
     "  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia (chars/clothes/rehmanpolanski_*)",

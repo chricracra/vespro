@@ -268,6 +268,33 @@ static Vec3 spot(const Game& g, float x, float z) {
 }
 
 // Ogni colpo d'arma deve raggiungere un bersaglio fermo alla sua portata.
+// La gente per strada: tanta, mai dentro un muro o in acqua, mai dove si combatte.
+static void testCrowd(Report& rep, const World& w) {
+    rep.line("\n== La gente per strada ==");
+    int stuck = 0, fighting = 0, walkers = 0;
+    for (const Person& p : w.crowd) {
+        const bool sits = p.act == PA_SIT || p.act == PA_SIT_TALK;
+        // Chi passeggia si controlla lungo tutto il giro; chi e seduto sta sulla sua panchina.
+        const float cycle = p.act == PA_WALK ? 120.0f : 0.0f;
+        walkers += p.act == PA_WALK;
+        for (float t = 0; t <= cycle; t += 2.0f) {
+            Vec3 at;
+            float yaw, walked;
+            personNow(p, t, at, yaw, walked);
+            // Sotto i portici la mappa dice "casa": li contano solo i muri e le colonne.
+            bool sheltered = false;
+            for (const auto& axis : w.porticoes) sheltered = sheltered || segDist(P2(at), axis.first, axis.second) < 1.1f;
+            if (!sits && (sheltered ? w.solidAt(at + Vec3(0, 0.5f, 0), 0.12f, false) : !w.freeAt(P2(at), 0.12f))) stuck++;
+            for (int i = 0; i < kArenas; i++)
+                if (w.arenas[i].contains(at, -3.0f)) fighting++;
+        }
+    }
+    rep.line("       %zu persone, %d a passeggio", w.crowd.size(), walkers);
+    rep.check(w.crowd.size() > 1500, "le strade sono piene di gente");
+    rep.check(stuck == 0, "nessuno dentro un muro, un oggetto o l'Arno");
+    rep.check(fighting == 0, "nessuno nelle arene dei guardiani");
+}
+
 // Vie chiuse, Arno irraggiungibile, case piene: si percorre tutta la citta.
 static void testClosure(Report& rep, const World& w) {
     rep.line("\n== La citta e chiusa ==");
@@ -284,6 +311,7 @@ static void testReach(Report& rep) {    rep.line("\n== Portata degli attacchi (C
     static Game g;
     g.init(false);
     g.world.releaseGeometry();
+    testCrowd(rep, g.world);
     testClosure(rep, g.world);
     rep.line("");
     for (int kind = 0; kind < K_COUNT; kind++) {
@@ -2312,6 +2340,8 @@ int runCity(const std::wstring& dir, float every) {
     static Game g;
     g.init(false);
     g.god = true;
+    // Con VESPRO_REALE le foto si fanno nello stile realistico.
+    if (GetEnvironmentVariableW(L"VESPRO_REALE", nullptr, 0) > 0) g.settings.gfx.cartoon = false;
     loadCharacters(r, findAssets());
     uploadWorld(r, g.world);
     g.world.releaseGeometry();
@@ -2403,6 +2433,7 @@ int runCity(const std::wstring& dir, float every) {
             {"Lungarno Gambacorti", -200, -31, 1.5f}, {"Ponte di Mezzo", 8, -30, 0.44f},  {"Borgo Stretto", 50, 120, -0.1f},
             {"Piazza dei Cavalieri", -96, 350, -0.7f}, {"Via Santa Maria", -400, 300, 0.0f}, {"Piazza dei Miracoli", -440, 715, 0.3f},
             {"Lungarno verso ponente", -20, -46, -1.5f},
+            {"Piazza delle Vettovaglie", 14, 90, 0.0f}, {"Logge di Banchi", -28, -52, 3.1f},
         };
         g.photoCam = false;
         g.player().active = true;
@@ -2429,7 +2460,7 @@ int runCity(const std::wstring& dir, float every) {
             }
             r.finish();
             QueryPerformanceCounter(&t1);
-            logf("%s (%dx%d): %.2f ms per fotogramma", s.name, r.width(), r.height(), 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 240.0);
+            logf("%s (%dx%d): %.2f ms per fotogramma, gente in vista %d", s.name, r.width(), r.height(), 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart / 240.0, gCrowdShown);
             logf("    triangoli ombre %lld / %lld / %lld, scena %lld, pezzi ripetuti %lld", r.statTriangles[0], r.statTriangles[1],
                  r.statTriangles[2], r.statTriangles[3], r.statTriangles[4]);
             for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);

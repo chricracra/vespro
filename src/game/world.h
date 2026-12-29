@@ -97,6 +97,22 @@ struct Statue {
     float yaw, scale;
 };
 
+// La gente della Luminara: chi si ricorda ancora di se (crowd.cpp).
+enum PersonAct : uint8_t { PA_IDLE, PA_TALK, PA_ARMS, PA_PHONE, PA_CANDLE, PA_RAIL, PA_SIT, PA_SIT_TALK, PA_WALK };
+constexpr int kFolkLooks = 16;   // quante persone diverse (la tabella sta in scene.cpp)
+struct Person {
+    Vec3 pos, to;            // pos: i piedi (al parapetto, il punto dove posa le mani; da seduto, il bacino); to: solo chi passeggia
+    float yaw = 0, phase = 0;
+    uint8_t look = 0, act = PA_IDLE;
+};
+struct Seat { Vec3 pos; float yaw; bool cafe; };   // dove ci si puo sedere, e verso dove si guarda
+struct Rail { P2 a, b, land; float reach; };        // un tratto di spalletta: land verso chi ci si appoggia
+
+// Dove sta adesso: chi passeggia va e viene, e si ferma a ogni capo. Vero se sta camminando ('walked': in metri).
+bool personNow(const Person& p, float time, Vec3& pos, float& yaw, float& walked);
+// Scarto veloce: puo trovarsi entro 'range' metri da 'at'? (chi passeggia: su tutto il suo tratto)
+bool personWithin(const Person& p, const Vec3& at, float range);
+
 struct World {
     Map map;
     std::vector<Collider> colliders;
@@ -115,6 +131,9 @@ struct World {
     std::vector<Banner> banners;
     std::vector<Prop> props;
     std::vector<Statue> statues;
+    std::vector<Person> crowd;
+    std::vector<Seat> seats;
+    std::vector<Rail> rails;
     std::vector<Place> places;
     std::vector<std::pair<P2, P2>> closures;    // i muri che chiudono le vie (closures.cpp)
     std::vector<std::pair<P2, P2>> porticoes;   // l'asse dei portici, largo 2,2 m: si cammina dentro la casa

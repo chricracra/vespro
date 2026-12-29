@@ -13,6 +13,13 @@ qualcosa si rompe: **Elia Bandini**, il tecnico, ha cambiato di nascosto la dest
 quindicenne, le lasciò la mano per guardare i fuochi. Elia si risveglia senza ricordi, in armatura
 del Gioco del Ponte. Tutti gli orologi segnano 21:17 e i pisani sono diventati **gli Scordati**.
 
+## La gente della Luminara
+
+Non tutti sono diventati Scordati. **Chi tiene accesa una fiamma, o le sta vicino, si ricorda ancora di se.** Per
+questo alle 21:17 la gente è rimasta dov'era: ai parapetti dell'Arno coi lumini in mano, ai tavolini, sulla soglia
+di casa, in capannelli nelle piazze. Aspettano i fuochi che non arrivano. Si riconoscono subito dagli Scordati: stanno
+dritti, parlano, hanno vestiti di stasera e non attaccano. Non sanno di essere fermi, ma qualcosa lo sospettano.
+
 ## Personaggi
 
 | Chi | Ruolo | Perché ci si affeziona |

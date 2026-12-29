@@ -6,8 +6,51 @@
 namespace {
 
 // Mesh scolpite per tipo, con qualche variante (-1: personaggio a pezzi) e inversa della posa di riposo.
+// La gente della Luminara: corpo, viso, pelle, vestito e pettinatura di ognuno. Tutto dal pacchetto CC0 di MakeHuman.
+struct FolkLook {
+    Build build;
+    FaceShape face;
+    const wchar_t* skin;
+    const wchar_t* suit;
+    Vec3 suitTint;
+    const wchar_t* shoes;
+    const wchar_t* hair;
+    Vec3 hairTint;
+    float grey;              // capelli ingrigiti
+    const wchar_t* brows;
+    const wchar_t* eyes;
+    const wchar_t* hat;
+    float scale;
+};
+#define SKIN_YM L"young_caucasian_male\\young_lightskinned_male_diffuse.png"
+#define SKIN_MM L"middleage_caucasian_male\\middleage_lightskinned_male_diffuse.png"
+#define SKIN_OM L"old_caucasian_male\\old_lightskinned_male_diffuse.png"
+#define SKIN_YF L"young_caucasian_female\\young_lightskinned_female_diffuse.png"
+#define SKIN_MF L"middleage_caucasian_female\\middleage_lightskinned_female_diffuse.png"
+#define SKIN_OF L"old_caucasian_female\\old_lightskinned_female_diffuse.png"
+#define SKIN_AM L"young_african_male\\young_darkskinned_male_diffuse.png"
+#define SKIN_AF L"young_african_female\\young_darkskinned_female_diffuse.png"
+#define SKIN_BF L"middleage_african_female\\middleage_darkskinned_female_diffuse.png"
+static const FolkLook kFolk[kFolkLooks] = {
+    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_A, SKIN_YM, L"male_casualsuit01", {1.0f, 1.0f, 1.0f}, L"shoes01", L"short02", {0.45f, 0.30f, 0.20f}, 0, L"eyebrow001", L"brown_eye", nullptr, 1.00f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_B, SKIN_YF, L"female_casualsuit01", {1.0f, 1.0f, 1.0f}, L"shoes05", L"bob01", {0.55f, 0.34f, 0.20f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.95f},
+    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_C, SKIN_AM, L"male_casualsuit02", {1.0f, 1.0f, 1.0f}, L"shoes04", L"short04", {0.12f, 0.09f, 0.08f}, 0, L"eyebrow001", L"brown_eye", nullptr, 1.02f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_A, SKIN_AF, L"female_casualsuit02", {1.0f, 1.0f, 1.0f}, L"shoes04", L"braid01", {0.14f, 0.10f, 0.08f}, 0, L"eyebrow006", L"brown_eye", nullptr, 0.97f},
+    {BUILD_CIVIL_MAN, SHAPE_PLAIN, SKIN_MM, L"male_casualsuit04", {1.0f, 1.0f, 1.0f}, L"shoes06", L"short03", {0.30f, 0.22f, 0.16f}, 0, L"eyebrow009", L"grey_eye", nullptr, 1.01f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_C, SKIN_MF, L"female_elegantsuit01", {0.55f, 1.05f, 0.80f}, L"shoes05", L"bob02", {0.40f, 0.24f, 0.14f}, 0, L"eyebrow006", L"green_eye", nullptr, 0.96f},
+    {BUILD_CIVIL_OLD, SHAPE_CITIZEN_B, SKIN_OM, L"male_elegantsuit01", {1.0f, 0.95f, 0.90f}, L"shoes01", L"short01", {0.80f, 0.78f, 0.75f}, 1, L"eyebrow009", L"grey_eye", L"fedora01", 0.96f},
+    {BUILD_CIVIL_WOMAN, SHAPE_PLAIN, SKIN_OF, L"female_casualsuit01", {0.75f, 0.60f, 0.95f}, L"shoes05", L"short01", {0.85f, 0.83f, 0.80f}, 1, L"eyebrow005", L"grey_eye", nullptr, 0.92f},
+    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_B, SKIN_YM, L"male_casualsuit06", {1.0f, 1.0f, 1.0f}, L"shoes06", L"short03", {0.75f, 0.55f, 0.30f}, 0, L"eyebrow002", L"green_eye", nullptr, 0.99f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_C, SKIN_YF, L"female_sportsuit01", {1.0f, 1.0f, 1.0f}, L"shoes04", L"ponytail01", {0.80f, 0.62f, 0.35f}, 0, L"eyebrow010", L"green_eye", nullptr, 0.97f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_A, SKIN_BF, L"female_casualsuit02", {1.25f, 0.75f, 0.55f}, L"shoes05", L"afro01", {0.12f, 0.09f, 0.08f}, 0, L"eyebrow006", L"brown_eye", nullptr, 0.95f},
+    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_C, SKIN_MM, L"male_casualsuit05", {0.60f, 0.85f, 1.20f}, L"shoes04", L"short04", {0.20f, 0.14f, 0.10f}, 0, L"eyebrow001", L"brown_eye", L"fedora01", 1.03f},
+    {BUILD_CHILD, SHAPE_CITIZEN_B, SKIN_YM, L"male_casualsuit03", {1.30f, 0.60f, 0.45f}, L"shoes04", L"short02", {0.60f, 0.42f, 0.24f}, 0, L"eyebrow001", L"brown_eye", nullptr, 0.74f},
+    {BUILD_CHILD, SHAPE_CITIZEN_A, SKIN_YF, L"female_casualsuit02", {0.95f, 1.15f, 0.55f}, L"shoes05", L"bob01", {0.30f, 0.18f, 0.10f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.70f},
+    {BUILD_CIVIL_MAN, SHAPE_PLAIN, SKIN_OM, L"male_casualsuit04", {0.70f, 0.75f, 0.65f}, L"shoes01", L"short01", {0.70f, 0.68f, 0.66f}, 1, L"eyebrow009", L"brown_eye", nullptr, 0.97f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_B, SKIN_MF, L"female_elegantsuit01", {1.20f, 0.45f, 0.40f}, L"shoes02", L"long01", {0.20f, 0.13f, 0.09f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.98f},
+};
 struct Sculpted {
-    static constexpr int kVariants = 3;
+    static constexpr int kVariants = kFolkLooks;   // la gente per strada e la piu varia
     int mesh[K_COUNT][kVariants];
     int variants[K_COUNT];
     Vec3 eyeR[K_COUNT], eyeL[K_COUNT];   // occhi, rispetto all'osso della testa
@@ -36,6 +79,7 @@ struct Sculpted {
 } gSculpted;
 static Animator gAnimator;
 
+
 // La corporatura di ogni tipo (e variante): vale sia per vestirlo sia per conoscerne i giunti.
 static FaceShape shapeOf(Kind k, int variant = 0);
 static Build buildOf(Kind k, int variant = 0) {
@@ -45,7 +89,7 @@ static Build buildOf(Kind k, int variant = 0) {
     case K_CONTE: case K_UGOLINO: return BUILD_OLD;
     case K_GALILEO: return BUILD_MAN;
     case K_ELIA: case K_ELIA_BOY: return BUILD_CIVIL_MAN;
-    case K_CITIZEN: return variant == 1 ? BUILD_CIVIL_WOMAN : BUILD_CIVIL_MAN;
+    case K_CITIZEN: return kFolk[variant].build;
     case K_GHELARDI: case K_ADA: case K_ROSA: return BUILD_CIVIL_WOMAN;
     case K_NINA: case K_TOMMASO: return BUILD_CHILD;
     case K_BRUNO: return BUILD_CIVIL_OLD;
@@ -67,7 +111,7 @@ static FaceShape shapeOf(Kind k, int variant) {
     case K_ROSA: return SHAPE_ROSA;
     case K_NINA: return SHAPE_NINA;
     case K_TOMMASO: return SHAPE_TOMMASO;
-    case K_CITIZEN: return variant == 0 ? SHAPE_CITIZEN_A : variant == 1 ? SHAPE_CITIZEN_B : SHAPE_CITIZEN_C;
+    case K_CITIZEN: return kFolk[variant].face;
     case K_HOLLOW: return SHAPE_HOLLOW;
     case K_MONK: return SHAPE_MONK;
     case K_LAVANDAIA: return SHAPE_LAVANDAIA;
@@ -1047,6 +1091,98 @@ static void drawNpcs(Game& g, Renderer& r, const Camera& cam, float alpha, int s
     }
 }
 
+// La gente per strada: solo i piu vicini fra quelli che si vedono. Niente ombre di stoffa ne armi: un movimento
+// registrato per uno, il battito di ciglia, le labbra di chi parla e, a chi lo tiene, il lumino acceso.
+static int gCrowdShown = 0;   // per --tempi
+static void drawCrowd(Game& g, Renderer& r, const Camera& cam) {
+    gCrowdShown = 0;
+    if (!g.settings.gfx.sculpted || !gAnimator.ready || g.memory != MEM_NONE || g.mode == M_INTRO) return;
+    const Vec3 ahead = normalize(Vec3(cam.target.x - cam.eye.x, 0, cam.target.z - cam.eye.z));
+    struct Near {
+        float d, yaw, walked;
+        int i;
+        bool walking;
+        Vec3 pos;
+    };
+    static std::vector<Near> near_;
+    near_.clear();
+    for (int i = 0; i < (int)g.world.crowd.size(); i++) {
+        const Person& p = g.world.crowd[i];
+        if (!personWithin(p, cam.eye, 63.0f)) continue;
+        Near n{0, 0, 0, i, false, {}};
+        n.walking = personNow(p, g.time, n.pos, n.yaw, n.walked);
+        n.d = distXZ(n.pos, cam.eye);
+        const Vec3 to(n.pos.x - cam.eye.x, 0, n.pos.z - cam.eye.z);
+        if (n.d > 62.0f || (n.d > 7.0f && dot(to, ahead) < n.d * 0.52f)) continue;
+        near_.push_back(n);
+    }
+    std::sort(near_.begin(), near_.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+    if (near_.size() > 36) near_.resize(36);
+    gCrowdShown = (int)near_.size();
+
+    static const Vec3 dye[8] = {{1.0f, 1.0f, 1.0f},    {1.22f, 0.86f, 0.80f}, {0.82f, 0.94f, 1.24f}, {0.90f, 1.16f, 0.88f},
+                                {1.18f, 1.06f, 0.76f}, {0.72f, 0.72f, 0.78f}, {1.28f, 1.22f, 1.15f}, {1.10f, 0.80f, 1.10f}};
+    int lights = 0;
+    for (const Near& n : near_) {
+        const Person& p = g.world.crowd[n.i];
+        const int look = p.look % kFolkLooks;
+        const int mesh = look < gSculpted.variants[K_CITIZEN] ? gSculpted.mesh[K_CITIZEN][look] : -1;
+        const Rig& rig = gSculpted.rig[K_CITIZEN][look];
+        if (mesh < 0 || !rig.bound) continue;
+        const bool sits = p.act == PA_SIT || p.act == PA_SIT_TALK;
+        const float scale = kFolk[look].scale * 0.99f, time = g.time + p.phase * 37.0f;
+        const char* clip = "Idle_Loop";
+        switch (p.act) {
+        case PA_TALK: clip = "Idle_Talking_Loop"; break;
+        case PA_ARMS: clip = "Idle_FoldArms_Loop"; break;
+        case PA_PHONE: clip = "Idle_TalkingPhone_Loop"; break;
+        case PA_CANDLE: clip = "Idle_Lantern_Loop"; break;
+        case PA_RAIL: clip = "Idle_Rail_Loop"; break;
+        case PA_SIT: clip = "Sitting_Idle_Loop"; break;
+        case PA_SIT_TALK: clip = "Sitting_Talking_Loop"; break;
+        case PA_WALK: clip = n.walking ? "Walk_Formal_Loop" : "Idle_Loop"; break;
+        default: break;
+        }
+        RigFrame frame;
+        gAnimator.loop(rig, clip, n.walking ? gAnimator.walkTime(rig, clip, n.walked, scale) : time, frame, !sits && !n.walking && p.act != PA_RAIL);
+        Vec3 at = n.pos;
+        if (p.act == PA_RAIL)   // le mani sul marmo della spalletta
+            at = p.pos - yawDir(n.yaw) * ((frame.pos[B_HANDR].z + frame.pos[B_HANDL].z) * 0.5f * scale);
+        if (sits) {   // il bacino sul sedile
+            const Vec3 pelvis = frame.pos[B_ROOT] * scale;
+            at = p.pos - yawRight(n.yaw) * pelvis.x - yawDir(n.yaw) * pelvis.z;
+            at.y = p.pos.y + 0.09f - pelvis.y;
+        }
+        const Mat4 world = scaling({scale, scale, scale}) * rotY(n.yaw) * translation(at);
+        Mat4 bones[kBones];
+        Animator::matrices(rig, frame, world, bones);
+
+        float face[kFaceMorphs] = {};
+        const float seed = p.phase * 11.0f + n.i * 0.37f, period = 2.6f + std::fmod(seed, 2.3f), blink = std::fmod(g.time + seed * 3.1f, period);
+        face[EXPR_BLINK] = blink < 0.16f ? std::sin(blink / 0.16f * PI) : 0.0f;
+        face[EXPR_SMILE] = 0.15f + 0.45f * std::fmod(seed * 0.7f, 1.0f);
+        if ((p.act == PA_TALK || p.act == PA_SIT_TALK || p.act == PA_PHONE) && std::fmod(g.time * 0.23f + seed, 1.0f) < 0.45f) {
+            static const int mouth[5] = {EXPR_AA, EXPR_E, EXPR_O, EXPR_U, EXPR_PP};
+            const float beat = g.time * 7.0f + seed * 5.0f;
+            face[mouth[(int)(std::fabs(std::sin(std::floor(beat) * 12.9898f)) * 4999.0f) % 5]] = std::sin((beat - std::floor(beat)) * PI) * 0.7f;
+        }
+        Vec3 tints[TINT_COUNT];
+        for (Vec3& v : tints) v = {1, 1, 1};
+        tints[TINT_CLOTH] = dye[(n.i * 7 + look) % 8];
+        r.skinned(mesh, bones, tints, 0.0f, 0.0f, face);
+
+        if (p.act == PA_CANDLE) {   // il lumino in mano: chi ha una fiamma si ricorda ancora chi e
+            const Skeleton k = Animator::gameSkeleton(rig, bones);
+            const Vec3 hand = transformPoint({0, -0.05f, 0.03f}, k.handR);
+            const float flicker = 1.0f + 0.2f * std::sin(g.time * 11.0f + seed) * std::sin(g.time * 6.7f + seed * 2.0f);
+            r.draw(MESH_CYL, scaling({0.085f, 0.085f, 0.085f}) * translation(hand + Vec3(0, 0.035f, 0)), {0.75f, 0.10f, 0.06f}, Material(MAT_GLOSS));
+            r.draw(MESH_CYL, scaling({0.045f, 0.075f, 0.045f}) * translation(hand + Vec3(0, 0.085f, 0)), {0.92f, 0.86f, 0.70f}, Material(MAT_BONE));
+            r.glow(MESH_SPHERE, scaling({0.028f, 0.055f * flicker, 0.028f}) * translation(hand + Vec3(0, 0.15f, 0)), {1.0f, 0.60f, 0.18f}, 6.0f * flicker);
+            r.particle(hand + Vec3(0, 0.15f, 0), 0.24f, {1.0f, 0.55f, 0.15f}, 0.32f, true);
+            if (lights < 5 && n.d < 24.0f) r.light(hand + Vec3(0, 0.22f, 0), Vec3(1.5f, 0.85f, 0.32f) * flicker, 3.0f), lights++;
+        }
+    }
+}
 static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps) {
     const World& w = g.world;
     const Material iron(MAT_METAL), gold(MAT_GOLD);
@@ -1251,7 +1387,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
     // La barra avanza a ogni personaggio pronto.
     auto upload = [&](const SkinnedMesh& mesh) {
         const int id = r.addSkinned(mesh);
-        if (progress) progress(minf(1.0f, ++dressed / 25.0f));
+        if (progress) progress(minf(1.0f, ++dressed / 38.0f));
         return id;
     };
     const ULONGLONG start = GetTickCount64();
@@ -1695,35 +1831,22 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
         gSculpted.add(K_ROSA, upload(rm));
         eyes(K_ROSA);
 
-        // La gente della Luminara, tre varianti.
-        PersonSpec one;
-        one.build = buildOf(K_CITIZEN, 0);
-        one.face = shapeOf(K_CITIZEN, 0);
-        one.skin = middle;
-        one.wear = {{L"male_casualsuit03", {0.90f, 0.95f, 1.10f}}, {L"shoes01"}};
-        one.hair = L"short02";
-        one.brows = L"eyebrow001";
-        one.eyes = L"brown_eye";
-        one.lashes = L"eyelashes01";
-        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = buildOf(K_CITIZEN, 1);
-        one.face = shapeOf(K_CITIZEN, 1);
-        one.skin = female;
-        one.lashes = L"eyelashes01";
-        one.wear = {{L"female_elegantsuit01", {1.15f, 0.90f, 0.60f}}, {L"shoes04"}};
-        one.hair = L"long01";
-        one.hairTint = {0.50f, 0.32f, 0.20f};
-        one.brows = L"eyebrow005";
-        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
-        one.build = buildOf(K_CITIZEN, 2);
-        one.face = shapeOf(K_CITIZEN, 2);
-        one.skin = young;
-        one.lashes = L"eyelashes01";
-        one.wear = {{L"male_casualsuit05", {1.10f, 0.60f, 0.55f}}, {L"shoes04"}};
-        one.hair = L"short04";
-        one.hairTint = {0.35f, 0.24f, 0.16f};
-        one.brows = L"eyebrow001";
-        gSculpted.add(K_CITIZEN, upload(lib.person(one)));
+        // La gente della Luminara (la tabella kFolk in cima al file).
+        for (const FolkLook& f : kFolk) {
+            PersonSpec one;
+            one.build = f.build;
+            one.face = f.face;
+            one.skin = f.skin;
+            one.wear = {{f.suit, f.suitTint}, {f.shoes}};
+            if (f.hat) one.wear.push_back({f.hat, {0.55f, 0.45f, 0.36f}});
+            one.hair = f.hair;
+            one.hairTint = f.hairTint;
+            one.hairPale = f.grey;
+            one.brows = f.brows;
+            one.eyes = f.eyes;
+            one.lashes = L"eyelashes01";
+            gSculpted.add(K_CITIZEN, upload(lib.person(one)));
+        }
         eyes(K_CITIZEN);    }
     {   // Cosimo I di marmo: l'armatura dell'Ordine, il mantello e la barba, tutto di una pietra.
         ArmorStyle style;
@@ -1874,6 +1997,7 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
         drawActor(g, r, a, i, g.cosmetics.capes[i], g.cosmetics.dolls[i], alpha, steps);
     }
     drawNpcs(g, r, cam, alpha, steps);
+    drawCrowd(g, r, cam);
     drawWorldObjects(g, r, cam, steps);
     for (const Particle& q : g.particles) {
         float k = saturate(q.life / q.maxLife * 2.0f) * saturate((q.maxLife - q.life) * 6.0f);

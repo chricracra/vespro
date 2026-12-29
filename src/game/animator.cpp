@@ -201,6 +201,24 @@ bool Animator::load(const std::wstring& assetDir) {
 }
 
 void Animator::clip(const char* name, float time, bool loop, RigPose& out) const { lib.sample(lib.find(name), time, loop, out); }
+void Animator::loop(const Rig& rig, const char* name, float time, RigFrame& out, bool relaxed) const {
+    RigPose pose;
+    clip(name, time, true, pose);
+    if (relaxed) {   // le registrazioni da fermi partono in guardia, a gambe larghe
+        const int legs[9] = {B_ROOT, B_HIPR, B_KNR, B_FOOTR, B_BALLR, B_HIPL, B_KNL, B_FOOTL, B_BALLL};
+        for (int i = 0; i < 9; i++) pose.local[legs[i]] = nlerp(pose.local[legs[i]], Quat(), i == 0 ? 0.6f : 0.82f);
+        pose.pelvis = pose.pelvis * 0.2f;
+    }
+    place(rig, pose, 0, out);
+    finish(rig, out);
+    out.yaw = 0;
+}
+float Animator::walkTime(const Rig& rig, const char* name, float metres, float scale) const {
+    const int i = lib.find(name);
+    if (i < 0) return 0.0f;
+    const float stride = lib.clips[i].stride < 0.1f ? 1.3f : lib.clips[i].stride * maxf(0.3f, rig.rest[B_ROOT].y * scale);
+    return metres / stride * lib.clips[i].duration;
+}
 float Animator::length_(const char* name) const {
     const int i = lib.find(name);
     return i < 0 ? 1.0f : maxf(0.05f, lib.clips[i].duration);

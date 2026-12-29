@@ -462,6 +462,7 @@ void Game::updateStory(float dt) {
         afterTimer = 0;
     }
     updateRadio(dt);
+    updateCrowd(dt);
     const bool countWaits = bossDead[3] && story.count == CT_NONE && !countOffered;
     if (sabotage || (countWaits && distXZ(p.pos, {world.arenas[3].x, 0, world.arenas[3].z}) < 40.0f)) {
         pendingTimer += dt;
@@ -546,6 +547,53 @@ void Game::updateRadio(float dt) {
     const std::string line = radioText(id);
     sound(SFX_UI_MOVE, p.pos, 0.8f, 0.6f);
     bark("Marta (radio)", radioText(id), maxf(5.0f, line.size() / 15.0f));
+}
+
+// La gente per strada non ha collisioni sue: cede e fa cedere con dolcezza, cosi non chiude mai un passaggio. Si
+// chiama prima delle collisioni, che hanno l'ultima parola.
+void Game::shoveCrowd() {
+    Actor& p = actors[0];
+    if (!p.alive()) return;
+    for (const Person& q : world.crowd) {
+        if (!personWithin(q, p.pos, 2.0f) || q.act == PA_SIT || q.act == PA_SIT_TALK) continue;   // panchine e tavolini hanno gia il loro ingombro
+        Vec3 at;
+        float yaw, walked;
+        personNow(q, time, at, yaw, walked);
+        const Vec3 away(p.pos.x - at.x, 0, p.pos.z - at.z);
+        const float l = lengthXZ(away);
+        if (l > 1e-3f && l < 0.62f) p.pos += away * ((0.62f - l) / l * 0.30f);
+    }
+}
+
+// Passando accanto a qualcuno, ogni tanto si sente quello che dice.
+void Game::updateCrowd(float dt) {
+    crowdTimer += dt;
+    if (barkTime > 0 || activeBoss >= 0 || defending || crowdTimer < 22.0f) return;
+    static const char* const lines[] = {
+        "«Aspettiamo i fuochi. Sono le nove e un quarto, no?»",
+        "«Tengo il lumino acceso: finché arde mi ricordo come mi chiamo.»",
+        "«Bella, l'armatura. Fa il Gioco del Ponte?»",
+        "«Mio marito è andato a prendere il gelato. Torna subito. Subito.»",
+        "«Non guardi l'orologio. Dice sempre la stessa cosa.»",
+        "«Quello che barcolla laggiù era il mio vicino. Non lo chiami per nome: non risponde più.»",
+        "«Ho contato i lumini sulla spalletta. Duecentonovanta. Poi ricomincio.»",
+        "«Se passa dalle Vettovaglie, dica ad Ada che il pane lo ritiro domani.»",
+        "«Tenga la fiamma riparata, stasera tira vento dal mare.»",
+        "«Ma non ha caldo, con tutta quella roba addosso?»",
+        "«È la Luminara più lunga che mi ricordi.»",
+        "«Restiamo vicini alla luce. Al buio la gente si scorda.»",
+    };
+    Vec3 at;
+    float yaw, walked;
+    for (const Person& q : world.crowd) {
+        if (!personWithin(q, actors[0].pos, 2.5f)) continue;
+        personNow(q, time, at, yaw, walked);
+        if (distXZ(at, actors[0].pos) > 1.8f) continue;
+        constexpr int count = (int)(sizeof(lines) / sizeof(lines[0]));
+        bark("Una voce nella folla", lines[crowdLine++ % count], 4.5f);
+        crowdTimer = 0;
+        return;
+    }
 }
 
 // ---------------------------------------------------------------- Introduzione

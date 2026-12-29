@@ -377,6 +377,7 @@ void Game::sim(const GameInput& in, float dt) {
         a.push *= maxf(0.0f, 1.0f - 8.0f * dt);
     }
     separate();
+    shoveCrowd();
     for (Actor& a : actors) {
         if (!a.active) continue;
         if (a.state != ST_DEAD) {

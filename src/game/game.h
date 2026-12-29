@@ -72,6 +72,8 @@ public:
     bool countUsed = false, countOffered = false;
     float ghostFade[4] = {0, 0, 0, 0};
     float radioTimer = 0, radioWalk = 0;   // la radio di Marta parla camminando
+    float crowdTimer = 0;                  // la gente per strada: fra una frase e l'altra
+    int crowdLine = 0;
 
     // Ricordi del 2019
     int memory = MEM_NONE, memoryBeat = 0;
@@ -244,6 +246,8 @@ private:
     void memoryFireworks(float dt);
     void memoryChoice(int dialogId, int result);
     void updateRadio(float dt);
+    void updateCrowd(float dt);   // una frase da chi ti sta accanto
+    void shoveCrowd();            // non si attraversano: ci si scansa
     struct { Vec3 pos; float yaw, camYaw, camPitch, hp, stamina; int flasks; } memoryReturn = {};
     void startDefense();
     void spawnKinzicaLost();

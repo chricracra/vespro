@@ -1246,6 +1246,7 @@ struct Town {
                             if (c < 0.999f) b.wall(pc, lc, -0.04f, 0.94f, along, brick, MAT_BRICK);
                             const P2 ca = (pa + la) * 0.5f, cc = (pc + lc) * 0.5f;
                             if (b.playable(centre, 10)) b.solidLine(ca, cc, 30.0f, false);
+                            if (b.playable(centre, -6)) b.w.rails.push_back({ca, cc, land, 0.30f});
                         };
                         const int n = std::max(1, (int)std::ceil(len2(p1 - p0) / 0.25f));
                         float from = open_(0.0f) ? -1.0f : 0.0f;
@@ -1293,6 +1294,10 @@ struct Town {
                     b.place(mid);
                     b.block(mid.at(0.47f), {len + 0.05f, 1.02f, 0.36f}, stone, MAT_MARBLE, yaw, 0.03f);
                     b.block(mid.at(1.04f), {len + 0.07f, 0.14f, 0.52f}, kTwMarble, MAT_MARBLE, yaw, 0.05f);
+                    if (b.playable(mid, -6)) {
+                        const P2 along = norm2(c - a);
+                        b.w.rails.push_back({a, c, P2(-along.z, along.x) * k, 0.26f});   // verso il mezzo del ponte
+                    }
                     if (b.playable(mid, 10)) b.solidLine(a, c, 30.0f, false);
                 }
                 for (float s : {s0, s1}) {   // un pilastro chiude l'innesto

@@ -73,10 +73,14 @@ const Radio kRadio[] = {
     {2, "«Ho scritto sul braccio: ELIA, PENDOLO, NON SPEGNERE. Se ti sembra poco professionale, hai ragione.»"},
     {3, "«Sei vicino. La Torre la sento vibrare fin qui, dentro le orecchie.»"},
     {3, "«Se non rispondo subito, non preoccuparti. Cerco le parole. Sono tutte lì, in fondo.»"},
+    // In fondo, perche il numero di ogni messaggio sta nei salvataggi.
+    {0, "«Vedi gente ferma coi lumini? Finché tengono accesa una fiamma si ricordano chi sono. Resta con loro, se ti senti perso.»"},
 };
 }  // namespace
 
 int nextRadio(const StoryState& s, int chapter) {
+    constexpr int kFolk = (int)(sizeof(kRadio) / sizeof(kRadio[0])) - 1;   // la gente col lumino: la seconda cosa che dice
+    if (chapter == 0 && s.radio != 0 && !((s.radio >> kFolk) & 1u)) return kFolk;
     for (int i = 0; i < (int)(sizeof(kRadio) / sizeof(kRadio[0])); i++)
         if (kRadio[i].chapter == chapter && !((s.radio >> i) & 1u)) return i;
     return -1;

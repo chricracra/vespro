@@ -173,6 +173,12 @@ public:
                 b.copy(kit.id, p.at(0), yaw, {1, 1, 1}, tint);
                 if (kit.id == MOD_CAFE) w.addCircle(p.x, p.z, 0.92f, 1.0f, false);
                 else w.addBox(p.x, p.z, kit.halfW, kit.depth * 0.5f, yaw, 1.0f, false);
+                // Le due sedie del tavolino si guardano; sulla panchina si sta rivolti alla via.
+                const Vec3 right = yawRight(yaw);
+                if (kit.id == MOD_CAFE)
+                    for (float side : {-1.0f, 1.0f}) w.seats.push_back({p.at(0.50f) + right * (side * 0.62f), yawOf(right * -side), true});
+                if (kit.id == MOD_SEAT)
+                    for (float side : {-1.0f, 1.0f}) w.seats.push_back({p.at(0.50f) + right * (side * 0.40f) + yawDir(yaw) * 0.02f, yaw, false});
             }
         }
         logf("Oggetti a terra: %zu", placed.size());

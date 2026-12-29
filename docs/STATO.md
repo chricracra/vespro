@@ -45,9 +45,10 @@ Della tappa 2, da sapere:
 - Prova a mano: difficoltà diverse da Normale, stile a cartone in movimento, passaggi accanto agli
   oggetti, audio, controller, ritmo della storia.
 - Le immagini di Gemini non ci sono ancora: il gioco funziona anche senza.
-- La geometria della città occupa circa 1,8 GB di memoria (vertici e indici); il processo arriva a
-  quasi 7 GB di memoria impegnata nel modo `--monumenti` (le mesh restano anche in RAM fino al
-  rilascio): si può ridurre liberandole cella per cella durante il caricamento.
+- La geometria della città occupa circa 1,8 GB (vertici e indici). Avvio normale, misurato sul titolo:
+  4,3 GB di memoria impegnata (3,8 prima della tappa 2), con un picco in caricamento fra 5,3 e
+  6,5 GB; le modalità che scattano foto arrivano a circa 7 GB. Si può ridurre liberando le mesh in
+  RAM cella per cella durante il caricamento.
 - `--shots`: alcune inquadrature dei luoghi sono ancora quelle del percorso a corridoio.
 
 ## Da sapere

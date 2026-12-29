@@ -21,6 +21,7 @@ struct FolkLook {
     const wchar_t* eyes;
     const wchar_t* hat;
     float scale;
+    Vec3 shoeTint{1.0f, 1.0f, 1.0f};
 };
 #define SKIN_YM L"young_caucasian_male\\young_lightskinned_male_diffuse.png"
 #define SKIN_MM L"middleage_caucasian_male\\middleage_lightskinned_male_diffuse.png"
@@ -33,19 +34,19 @@ struct FolkLook {
 #define SKIN_BF L"middleage_african_female\\middleage_darkskinned_female_diffuse.png"
 static const FolkLook kFolk[kFolkLooks] = {
     {BUILD_CIVIL_MAN, SHAPE_CITIZEN_A, SKIN_YM, L"male_casualsuit01", {1.0f, 1.0f, 1.0f}, L"shoes01", L"short02", {0.45f, 0.30f, 0.20f}, 0, L"eyebrow001", L"brown_eye", nullptr, 1.00f},
-    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_B, SKIN_YF, L"female_casualsuit01", {1.0f, 1.0f, 1.0f}, L"shoes05", L"bob01", {0.55f, 0.34f, 0.20f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.95f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_B, SKIN_YF, L"female_casualsuit01", {1.0f, 1.0f, 1.0f}, L"shoes02", L"bob01", {0.55f, 0.34f, 0.20f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.95f, {0.90f, 0.50f, 0.45f}},
     {BUILD_CIVIL_MAN, SHAPE_CITIZEN_C, SKIN_AM, L"male_casualsuit02", {1.0f, 1.0f, 1.0f}, L"shoes04", L"short04", {0.12f, 0.09f, 0.08f}, 0, L"eyebrow001", L"brown_eye", nullptr, 1.02f},
     {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_A, SKIN_AF, L"female_casualsuit02", {1.0f, 1.0f, 1.0f}, L"shoes04", L"braid01", {0.14f, 0.10f, 0.08f}, 0, L"eyebrow006", L"brown_eye", nullptr, 0.97f},
-    {BUILD_CIVIL_MAN, SHAPE_PLAIN, SKIN_MM, L"male_casualsuit04", {1.0f, 1.0f, 1.0f}, L"shoes06", L"short03", {0.30f, 0.22f, 0.16f}, 0, L"eyebrow009", L"grey_eye", nullptr, 1.01f},
-    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_C, SKIN_MF, L"female_elegantsuit01", {0.55f, 1.05f, 0.80f}, L"shoes05", L"bob02", {0.40f, 0.24f, 0.14f}, 0, L"eyebrow006", L"green_eye", nullptr, 0.96f},
+    {BUILD_CIVIL_MAN, SHAPE_PLAIN, SKIN_MM, L"male_casualsuit04", {1.0f, 1.0f, 1.0f}, L"shoes02", L"short03", {0.30f, 0.22f, 0.16f}, 0, L"eyebrow009", L"grey_eye", nullptr, 1.01f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_C, SKIN_MF, L"female_elegantsuit01", {0.55f, 1.05f, 0.80f}, L"shoes01", L"bob02", {0.40f, 0.24f, 0.14f}, 0, L"eyebrow006", L"green_eye", nullptr, 0.96f, {0.50f, 0.35f, 0.30f}},
     {BUILD_CIVIL_OLD, SHAPE_CITIZEN_B, SKIN_OM, L"male_elegantsuit01", {1.0f, 0.95f, 0.90f}, L"shoes01", L"short01", {0.80f, 0.78f, 0.75f}, 1, L"eyebrow009", L"grey_eye", L"fedora01", 0.96f},
-    {BUILD_CIVIL_WOMAN, SHAPE_PLAIN, SKIN_OF, L"female_casualsuit01", {0.75f, 0.60f, 0.95f}, L"shoes05", L"short01", {0.85f, 0.83f, 0.80f}, 1, L"eyebrow005", L"grey_eye", nullptr, 0.92f},
-    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_B, SKIN_YM, L"male_casualsuit06", {1.0f, 1.0f, 1.0f}, L"shoes06", L"short03", {0.75f, 0.55f, 0.30f}, 0, L"eyebrow002", L"green_eye", nullptr, 0.99f},
+    {BUILD_CIVIL_WOMAN, SHAPE_PLAIN, SKIN_OF, L"female_casualsuit01", {0.75f, 0.60f, 0.95f}, L"shoes01", L"short01", {0.85f, 0.83f, 0.80f}, 1, L"eyebrow005", L"grey_eye", nullptr, 0.92f, {0.55f, 0.40f, 0.35f}},
+    {BUILD_CIVIL_MAN, SHAPE_CITIZEN_B, SKIN_YM, L"male_casualsuit06", {1.0f, 1.0f, 1.0f}, L"shoes02", L"short03", {0.75f, 0.55f, 0.30f}, 0, L"eyebrow002", L"green_eye", nullptr, 0.99f, {1.35f, 1.35f, 1.35f}},
     {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_C, SKIN_YF, L"female_sportsuit01", {1.0f, 1.0f, 1.0f}, L"shoes04", L"ponytail01", {0.80f, 0.62f, 0.35f}, 0, L"eyebrow010", L"green_eye", nullptr, 0.97f},
-    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_A, SKIN_BF, L"female_casualsuit02", {1.25f, 0.75f, 0.55f}, L"shoes05", L"afro01", {0.12f, 0.09f, 0.08f}, 0, L"eyebrow006", L"brown_eye", nullptr, 0.95f},
+    {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_A, SKIN_BF, L"female_casualsuit02", {1.25f, 0.75f, 0.55f}, L"shoes02", L"afro01", {0.12f, 0.09f, 0.08f}, 0, L"eyebrow006", L"brown_eye", nullptr, 0.95f, {1.05f, 0.70f, 0.50f}},
     {BUILD_CIVIL_MAN, SHAPE_CITIZEN_C, SKIN_MM, L"male_casualsuit05", {0.60f, 0.85f, 1.20f}, L"shoes04", L"short04", {0.20f, 0.14f, 0.10f}, 0, L"eyebrow001", L"brown_eye", L"fedora01", 1.03f},
     {BUILD_CHILD, SHAPE_CITIZEN_B, SKIN_YM, L"male_casualsuit03", {1.30f, 0.60f, 0.45f}, L"shoes04", L"short02", {0.60f, 0.42f, 0.24f}, 0, L"eyebrow001", L"brown_eye", nullptr, 0.74f},
-    {BUILD_CHILD, SHAPE_CITIZEN_A, SKIN_YF, L"female_casualsuit02", {0.95f, 1.15f, 0.55f}, L"shoes05", L"bob01", {0.30f, 0.18f, 0.10f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.70f},
+    {BUILD_CHILD, SHAPE_CITIZEN_A, SKIN_YF, L"female_casualsuit02", {0.95f, 1.15f, 0.55f}, L"shoes01", L"bob01", {0.30f, 0.18f, 0.10f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.70f, {1.25f, 0.35f, 0.30f}},
     {BUILD_CIVIL_MAN, SHAPE_PLAIN, SKIN_OM, L"male_casualsuit04", {0.70f, 0.75f, 0.65f}, L"shoes01", L"short01", {0.70f, 0.68f, 0.66f}, 1, L"eyebrow009", L"brown_eye", nullptr, 0.97f},
     {BUILD_CIVIL_WOMAN, SHAPE_CITIZEN_B, SKIN_MF, L"female_elegantsuit01", {1.20f, 0.45f, 0.40f}, L"shoes02", L"long01", {0.20f, 0.13f, 0.09f}, 0, L"eyebrow005", L"brown_eye", nullptr, 0.98f},
 };
@@ -1837,7 +1838,7 @@ void loadCharacters(Renderer& r, const std::wstring& assetDir, const std::functi
             one.build = f.build;
             one.face = f.face;
             one.skin = f.skin;
-            one.wear = {{f.suit, f.suitTint}, {f.shoes}};
+            one.wear = {{f.suit, f.suitTint}, {f.shoes, f.shoeTint}};
             if (f.hat) one.wear.push_back({f.hat, {0.55f, 0.45f, 0.36f}});
             one.hair = f.hair;
             one.hairTint = f.hairTint;

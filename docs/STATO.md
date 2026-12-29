@@ -17,10 +17,12 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
 
 1. **Personaggi**: consegnata, in attesa del giudizio dell'utente. Foto prima e dopo in
    `foto\tappa1\` (non versionate).
-2. **Città**: consegnata e pubblicata il 29 dicembre. Lavoro in pausa su richiesta dell'utente: la tappa 3
-   si inizia quando la chiede. Foto in `foto\tappa2\` (`confronto_viste`, `confronto_vicine`,
-   `confronto_monumenti`, `dopo_viste_reale`).
-3. Texture. 4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare).
+2. **Città**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa2\` (`confronto_viste`,
+   `confronto_vicine`, `confronto_monumenti`, `dopo_viste_reale`).
+3. **Texture**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa3\` (`confronti_cartone`,
+   `confronti_reale`, `prima_personaggi` e `dopo_personaggi`).
+4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare). La 4 si inizia
+   quando l'utente la chiede.
 
 Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e
 `--chiusura` senza errori, foto prima e dopo, commit locale.
@@ -38,7 +40,20 @@ Della tappa 2, da sapere:
 - Lore nuova: chi tiene accesa una fiamma si ricorda ancora chi è (`STORIA.md`).
 - Restano semplici: il Camposanto, i fianchi di San Michele, la gente seduta solo su panchine e
   tavolini; da vicino certe giacche hanno le spalle un po' gonfie.
-- Tempi a 2560×1440, punto peggiore (Borgo Stretto): 7,8 ms a cartone, 9,6 ms realistico.
+
+Della tappa 3, da sapere:
+
+- Due serie di texture, 19 strati da 2048: foto (`assets\textures`, realistico) e dipinta
+  (`assets\textures_dipinte`, cartone; tabella `kPaint` in `renderer.cpp`). In memoria sta solo quella
+  in uso; il cambio di stile dal menu la ricarica in meno di un secondo.
+- La serie dipinta si rifà con `tools\dipingi-texture.ps1 -Cache <cartella vuota>` (scarica il
+  pacchetto CC0, generato con un'AI, e disegna il resto); `-Solo "conci,acciaio"` per pochi strati.
+- I vestiti di MakeHuman nel cartone sono ridipinti sulla scheda all'avvio (`psPaint`); l'armatura ha
+  bande di luce disegnate in `shaders.h`.
+- Tolte le scarpe `shoes05` e `shoes06` (imitavano marchi veri) e coperto il logo di MakeHuman.
+  I vecchi file restano nella cronologia pubblica di git.
+- Nel realistico i cambiamenti sono piccoli: mattoni veri e trama di lino sui vestiti.
+- Tempi a 2560×1440, punto peggiore (Borgo Stretto): 8,3 ms a cartone, 9,5 ms realistico.
 
 ## Cosa resta
 
@@ -46,8 +61,8 @@ Della tappa 2, da sapere:
   oggetti, audio, controller, ritmo della storia.
 - Le immagini di Gemini non ci sono ancora: il gioco funziona anche senza.
 - La geometria della città occupa circa 1,8 GB (vertici e indici). Avvio normale, misurato sul titolo:
-  4,3 GB di memoria impegnata (3,8 prima della tappa 2), con un picco in caricamento fra 5,3 e
-  6,5 GB; le modalità che scattano foto arrivano a circa 7 GB. Si può ridurre liberando le mesh in
+  4,5 GB di memoria impegnata (3,8 prima della tappa 2, 4,3 prima della 3), con un picco in
+  caricamento fino a 7 GB; la scheda video ne usa circa 4 GB su 8. Si può ridurre liberando le mesh in
   RAM cella per cella durante il caricamento.
 - `--shots`: alcune inquadrature dei luoghi sono ancora quelle del percorso a corridoio.
 

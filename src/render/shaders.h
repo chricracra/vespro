@@ -19,6 +19,11 @@ static const char* kCommonHlsl = R"HLSL(
 #define MAT_ROOF 20
 #define MAT_STREET 22
 #define MAT_ASPHALT 23
+#define MAT_COURT_WALL 8
+#define MAT_CLOTH 12
+#define MAT_CLIFF 18
+#define MAT_MARBLE 21
+#define MAT_GOLD 15
 #define MAX_LIGHTS 32
 cbuffer Frame : register(b0) {
     float4x4 gViewProj;        // con jitter
@@ -38,7 +43,7 @@ cbuffer Frame : register(b0) {
     float4 gScreen;            // w, h, 1/w, 1/h (risoluzione di rendering)
     float4 gFlags;             // numero luci, materiali fotografici, parallasse, indice fotogramma
     float4 gAmbient;           // intensita ambientale, finestre e lampioni accesi, usura, interni
-    float4 gOptions;           // foglie ritagliate, stile a cartone
+    float4 gOptions;           // foglie ritagliate, stile a cartone, texture dipinte
     float4 gSh[9];
     float4 gLightPos[MAX_LIGHTS];
     float4 gLightCol[MAX_LIGHTS];
@@ -312,8 +317,7 @@ void samplePlane(float layer, float2 uv, float2 dx, float2 dy, float3 T, float3 
 }
 
 // Proiezione sui tre piani dello spazio texture.
-void sampleMaterial(uint m, float3 tp, float3 tn, float3 gx, float3 gy, out float4 alb, out float2 ra, out float3 pert) {
-    float layer = gMatA[m].x, scale = gMatA[m].y;
+void sampleMaterial(float layer, float scale, float3 tp, float3 tn, float3 gx, float3 gy, out float4 alb, out float2 ra, out float3 pert) {
     float3 w = pow(abs(tn), 6);
     w /= dot(w, 1);
     w = max(w - 0.02, 0);
@@ -373,6 +377,15 @@ float3 brickColor(float3 w, float u, float near) {
     return lerp(float3(0.27, 0.13, 0.08), brick, near);
 }
 
+// Pieghe disegnate a due toni, attaccate al corpo: l'ombra e piu fredda, la luce piu calda.
+float3 paintedFolds(float3 p) {
+    const float n = noise3(p * float3(15, 4.5, 15) + float3(0, p.x * 9.0 + p.z * 5.0, 0)) * 0.72 + noise3(p * float3(33, 12, 33)) * 0.28;
+    float3 k = 1.0;
+    k = lerp(k, float3(0.56, 0.58, 0.68), smoothstep(0.575, 0.605, n));
+    k = lerp(k, float3(1.30, 1.26, 1.16), smoothstep(0.405, 0.375, n));
+    return k;
+}
+
 // 'cutout' e costante: solo lo shader delle chiome contiene il ritaglio, cosi il resto non perde lo scarto anticipato.
 GOut shadeGeo(VSOut i, uniform bool cutout) {
     float3 Ng = normalize(i.n);
@@ -382,12 +395,18 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
     float4 A = gMatA[m], B = gMatB[m], C = gMatC[m];
 
     float3 dp1 = ddx(i.wp), dp2 = ddy(i.wp), dt1 = ddx(i.tp), dt2 = ddy(i.tp);
+    // La curvatura serve all'acciaio del cartone: luce sugli spigoli, ombra nelle pieghe.
+    const float3 dn1 = ddx(i.n), dn2 = ddy(i.n);
+    const float curve = dot(dn1, dp1) / max(dot(dp1, dp1), 1e-12) + dot(dn2, dp2) / max(dot(dp2, dp2), 1e-12);
     float3 ntp = normalize(i.tn);
     float3 tp = i.tp, albedo, N = Ng;
     float ao = 1, rough = A.w, metal = A.z;
     float3 glow = 0;
     bool recolor = B.y > 0.5;
     const bool toon = gOptions.y > 0.5;
+    const bool painted = gOptions.z > 0.5;   // le texture dipinte del cartone
+    const bool lawn = painted && i.col.g > i.col.r * 1.5;
+
 
     [branch] if (A.x >= 0 && gFlags.y > 0.5) {
         if (gFlags.z > 0.5 && !toon && B.z > 0 && ntp.y > 0.9) {
@@ -404,25 +423,29 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         }
         float4 alb; float2 ra; float3 pert;
         // A cartone si leggono le forme grandi, non la grana; a terra resta un po' del disegno delle pietre.
-        const float blur = !toon ? 1.0 : (ntp.y > 0.9 ? 1.8 : 5.0);
+        const float blur = !toon ? 1.0 : painted ? (ntp.y > 0.9 ? 1.0 : 1.15) : (ntp.y > 0.9 ? 1.8 : 5.0);
         float3 flatColor = C.rgb;
-        sampleMaterial(m, tp, ntp, dt1 * blur, dt2 * blur, alb, ra, pert);
+        // Il prato e terra tinta di verde: nel cartone ha la sua texture d'erba.
+        const float2 use = m == MAT_SOIL && lawn ? float2(13, 0.5) : A.xy;
+        sampleMaterial(use.x, use.y, tp, ntp, dt1 * blur, dt2 * blur, alb, ra, pert);
         [branch] if (m2 != m && i.col.a > 0.004) {
             float4 alb2; float2 ra2; float3 pert2;
-            sampleMaterial(m2, tp, ntp, dt1 * blur, dt2 * blur, alb2, ra2, pert2);
+            const float2 use2 = m2 == MAT_SOIL && lawn ? float2(13, 0.5) : gMatA[m2].xy;
+            sampleMaterial(use2.x, use2.y, tp, ntp, dt1 * blur, dt2 * blur, alb2, ra2, pert2);
             float k = saturate(i.col.a * 1.6 - 0.3 + (alb2.a - alb.a) * 0.9 * saturate(i.col.a * (1 - i.col.a) * 4));
             alb = lerp(alb, alb2, k);
             ra = lerp(ra, ra2, k);
             pert = lerp(pert, pert2, k);
             flatColor = lerp(flatColor, gMatC[m2].rgb, k);
         }
-        if (toon) alb.rgb = lerp(alb.rgb, flatColor, ntp.y > 0.9 ? 0.12 : 0.35);
+        if (toon && !painted) alb.rgb = lerp(alb.rgb, flatColor, ntp.y > 0.9 ? 0.12 : 0.35);
         if (recolor)
             albedo = lum(alb.rgb) / max(lum(C.rgb), 0.01) * i.col.rgb * i.col.rgb;
         else
             albedo = alb.rgb * i.col.rgb;
+        if (lawn) albedo = lerp(albedo, lum(albedo).xxx, 0.24) * 0.84;
         rough = saturate(ra.x * A.w + B.w);
-        if (toon) rough = max(rough, 0.75);
+        if (toon && !(painted && m == MAT_STEEL)) rough = max(rough, 0.75);
         ao = lerp(1.0, ra.y, toon ? 0.35 : 0.9);
 
         // Pozze d'acqua sulle superfici che si bagnano.
@@ -596,6 +619,21 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         // Variazione naturale di pelle e ossa.
         if (B.x > 0) albedo *= 0.8 + 0.4 * noise3(i.tp * 28.0) + 0.15 * (noise3(i.tp * 90.0) - 0.5);
     }
+    [branch] if (painted && toon && (m == MAT_STEEL || m == MAT_GOLD)) {
+        // Metallo disegnato: ombra netta in basso, una riga scura, un colpo di luce di traverso, gli spigoli accesi.
+        const float3 nv = mul(float4(N, 0), gView).xyz;
+        const float wave = noise3(i.tp * 11.0) - 0.5, grain = noise3(i.tp * 34.0) - 0.5;
+        const float s = nv.x * 0.62 + nv.y * 0.78 + 0.24 * wave + 0.08 * grain;
+        albedo *= lerp(0.50, 1.08, smoothstep(-0.27, -0.22, s));
+        albedo *= 1.0 - 0.36 * smoothstep(0.085, 0.055, abs(s - 0.13));
+        albedo = lerp(albedo, albedo * 1.75 + 0.10, smoothstep(0.065, 0.035, abs(s - 0.37)));
+        albedo = lerp(albedo, albedo * 1.40 + 0.05, smoothstep(0.66, 0.70, s));
+        const float edge = smoothstep(7.0, 26.0, curve), hollow = smoothstep(6.0, 20.0, -curve);
+        albedo *= 1.0 + 0.9 * edge - 0.45 * hollow;
+        rough = lerp(rough, 0.24, edge);
+    }
+    // Le stoffe del cartone hanno le pieghe dipinte: lingue in ombra e in luce che cadono lungo il corpo.
+    [branch] if (painted && toon && (m == MAT_WOOL || m == MAT_CLOTH)) albedo *= paintedFolds(i.tp);
     if (i.prm.y >= 0) rough = i.prm.y;
     if (i.prm.z >= 0) metal = i.prm.z;
     if (m == MAT_SOIL && (rough > 0.6 || i.col.g > i.col.r * 1.5)) rough = 1.0;
@@ -610,7 +648,8 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         float u = dot(w, normalize(cross(float3(0, 1, 0), Ng)));
         float near = saturate(1.5 - length(dp1) * 25.0);
         if (m == MAT_BRICK) {
-            albedo = brickColor(w, u, near) * i.col.rgb * i.col.rgb * (0.75 + 0.5 * noise3(w * 1.3));
+            if (gFlags.y > 0.5) albedo *= i.col.rgb * (0.85 + 0.35 * noise3(w * 1.3));
+            else albedo = brickColor(w, u, near) * i.col.rgb * i.col.rgb * (0.75 + 0.5 * noise3(w * 1.3));
             rough = 0.9;
         }
         float low = saturate(1.0 - (w.y - 0.9) / 2.2);
@@ -622,7 +661,14 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         float peel = m == MAT_PLASTER ? smoothstep(0.748, 0.762, patch) : 0.0;
         if (m == MAT_PLASTER) albedo *= 1.0 - 0.22 * smoothstep(0.700, 0.750, patch) * (1.0 - peel);
         if (peel > 0) {
-            albedo = lerp(albedo, brickColor(w, u, near), peel);
+            float3 below = brickColor(w, u, near);
+            if (gFlags.y > 0.5) {   // sotto l'intonaco si vedono gli stessi mattoni dei muri
+                const float3 T = normalize(cross(float3(0, 1, 0), Ng));
+                const float s = gMatA[MAT_BRICK].y;
+                below = gAlbedoTex.SampleGrad(sAniso, float3(float2(u, -w.y) * s, gMatA[MAT_BRICK].x),
+                                              float2(dot(dp1, T), -dp1.y) * s, float2(dot(dp2, T), -dp2.y) * s).rgb;
+            }
+            albedo = lerp(albedo, below, peel);
             rough = lerp(rough, 0.92, peel);
         }
     }
@@ -646,11 +692,18 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         if (m == MAT_PLASTER) albedo = lerp(albedo, lum(albedo).xxx, 0.14);
     }
 
+    [branch] if (painted && toon && p0.y < 0.5 && A.x >= 0 && (m <= MAT_COURT_WALL || m == MAT_CLIFF || m == MAT_PLASTER ||
+                 m == MAT_ROOF || m == MAT_MARBLE || m == MAT_STREET || m == MAT_ASPHALT || m == MAT_BRICK)) {
+        const float big = noise3(i.wp * 0.17), mid = noise3(i.wp * 0.61 + 7.3);
+        albedo *= 0.84 + 0.22 * big + 0.11 * mid;
+        albedo *= lerp(float3(1.06, 1.0, 0.92), float3(0.93, 0.99, 1.08), smoothstep(0.35, 0.65, noise3(i.wp * 0.11 + 3.1)));
+    }
+
     if (toon) {   // colori pieni e puliti
         float grey = lum(albedo);
         albedo = pow(saturate(grey + (albedo - grey) * 1.2), 0.96);
         // Lastricato disegnato: lastre sfalsate con la fuga a inchiostro, che si spegne in lontananza.
-        if ((m == MAT_STREET || m == MAT_ABBEY_FLOOR || m == MAT_COURT_FLOOR) && Ng.y > 0.8) {
+        if (!painted && (m == MAT_STREET || m == MAT_ABBEY_FLOOR || m == MAT_COURT_FLOOR) && Ng.y > 0.8) {
             const float2 slab = float2(0.78, 0.52);
             float2 q = i.wp.xz / slab;
             float2 width = max((abs(dp1.xz) + abs(dp2.xz)) / slab, 1e-4);   // quanto e grande un punto, in lastre
@@ -694,6 +747,35 @@ GOut psSkinTex(VSOut i) {
         // Le mappe sono in convenzione OpenGL e la v e capovolta: il verde va negato.
         N = normalize(N * m.z + (T * m.x - B * m.y) * scale * side);
         if (toon) N = normalize(lerp(flatN, N, 0.3));
+    }
+    if (!toon && p2.z > 0.5 && gFlags.y > 0.5) {   // nel realistico i vestiti hanno la trama del lino, da vicino
+        const float3 tn = normalize(i.tn);
+        float3 w = pow(abs(tn), 4);
+        w /= dot(w, 1);
+        const float s = 3.0;
+        const float2 a = i.tp.zy * s, b = i.tp.xz * s, c = i.tp.xy * s;
+        const float3 d = gAlbedoTex.Sample(sAniso, float3(a, 11)).rgb * w.x + gAlbedoTex.Sample(sAniso, float3(b, 11)).rgb * w.y +
+                         gAlbedoTex.Sample(sAniso, float3(c, 11)).rgb * w.z;
+        tex.rgb *= lerp(1.0, lum(d) / max(lum(gMatC[MAT_CLOTH].rgb), 0.01), 0.75);
+        const float2 ma = gNraTex.Sample(sAniso, float3(a, 11)).xy * 2 - 1, mb = gNraTex.Sample(sAniso, float3(b, 11)).xy * 2 - 1,
+                     mc = gNraTex.Sample(sAniso, float3(c, 11)).xy * 2 - 1;
+        float3 bend = float3(0, ma.y, ma.x) * w.x + float3(mb.x, 0, mb.y) * w.y + float3(mc.x, mc.y, 0) * w.z;
+        bend -= tn * dot(bend, tn);
+        const float3 q1 = ddx(i.wp), q2 = ddy(i.wp), t1 = ddx(i.tp), t2 = ddy(i.tp);
+        const float3 c2 = cross(t2, tn), c1 = cross(tn, t1);
+        const float det = dot(t1, c2);
+        if (abs(det) > 1e-14)
+            N = normalize(N + (q1 * dot(bend, c2) + q2 * dot(bend, c1)) / det * length(t1) / max(length(q1), 1e-6) * 0.6);
+    }
+    if (toon && p2.z > 0.5 && gOptions.z > 0.5) {   // i vestiti ridipinti: trama di tela attaccata al corpo
+        float3 w = pow(abs(normalize(i.tn)), 4);
+        w /= dot(w, 1);
+        const float s = 1.7;
+        float3 d = gAlbedoTex.Sample(sAniso, float3(i.tp.zy * s, 11)).rgb * w.x +
+                   gAlbedoTex.Sample(sAniso, float3(i.tp.xz * s, 11)).rgb * w.y +
+                   gAlbedoTex.Sample(sAniso, float3(i.tp.xy * s, 11)).rgb * w.z;
+        tex.rgb *= lerp(1.0, lum(d) / max(lum(gMatC[MAT_CLOTH].rgb), 0.01), 1.0);
+        tex.rgb *= paintedFolds(i.tp);
     }
     float3 albedo = tex.rgb * i.col.rgb;
     if (p1.w > 1.0)   // capelli bianchi: la texture scura va anche schiarita, non solo sbiadita
@@ -1314,6 +1396,39 @@ float4 psFxaa(V i) : SV_Target {
     return float4((b.a < lmin || b.a > lmax) ? a.rgb : b.rgb, 1);
 }
 float4 psCopy(V i) : SV_Target { return float4(gTex0.SampleLevel(sLin, i.uv, 0).rgb, 1); }
+
+// Ridipinge la texture di un vestito (p0: grandezza di un punto, raggio del pennello): filtro di Kuwahara, che
+// stende il colore a macchie senza sciogliere i bordi, piu pieghe marcate e un filo scuro dove il disegno cambia.
+float4 psPaint(V i) : SV_Target {
+    const float2 px = p0.xy * p0.z;
+    float3 mean[4], square[4];
+    for (int q = 0; q < 4; q++) { mean[q] = 0; square[q] = 0; }
+    [loop] for (int y = 0; y <= 4; y++)
+        [loop] for (int x = 0; x <= 4; x++)
+            [unroll] for (int q = 0; q < 4; q++) {
+                const float2 side = float2((q & 1) ? 1 : -1, (q & 2) ? 1 : -1);
+                const float3 c = gTex0.SampleLevel(sLin, i.uv + float2(x, y) * side * px, 0).rgb;
+                mean[q] += c;
+                square[q] += c * c;
+            }
+    float3 col = 0;
+    float best = 1e9;
+    for (int q = 0; q < 4; q++) {
+        const float3 m = mean[q] / 25.0;
+        const float v = dot(abs(square[q] / 25.0 - m * m), 1);
+        if (v < best) { best = v; col = m; }
+    }
+    const float3 lw = float3(0.299, 0.587, 0.114);
+    const float broad = dot(gTex0.SampleLevel(sLin, i.uv, 5).rgb, lw), here = dot(col, lw);
+    col *= pow(clamp((here + 0.004) / (broad + 0.004), 0.35, 2.4), 0.95);   // le pieghe si staccano
+    const float2 e = p0.xy * 3.0 * p0.z;
+    const float gx = dot(gTex0.SampleLevel(sLin, i.uv + float2(e.x, 0), 1.5).rgb - gTex0.SampleLevel(sLin, i.uv - float2(e.x, 0), 1.5).rgb, lw);
+    const float gy = dot(gTex0.SampleLevel(sLin, i.uv + float2(0, e.y), 1.5).rgb - gTex0.SampleLevel(sLin, i.uv - float2(0, e.y), 1.5).rgb, lw);
+    const float ink = smoothstep(0.035, 0.11, sqrt(gx * gx + gy * gy) / (broad + 0.06) * 0.35);
+    col *= 1.0 - 0.75 * ink;
+    col = max(lerp(dot(col, lw).xxx, col, 1.18), 0);
+    return float4(col, gTex0.SampleLevel(sLin, i.uv, 0).a);
+}
 )HLSL";
 
 // ====================================================================== particelle

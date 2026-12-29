@@ -40,9 +40,17 @@ void CityBuilder::quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& 
     const uint32_t col = packColor(tint), m = (uint32_t)mat | ((uint32_t)mat << 8);
     const Mat4 rt = framed ? frame.matrix() : identity();
     const Vec3 nn = framed ? normalize(transformPoint(n, rt) - transformPoint(Vec3(), rt)) : n;
+    // Le falde dei tetti hanno la texture stesa lungo la pendenza: le file dei coppi scendono verso la gronda.
+    const bool slope = mat == MAT_ROOF && std::fabs(nn.y) < 0.995f && std::fabs(nn.y) > 0.2f;
+    Vec3 down, across;
+    if (slope) {
+        down = normalize(Vec3(0, -1, 0) + nn * nn.y);
+        across = normalize(cross(Vec3(0, 1, 0), nn));
+    }
     for (const Vec3* p : {&a, &b, &c, &d}) {
         const Vec3 q = framed ? transformPoint(*p, rt) : *p;
-        dst.v.push_back({q, nn, col, q, nn, m});
+        if (slope) dst.v.push_back({q, nn, col, {dot(q, across), 0.0f, -dot(q, down)}, {0, 1, 0}, m});
+        else dst.v.push_back({q, nn, col, q, nn, m});
     }
     for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) dst.i.push_back(base + i);
 }

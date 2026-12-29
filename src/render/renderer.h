@@ -165,6 +165,8 @@ public:
     void shutdown();
     void resize(int w, int h);
     void applySettings(const GraphicsSettings& s);
+    // Tiene in memoria tutte e due le serie di texture: serve a chi cambia stile a ogni foto.
+    bool keepTextureSets = false;
     void resetHistory() { historyValid = false; }
 
     void clearStatic();
@@ -322,9 +324,13 @@ private:
     ID3D11RasterizerState *rsSolid = nullptr, *rsShadow = nullptr;
     ID3D11ShaderResourceView* atlasSrv = nullptr;
 
-    // Materiali
-    ID3D11ShaderResourceView *albedoArray = nullptr, *nraArray = nullptr;
-    Vec3 avgColor[kTexLayers];   // colore medio (lineare) di ogni texture
+    // Materiali: serie 0 = foto (realistico), serie 1 = dipinte (cartone). Di norma c'e solo quella in uso.
+    static constexpr int kTexSets = 2;
+    ID3D11ShaderResourceView *albedoArray[kTexSets] = {}, *nraArray[kTexSets] = {};
+    Vec3 avgColor[kTexSets][kTexLayers];   // colore medio (lineare) di ogni texture
+    int texSet = 0;                        // la serie con cui si disegna
+    std::wstring assetRoot;
+    void useTextureSet(int set, const std::function<void(const char*, float)>& progress);
     Sky skies[SKY_COUNT];
 
     GpuMesh prims[MESH_COUNT];
@@ -344,6 +350,7 @@ private:
         ID3D11ShaderResourceView *texture, *normal;
         bool cutout;
         float rough, pale, grime, threshold = 0.45f, blur = 1.2f;
+        ID3D11ShaderResourceView* painted = nullptr;   // i vestiti ridipinti, per il cartone
     };
     struct SkinGpu {
         ID3D11Buffer* vb = nullptr;
@@ -356,6 +363,9 @@ private:
     // Decodifica in parallelo e carica le texture non ancora presenti.
     void loadCharTextures(const std::vector<std::wstring>& paths);
     ID3D11ShaderResourceView* charTexture(const std::wstring& path) const;
+    std::vector<std::pair<std::wstring, ID3D11ShaderResourceView*>> paintedTextures;
+    ID3D11ShaderResourceView* paintedTexture(const std::wstring& path);
+    ID3D11PixelShader* psPaint = nullptr;
     ID3D11PixelShader *psSkinTex = nullptr, *psSkinCut = nullptr;
     std::vector<SkinDraw> skinDraws;
     ID3D11VertexShader *vsSkin = nullptr, *vsSkinShadow = nullptr;
@@ -415,7 +425,7 @@ private:
     void releaseTargets();
     bool createShadowMap(int size);
     bool makeTarget(Target& t, int w, int h, DXGI_FORMAT fmt);
-    bool loadMaterials(const std::wstring& dir, const std::function<void(const char*, float)>& progress);
+    bool loadMaterials(int set, const std::function<void(const char*, float)>& progress);
     bool loadSkies(const std::wstring& dir, const std::function<void(const char*, float)>& progress);
     bool buildFont();
     void buildGrassMesh();

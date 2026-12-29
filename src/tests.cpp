@@ -2441,6 +2441,16 @@ int runCity(const std::wstring& dir, float every) {
             while (fscanf(list, "%63s %f %f %f %f %f %f", name, &e[0], &e[1], &e[2], &t[0], &t[1], &t[2]) == 7)
             {   // l'occhio sempre in strada, mai dentro un muro
                 const Vec3 open_ = g.world.openSpot({e[0], e[2]}, 0.6f, 30.0f);
+                // I nomi con la "k" sono primi piani: l'occhio a 2,6 m dalla prima superficie fra occhio e bersaglio.
+                if (name[0] == 'k') {
+                    const Vec3 from(e[0], e[1], e[2]), way(t[0] - e[0], t[1] - e[1], t[2] - e[2]), d = normalize(way);
+                    float s = 0.0f;
+                    while (s < length(way) && !g.world.solidAt(from + d * s, 0.03f, true) && g.world.map.buildingAt(P2(from + d * s)) < 0) s += 0.05f;
+                    const Vec3 hit = from + d * s, near_ = hit - d * 2.6f;
+                    logf("%s: superficie a %.1f m, occhio %.1f %.1f %.1f", name, s, near_.x, near_.y, near_.z);
+                    shot(std::wstring(name, name + strlen(name)), near_, hit);
+                    continue;
+                }
                 if (e[1] < 4.0f) e[0] = open_.x, e[2] = open_.z;
                 logf("%s: occhio %.1f %.1f %.1f", name, e[0], e[1], e[2]);
                 shot(std::wstring(name, name + strlen(name)), {e[0], e[1], e[2]}, {t[0], t[1], t[2]});
@@ -2748,6 +2758,7 @@ int runGallery(const std::wstring& dir) {
     if (!window.create(L"Vespro galleria", 1280, 720, false)) return 1;
     static Renderer r;
     if (!r.init(window.hwnd, 1280, 720)) return 2;
+    r.keepTextureSets = true;   // le foto cambiano stile di continuo
     if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
             window.pump();
             r.loadingFrame(text, amount);
@@ -2998,6 +3009,7 @@ int runCharacters(const std::wstring& dir) {
     if (!window.create(L"Vespro personaggi", 1280, 720, false)) return 1;
     static Renderer r;
     if (!r.init(window.hwnd, 1280, 720)) return 2;
+    r.keepTextureSets = true;   // le foto cambiano stile di continuo
     if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
             window.pump();
             r.loadingFrame(text, amount);

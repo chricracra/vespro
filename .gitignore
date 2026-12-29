@@ -9,6 +9,7 @@
 /tools/*
 !/tools/fetch-assets.ps1
 !/tools/fetch-map.ps1
+!/tools/dipingi-texture.ps1
 
 # Impostazioni personali dell'editor
 /.claude/settings.local.json

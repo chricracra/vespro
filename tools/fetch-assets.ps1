@@ -1,4 +1,4 @@
-# Scarica tutto quello che il gioco non crea da se': texture e cieli (Poly Haven), corpi, vestiti e
+﻿# Scarica tutto quello che il gioco non crea da se': texture e cieli (Poly Haven), corpi, vestiti e
 # capelli (MakeHuman) e i movimenti di camminata e corsa (motion capture della Carnegie Mellon).
 # Ogni file viene verificato con la sua impronta; quelli gia' presenti e integri non si riscaricano.
 #   -SoloPersonaggi    salta texture e cieli
@@ -17,13 +17,13 @@ $textures = [ordered]@{
     rock    = 'rock_face_03'
     ruin    = 'rustic_stone_wall'
     abbeyf  = 'pavement_01'
-    abbeyw  = 'medieval_blocks_05'
+    abbeyw  = 'medieval_red_brick'
     courtf  = 'stone_floor'
     courtw  = 'castle_wall_slates'
     bark    = 'bark_brown_02'
     wood    = 'weathered_planks'
     metal   = 'metal_plate_02'
-    cloth   = 'denim_fabric'
+    cloth   = 'rough_linen'
     leather = 'brown_leather'
     carpet  = 'dirty_carpet'
     plaster = 'painted_plaster_wall'
@@ -185,8 +185,8 @@ $wanted = { param($n) ($single -contains $n) -or (($parts | Where-Object { $n.St
 # La gente per strada: altri capi, pettinature e pelli dello stesso pacchetto, con le texture ridotte a 1024 px.
 $folk = @(
     'clothes/female_casualsuit01', 'clothes/female_casualsuit02', 'clothes/female_sportsuit01', 'clothes/male_casualsuit01',
-    'clothes/male_casualsuit02', 'clothes/male_casualsuit04', 'clothes/male_casualsuit06', 'clothes/fedora01', 'clothes/shoes05',
-    'clothes/shoes06', 'hair/bob01', 'hair/bob02', 'hair/braid01', 'hair/short03', 'hair/afro01', 'eyebrows/eyebrow002',
+    'clothes/male_casualsuit02', 'clothes/male_casualsuit04', 'clothes/male_casualsuit06', 'clothes/fedora01',
+    'hair/bob01', 'hair/bob02', 'hair/braid01', 'hair/short03', 'hair/afro01', 'eyebrows/eyebrow002',
     'eyebrows/eyebrow010', 'skins/young_african_female', 'skins/young_african_male', 'skins/middleage_african_female',
     'skins/middleage_caucasian_female', 'skins/old_caucasian_female'
 )
@@ -241,6 +241,41 @@ function Save-Texture($entry, $target, [bool]$grey) {
     $out.Dispose(); $image.Dispose(); $memory.Dispose()
 }
 
+# ---------------------------------------------------------------- niente marchi
+# Alcune magliette del pacchetto portano il logo di MakeHuman: si copre con un pezzo di stoffa pulita preso
+# accanto. (Le scarpe shoes05 e shoes06 hanno marchi di ditte vere, percio non si usano proprio.)
+# Riquadri sulla texture a 1024 px: sinistra, alto, largo, altezza, e da quanto lontano si copia (dx, dy).
+$logos = @{
+    'female_casualsuit01' = @(, @(736, 164, 150, 146, -200, 0))
+    'female_casualsuit02' = @(, @(736, 164, 150, 146, -200, 0))
+    'male_casualsuit02'   = @(, @(510, 108, 126, 128, 0, 132))
+    'male_casualsuit04'   = @(, @(510, 108, 126, 128, 0, 132))
+    'male_casualsuit06'   = @(@(452, 122, 186, 92, 0, 98), @(200, 114, 102, 56, 0, 62), @(748, 158, 26, 26, 0, 34))
+}
+function Remove-Logos([string]$name, [string]$file) {
+    if (-not $logos.ContainsKey($name) -or -not (Test-Path $file)) { return }
+    Add-Type -AssemblyName System.Drawing
+    $source = [Drawing.Image]::FromFile($file)
+    $map = New-Object Drawing.Bitmap($source.Width, $source.Height, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [Drawing.Graphics]::FromImage($map)
+    $g.DrawImage($source, 0, 0, $source.Width, $source.Height)
+    $g.Dispose(); $source.Dispose()
+    foreach ($r in $logos[$name]) {
+        for ($y = 0; $y -lt $r[3]; $y++) {
+            for ($x = 0; $x -lt $r[2]; $x++) {
+                $px = $r[0] + $x; $py = $r[1] + $y
+                # Ai bordi il rattoppo sfuma nella stoffa che c'era.
+                $k = [Math]::Min(1.0, [Math]::Min([Math]::Min($x, $r[2] - 1 - $x), [Math]::Min($y, $r[3] - 1 - $y)) / 8.0)
+                $a = $map.GetPixel($px, $py); $b = $map.GetPixel($px + $r[4], $py + $r[5])
+                $mix = [Drawing.Color]::FromArgb($a.A, [int]($a.R + ($b.R - $a.R) * $k), [int]($a.G + ($b.G - $a.G) * $k), [int]($a.B + ($b.B - $a.B) * $k))
+                $map.SetPixel($px, $py, $mix)
+            }
+        }
+    }
+    $map.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+    $map.Dispose()
+}
+
 $missing = @($single | Where-Object { -not (Test-Path (Join-Path $chars $_)) }) + @($parts | Where-Object { -not (Test-Path (Join-Path $chars "$_/$(Split-Path $_ -Leaf).obj")) }) +
     @($folk | Where-Object { -not (Test-Folk $_) })
 if ($missing.Count) {
@@ -275,7 +310,10 @@ if ($missing.Count) {
                 # Il cappello e i capelli ricci hanno file col nome senza numero: il gioco li cerca col nome della cartella.
                 $file = $entry.Name -replace '^(fedora|afro)(?=[._])', $leaf
                 New-Item -ItemType Directory -Force $dir | Out-Null
-                if ($file.EndsWith('.png')) { Save-Texture $entry (Join-Path $dir $file) $false }
+                if ($file.EndsWith('.png')) {
+                    Save-Texture $entry (Join-Path $dir $file) $false
+                    if ($file -eq "${leaf}_diffuse.png") { Remove-Logos $leaf (Join-Path $dir $file) }
+                }
                 else { [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dir $file), $true) }
                 $count++
             }
@@ -350,10 +388,19 @@ foreach ($name in $textures.Keys) { $lines += "textures/$name : https://polyhave
 foreach ($name in $skies.Keys) { $lines += "sky/$name.hdr : https://polyhaven.com/a/$($skies[$name])" }
 $lines += @(
     "",
+    "Texture dipinte del cartone (cartella textures_dipinte), rifatte con tools/dipingi-texture.ps1:",
+    "  - conci, ciottoli, mattoni, assi, intonaco: dal pacchetto 'AI Boom anime cel textures 2K' (immagini generate con",
+    "    un'AI, aiboom.ai), licenza CC0 1.0; colori e luminosita ritoccati, normali capovolte, altezze ricavate.",
+    "    https://github.com/tenlyra-ai/aiboom-anime-cel-textures-2k-cc0",
+    "  - tutte le altre (coppi, marmo, lastroni, selciato, prato, terra, roccia, corteccia, metallo, acciaio, lana,",
+    "    stoffa, cuoio, asfalto): disegnate dallo script, parte del progetto.")
+$lines += @(
+    "",
     "Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).",
     "  https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)",
     "  https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)",
-    "  La gente per strada usa altri capi, pettinature e pelli dello stesso pacchetto CC0, con le texture ridotte a 1024 px.",
+    "  La gente per strada usa altri capi, pettinature e pelli dello stesso pacchetto CC0, con le texture ridotte a 1024 px;",
+    "  il logo di MakeHuman sulle magliette e coperto, e le scarpe con marchi di ditte vere non si usano.",
     "  Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e",
     "  visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.",
     "  Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia (chars/clothes/rehmanpolanski_*)",

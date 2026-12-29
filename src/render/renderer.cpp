@@ -62,9 +62,48 @@ static const MatDef kMats[MAT_COUNT] = {
     {-1, 1.0f, 1, 0.33f, 0, 0, 0, 0, 0},                       // STEEL (procedurale, senza giunzioni)
     {-1, 1.0f, 0.35f, 0.07f, 0, 0, 0, 0, 0},                   // GLOSS (vetri e vernici)
     {-1, 1.0f, 0, 0.92f, 0, 0, 0, 0, 0},                       // WOOL (tessuto procedurale, senza cuciture)
-    {14, 1 / 2.6f, 0, 1.0f, 1.1f, 1, 0, 0, 0},                 // BRICK (mattoni disegnati sopra i rilievi dell'intonaco)
+    {5, 1 / 2.2f, 0, 1.0f, 1.1f, 0, 0, 0, 0},                  // BRICK (la tinta del muro moltiplica quella dei mattoni)
     {-1, 1.0f, 0, 0.06f, 0, 0, 0, 0, 0},                       // WINDOW (vetro con la stanza dietro)
     {-1, 1.0f, 0, 0.80f, 0, 0, 0, 0, 0},                       // LEAF (foglie ritagliate)
+};
+
+// La serie dipinta del cartone: strato, ripetizioni/m, rilievo, ricolorabile (il resto viene da kMats).
+struct PaintDef {
+    int layer;
+    float scale, normal, recolor;
+};
+static const PaintDef kPaint[MAT_COUNT] = {
+    {-1, 1.0f, 0, 0},                // PLAIN
+    {0, 1 / 2.0f, 1.4f, 0},          // SOIL (terra; il prato ha il suo strato, vedi lo shader)
+    {6, 1 / 2.0f, 1.6f, 0},          // PATH (ciottoli)
+    {2, 1 / 3.0f, 1.6f, 0},          // ROCK
+    {7, 1 / 2.8f, 1.5f, 0},          // RUIN (conci)
+    {4, 1 / 3.2f, 1.5f, 0},          // ABBEY_FLOOR (lastroni)
+    {7, 1 / 3.0f, 1.5f, 0},          // ABBEY_WALL
+    {6, 1 / 2.0f, 1.6f, 0},          // COURT_FLOOR (ciottoli)
+    {7, 1 / 4.0f, 1.5f, 0},          // COURT_WALL (conci grandi: le mura)
+    {8, 1 / 1.3f, 1.6f, 0},          // BARK
+    {9, 1 / 1.4f, 1.2f, 0},          // WOOD (assi)
+    {10, 1.0f, 0.8f, 1},             // METAL
+    {11, 2.2f, 0.9f, 1},             // CLOTH
+    {12, 1.6f, 1.0f, 1},             // LEATHER
+    {11, 1 / 1.2f, 0.9f, 1},         // CARPET
+    {10, 1.3f, 0.6f, 1},             // GOLD
+    {-1, 1.0f, 1, 0},                // SKIN
+    {-1, 1.0f, 1, 0},                // BONE
+    {2, 1 / 11.0f, 2.2f, 0},         // CLIFF
+    {14, 1 / 3.2f, 1.2f, 1},         // PLASTER
+    {15, 1 / 1.6f, 1.8f, 0},         // ROOF (coppi)
+    {16, 1 / 2.4f, 1.0f, 1},         // MARBLE
+    {17, 1 / 2.2f, 1.5f, 0},         // STREET (selciato)
+    {18, 1 / 3.0f, 1.0f, 0},         // ASPHALT
+    {-1, 1.0f, 0, 0},                // WATER
+    {1, 1 / 0.5f, 1.3f, 1},          // STEEL
+    {-1, 1.0f, 0, 0},                // GLOSS
+    {3, 1 / 0.35f, 1.0f, 1},         // WOOL
+    {5, 1 / 1.7f, 1.4f, 0},          // BRICK
+    {-1, 1.0f, 0, 0},                // WINDOW
+    {-1, 1.0f, 0, 0},                // LEAF
 };
 
 struct GrassVert {
@@ -196,7 +235,9 @@ bool Renderer::load(const std::wstring& assetDir, const std::wstring& cacheDir,
 
     for (int i = 0; i < MESH_COUNT; i++) prims[i] = upload(makeMesh((MeshId)i));
     buildGrassMesh();
-    if (!loadMaterials(assetDir + L"\\textures", progress)) return false;
+    assetRoot = assetDir;
+    useTextureSet(cfg.cartoon ? 1 : 0, progress);
+    if (!albedoArray[texSet]) return false;
     if (!loadSkies(assetDir + L"\\sky", progress)) return false;
 
     D3D11_QUERY_DESC q = {};
@@ -352,6 +393,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
         {geo, "psSkinTex", "ps_5_0", nullptr},    {geo, "psSkinCut", "ps_5_0", nullptr},
         {geo, "psLeaf", "ps_5_0", nullptr},
         {geo, "vsLeafShadow", "vs_5_0", nullptr},  {geo, "psLeafShadow", "ps_5_0", nullptr},
+        {fx, "psPaint", "ps_5_0", nullptr},
     };
     std::atomic<int> next{0}, done{0};
     auto work = [&] {
@@ -382,7 +424,7 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
               ps(12, &psShafts) && ps(13, &psShaftsApply) && ps(14, &psTaa) && ps(15, &psPrefilter) && ps(16, &psDown) &&
               ps(17, &psUp) && ps(18, &psComposite) && ps(19, &psFxaa) && ps(20, &psCopy) && vs(21, &vsPart) && ps(22, &psPart) &&
               vs(23, &vsSkin) && vs(24, &vsSkinShadow) && ps(25, &psSkinTex) && ps(26, &psSkinCut) &&
-              ps(27, &psLeaf) && vs(28, &vsLeafShadow) && ps(29, &psLeafShadow);
+              ps(27, &psLeaf) && vs(28, &vsLeafShadow) && ps(29, &psLeafShadow) && ps(30, &psPaint);
     if (!ok) return false;
     const D3D11_INPUT_ELEMENT_DESC skinL[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -558,6 +600,7 @@ void Renderer::applySettings(const GraphicsSettings& s) {
     if (s.taa != cfg.taa || s.ssr != cfg.ssr) historyValid = false;
     cfg = s;
     if (!loaded) return;
+    if ((cfg.cartoon ? 1 : 0) != texSet) useTextureSet(cfg.cartoon ? 1 : 0, {});
     if (rescale) {
         releaseTargets();
         createTargets();
@@ -806,7 +849,8 @@ int Renderer::addSkinned(const SkinnedMesh& mesh) {
     }
     if (mesh.parts.empty()) g.parts.push_back({0, (UINT)mesh.i.size(), nullptr, nullptr, false, 0.8f, 0, 0});
     for (const SkinPart& p : mesh.parts)
-        g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime, p.threshold, p.blur});
+        g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime, p.threshold, p.blur,
+                           p.texture.find(L"\\clothes\\") != std::wstring::npos ? paintedTexture(p.texture) : nullptr});
     skins.push_back(g);
     return (int)skins.size() - 1;
 }
@@ -846,9 +890,11 @@ void Renderer::drawSkins(bool shadow) {
                 pass[6] = p.normal ? 1.0f : 0.0f;
                 pass[7] = p.pale;
                 pass[8] = p.grime;
-                pass[9] = p.blur;
+                const bool repaint = p.painted && cfg.cartoon;
+                pass[9] = repaint ? 0.0f : p.blur;
+                pass[10] = p.painted ? 1.0f : 0.0f;   // e un vestito: ha la sua trama
                 upload_(ctx, cbPass, pass, sizeof(pass));
-                ID3D11ShaderResourceView* srvs[2] = {p.texture, p.normal};
+                ID3D11ShaderResourceView* srvs[2] = {repaint ? p.painted : p.texture, p.normal};
                 ctx->PSSetShaderResources(2, 2, srvs);
                 ctx->PSSetShader(psSkinTex, nullptr, 0);
             } else {
@@ -1071,6 +1117,8 @@ void Renderer::updateFrameConstants(int lightCount) {
     f.ambient[3] = cfg.rooms ? 1.0f : 0.0f;
     f.options[0] = cfg.foliage ? 1.0f : 0.0f;
     f.options[1] = cfg.cartoon ? 1.0f : 0.0f;
+    const bool painted = texSet == 1;
+    f.options[2] = painted ? 1.0f : 0.0f;
     if (cfg.cartoon) f.sunColor[3] *= 0.6f;   // aria piu limpida: i contorni si leggono anche lontano
 
     for (int i = 0; i < lightCount; i++) {
@@ -1079,15 +1127,16 @@ void Renderer::updateFrameConstants(int lightCount) {
     }
     for (int m = 0; m < MAT_COUNT; m++) {
         const MatDef& d = kMats[m];
-        f.matA[m][0] = (float)d.layer;
-        f.matA[m][1] = d.scale;
+        const int layer = painted ? kPaint[m].layer : d.layer;
+        f.matA[m][0] = (float)layer;
+        f.matA[m][1] = painted ? kPaint[m].scale : d.scale;
         f.matA[m][2] = d.metal;
         f.matA[m][3] = d.roughMul;
-        f.matB[m][0] = d.normal;
-        f.matB[m][1] = d.recolor;
+        f.matB[m][0] = painted ? kPaint[m].normal : d.normal;
+        f.matB[m][1] = painted ? kPaint[m].recolor : d.recolor;
         f.matB[m][2] = d.parallax;
         f.matB[m][3] = d.roughAdd;
-        set4(f.matC[m], d.layer >= 0 ? avgColor[d.layer] : Vec3(1, 1, 1), d.wet);
+        set4(f.matC[m], layer >= 0 ? avgColor[texSet][layer] : Vec3(1, 1, 1), d.wet);
     }
     upload_(ctx, cbFrame, &f, sizeof(f));
 }
@@ -1243,7 +1292,7 @@ void Renderer::render(const PostFx& fx) {
     ctx->RSSetState(rsSolid);
     ctx->OMSetBlendState(bsOpaque, bf, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(dsWrite, 0);
-    ID3D11ShaderResourceView* mats[2] = {albedoArray, nraArray};
+    ID3D11ShaderResourceView* mats[2] = {albedoArray[texSet], nraArray[texSet]};
     ctx->PSSetShaderResources(0, 2, mats);
     ctx->IASetInputLayout(ilGeo);
     ctx->VSSetShader(vsGeo, nullptr, 0);
@@ -1762,6 +1811,9 @@ void Renderer::shutdown() {
     skins.clear();
     for (auto& tex : charTextures) release(tex.second);
     charTextures.clear();
+    for (auto& tex : paintedTextures) release(tex.second);
+    paintedTextures.clear();
+    release(psPaint);
     release(ilGeo); release(ilGrass); release(ilPart); release(ilUi);
     release(cbFrame); release(cbPass); release(cbUi);
     release(vbInstances); release(vbDynamic); release(vbParticles); release(vbUi);
@@ -1770,7 +1822,7 @@ void Renderer::shutdown() {
     release(bsOpaque); release(bsPremul); release(bsAdd);
     release(dsWrite); release(dsRead); release(dsOff);
     release(rsSolid); release(rsShadow);
-    release(atlasSrv); release(albedoArray); release(nraArray); release(imageSrv); release(psImage); release(psArt);
+    release(atlasSrv); for (int s = 0; s < kTexSets; s++) { release(albedoArray[s]); release(nraArray[s]); } release(imageSrv); release(psImage); release(psArt);
     for (Art& a : arts) release(a.view);
     arts.clear();
     for (Sky& s : skies) { release(s.full); release(s.env); }

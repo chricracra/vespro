@@ -9,13 +9,13 @@ textures/path : https://polyhaven.com/a/stony_dirt_path
 textures/rock : https://polyhaven.com/a/rock_face_03
 textures/ruin : https://polyhaven.com/a/rustic_stone_wall
 textures/abbeyf : https://polyhaven.com/a/pavement_01
-textures/abbeyw : https://polyhaven.com/a/medieval_blocks_05
+textures/abbeyw : https://polyhaven.com/a/medieval_red_brick
 textures/courtf : https://polyhaven.com/a/stone_floor
 textures/courtw : https://polyhaven.com/a/castle_wall_slates
 textures/bark : https://polyhaven.com/a/bark_brown_02
 textures/wood : https://polyhaven.com/a/weathered_planks
 textures/metal : https://polyhaven.com/a/metal_plate_02
-textures/cloth : https://polyhaven.com/a/denim_fabric
+textures/cloth : https://polyhaven.com/a/rough_linen
 textures/leather : https://polyhaven.com/a/brown_leather
 textures/carpet : https://polyhaven.com/a/dirty_carpet
 textures/plaster : https://polyhaven.com/a/painted_plaster_wall
@@ -28,10 +28,18 @@ sky/abbey.hdr : https://polyhaven.com/a/qwantani_moonrise_puresky
 sky/citadel.hdr : https://polyhaven.com/a/qwantani_sunset_puresky
 sky/dawn.hdr : https://polyhaven.com/a/qwantani_sunrise_puresky
 
+Texture dipinte del cartone (cartella textures_dipinte), rifatte con tools/dipingi-texture.ps1:
+  - conci, ciottoli, mattoni, assi, intonaco: dal pacchetto 'AI Boom anime cel textures 2K' (immagini generate con
+    un'AI, aiboom.ai), licenza CC0 1.0; colori e luminosita ritoccati, normali capovolte, altezze ricavate.
+    https://github.com/tenlyra-ai/aiboom-anime-cel-textures-2k-cc0
+  - tutte le altre (coppi, marmo, lastroni, selciato, prato, terra, roccia, corteccia, metallo, acciaio, lana,
+    stoffa, cuoio, asfalto): disegnate dallo script, parte del progetto.
+
 Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).
   https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)
   https://files.makehumancommunity.org  (pacchetto makehuman_system_assets_cc0)
-  La gente per strada usa altri capi, pettinature e pelli dello stesso pacchetto CC0, con le texture ridotte a 1024 px.
+  La gente per strada usa altri capi, pettinature e pelli dello stesso pacchetto CC0, con le texture ridotte a 1024 px;
+  il logo di MakeHuman sulle magliette e coperto, e le scarpe con marchi di ditte vere non si usano.
   Forme dei visi (chars/face): data/targets di mpfb2; espressioni e forme della bocca: pacchetti faceunits01 e
   visemes02 di Mika Suominen (files.makehumancommunity.org/functional) - CC0 1.0.
   Tonaca e cappuccio da monaco (chars/clothes/donitz_*) di Donitz, tunica di maglia (chars/clothes/rehmanpolanski_*)

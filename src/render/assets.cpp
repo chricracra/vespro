@@ -10,6 +10,10 @@
 static const wchar_t* kTexNames[19] = {L"soil",    L"path",   L"rock",   L"ruin",  L"abbeyf",  L"abbeyw",  L"courtf",
                                        L"courtw",  L"bark",   L"wood",   L"metal", L"cloth",   L"leather", L"carpet",
                                        L"plaster", L"roof",   L"marble", L"street", L"asphalt"};
+// Le texture dipinte del cartone, negli stessi strati (i nomi dicono cosa c'e: vedi kPaint).
+static const wchar_t* kPaintNames[19] = {L"terra",    L"acciaio", L"roccia",   L"lana",    L"lastroni", L"mattoni", L"ciottoli",
+                                         L"conci",    L"corteccia", L"assi",   L"metallo", L"stoffa",   L"cuoio",   L"prato",
+                                         L"intonaco", L"coppi",   L"marmo",    L"selciato", L"asfalto"};
 
 // Copia 'frame' in 'out' alla grandezza w x h nel formato chiesto. Il ridimensionatore di WIC non sempre
 // restituisce il formato che riceve (RGBA esce in BGRA, cioe rosso e blu scambiati): la conversione va per ultima.
@@ -128,7 +132,28 @@ void Renderer::loadCharTextures(const std::vector<std::wstring>& paths) {
         charTextures.push_back({img.path, view});
     }
 }
-bool Renderer::loadMaterials(const std::wstring& dir, const std::function<void(const char*, float)>& progress) {
+// Passa a un'altra serie di texture, liberando quella che non serve piu. Se manca, resta quella di prima.
+void Renderer::useTextureSet(int set, const std::function<void(const char*, float)>& progress) {
+    if (!albedoArray[set]) {
+        if (!keepTextureSets)
+            for (int other = 0; other < kTexSets; other++)
+                if (other != set) { release(albedoArray[other]); release(nraArray[other]); }
+        if (!loadMaterials(set, progress)) {
+            logf("Serie di texture %d non disponibile: si usa l'altra", set);
+            set = 1 - set;
+            if (!albedoArray[set] && !loadMaterials(set, progress)) return;
+        }
+    }
+    texSet = set;
+}
+
+bool Renderer::loadMaterials(int set, const std::function<void(const char*, float)>& progress) {
+    const std::wstring dir = assetRoot + (set ? L"\\textures_dipinte" : L"\\textures");
+    const wchar_t* const* names = set ? kPaintNames : kTexNames;
+    if (GetFileAttributesW((dir + L"\\" + names[0] + L"\\diff.jpg").c_str()) == INVALID_FILE_ATTRIBUTES) {
+        logf("Texture mancanti in %ls", dir.c_str());
+        return false;
+    }
     int size = kTexSize;
     ID3D11Texture2D *albTex = nullptr, *nraTex = nullptr;
     auto createArrays = [&] {
@@ -150,8 +175,8 @@ bool Renderer::loadMaterials(const std::wstring& dir, const std::function<void(c
         if (!createArrays()) { logf("Impossibile creare le texture dei materiali"); return false; }
         logf("Memoria video scarsa: texture dimezzate");
     }
-    CHECK(dev->CreateShaderResourceView(albTex, nullptr, &albedoArray));
-    CHECK(dev->CreateShaderResourceView(nraTex, nullptr, &nraArray));
+    CHECK(dev->CreateShaderResourceView(albTex, nullptr, &albedoArray[set]));
+    CHECK(dev->CreateShaderResourceView(nraTex, nullptr, &nraArray[set]));
     D3D11_TEXTURE2D_DESC desc;
     albTex->GetDesc(&desc);
 
@@ -172,7 +197,7 @@ bool Renderer::loadMaterials(const std::wstring& dir, const std::function<void(c
         IWICImagingFactory* factory = nullptr;
         CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, (void**)&factory);
         for (int k = next++; k < kTexLayers; k = next++) {
-            std::wstring base = dir + L"\\" + kTexNames[k] + L"\\";
+            std::wstring base = dir + L"\\" + names[k] + L"\\";
             auto load = [&](const wchar_t* file, int r, int g, int b) {
                 std::vector<uint8_t> img = decodeImage(factory, base + file, size);
                 if (img.empty()) {
@@ -220,7 +245,7 @@ bool Renderer::loadMaterials(const std::wstring& dir, const std::function<void(c
             UINT sub = D3D11CalcSubresource(0, k, desc.MipLevels);
             ctx->UpdateSubresource(albTex, sub, nullptr, layers[k].alb.data(), size * 4, 0);
             ctx->UpdateSubresource(nraTex, sub, nullptr, layers[k].nra.data(), size * 4, 0);
-            avgColor[k] = layers[k].avg;
+            avgColor[set][k] = layers[k].avg;
             std::vector<uint8_t>().swap(layers[k].alb);
             std::vector<uint8_t>().swap(layers[k].nra);
             uploaded[k] = any = true;
@@ -230,11 +255,46 @@ bool Renderer::loadMaterials(const std::wstring& dir, const std::function<void(c
         if (!any) Sleep(10);
     }
     for (auto& t : pool) t.join();
-    ctx->GenerateMips(albedoArray);
-    ctx->GenerateMips(nraArray);
+    ctx->GenerateMips(albedoArray[set]);
+    ctx->GenerateMips(nraArray[set]);
     albTex->Release();
     nraTex->Release();
     return true;
+}
+
+// I vestiti nel cartone si ridipingono sulla scheda video: tinte a macchie, pieghe marcate, un filo scuro sui bordi.
+ID3D11ShaderResourceView* Renderer::paintedTexture(const std::wstring& path) {
+    for (const auto& t : paintedTextures)
+        if (t.first == path) return t.second;
+    ID3D11ShaderResourceView* source = charTexture(path);
+    ID3D11ShaderResourceView* view = nullptr;
+    if (source && psPaint) {
+        ID3D11Resource* from = nullptr;
+        source->GetResource(&from);
+        D3D11_TEXTURE2D_DESC d = {};
+        static_cast<ID3D11Texture2D*>(from)->GetDesc(&d);
+        release(from);
+        d.MipLevels = 0;
+        ID3D11Texture2D* tex = nullptr;
+        ID3D11RenderTargetView* rtv = nullptr;
+        if (SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tex)) && SUCCEEDED(dev->CreateShaderResourceView(tex, nullptr, &view)) &&
+            SUCCEEDED(dev->CreateRenderTargetView(tex, nullptr, &rtv))) {
+            ID3D11Buffer* cb = cbPass;
+            ctx->PSSetConstantBuffers(1, 1, &cb);
+            ctx->PSSetSamplers(2, 1, &smpLinear);
+            // Il raggio del pennello segue la grandezza della texture.
+            float p[16] = {1.0f / d.Width, 1.0f / d.Height, std::max(1.0f, d.Width / 640.0f)};
+            fullscreen(psPaint, rtv, (int)d.Width, (int)d.Height, &source, 1, p, bsOpaque);
+            ID3D11ShaderResourceView* none = nullptr;
+            ctx->PSSetShaderResources(0, 1, &none);
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ctx->GenerateMips(view);
+        }
+        release(rtv);
+        release(tex);
+    }
+    paintedTextures.push_back({path, view});
+    return view;
 }
 
 // ---------------------------------------------------------------- Cieli HDR

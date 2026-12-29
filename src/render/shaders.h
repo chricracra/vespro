@@ -1026,7 +1026,9 @@ float3 toonSky(float3 dir) {
     // Nuvole dipinte: sagome piene dal bordo sfrangiato, tre toni e un filo di luce dalla parte della luna o del sole.
     float2 q = dir.xz / (max(dir.y, 0.0) + 0.22) * float2(1.0, 1.75) + float2(gCamPos.w * 0.006, 0);
     q += (float2(noise3(float3(q * 6.0, 2.0)), noise3(float3(q * 6.0, 8.0))) - 0.5) * 0.045;
-    const float n = cloudField(q), lit = cloudField(q + normalize(L.xz + 1e-4) * 0.11);
+    // Di notte le nuvole si aprono attorno alla luna, cosi non resta coperta mentre passano.
+    const float clear = night * smoothstep(0.34, 0.09, acos(min(dot(dir, L), 1.0))) * 0.24;
+    const float n = cloudField(q) - clear, lit = cloudField(q + normalize(L.xz + 1e-4) * 0.11) - clear;
     const float vis = smoothstep(0.015, 0.16, dir.y);
     const float body = smoothstep(0.580, 0.586, n) * vis, core = smoothstep(0.655, 0.661, n) * vis;
     const float rim = body * (1.0 - smoothstep(0.570, 0.590, lit));
@@ -1108,6 +1110,7 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
     // Ombra: una tinta sola, blu-viola piena. Luce: calda. Il contrasto e di colore prima che di chiaro.
     const float night = saturate((2.8 - lum(gSunColor.rgb)) * 1.1);   // di giorno le ombre sono azzurre, non oltremare
     float3 amb = lum(lerp(irradiance(N), irradiance(float3(0, 1, 0)), 0.75)) * gAmbient.x * lerp(float3(0.88, 0.93, 1.38), float3(0.70, 0.78, 1.85), night) * 1.12;
+    if (moving) amb *= 1.35;
     float shadow = smoothstep(0.44, 0.56, shadowSoft(wp, N, 0.0) + brush * 0.45);   // rotazione fissa: niente puntini
     // Il sole (o la luna) a due gradini: di striscio e di fronte.
     const float ndl = dot(N, gSunDir.xyz) + brush * 0.16;
@@ -1167,6 +1170,8 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
     }
     // Luce di taglio sul bordo di persone e oggetti: li stacca dallo sfondo.
     if (moving) c += smoothstep(0.56, 0.60, 1 - ndv) * saturate(N.y + 0.6) * (amb * 0.9 + gSunColor.rgb * 0.22) * lerp(base, 1.0, 0.30);
+    // La stampa del cartone affonda i toni bassi: persone e nemici li riprendono, per restare leggibili in ombra.
+    if (moving) c *= lerp(1.65, 1.0, smoothstep(0.02, 0.35, lum(c)));
     c += emissive;
     if (!noLine) {
         const float2 line_ = inkEdge(uv, d, wp, N, moving);

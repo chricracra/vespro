@@ -79,10 +79,13 @@ Della tappa 5, da sapere:
   uguali a prima, al più 1 livello su 255).
 - Occhi, sopracciglia e pelle si riconoscono dal percorso della texture (`SkinPartGpu::drawn`). I centri
   delle iridi e il riquadro delle orbite sono coordinate della texture di MakeHuman.
+- La stampa finale affonda i toni scuri: a persone e nemici (`moving`) `toonLit` li ripaga, altrimenti in
+  controluce diventano sagome nere. Di notte le nuvole si aprono attorno alla luna.
+- Da provare a mano: se i contorni lontani (ora fino a 240 m) sfarfallano muovendosi.
 - Le texture tengono la luminosità media di prima, su cui sono tarate le tinte dei palazzi.
 - Tempi a 2560×1440: Borgo Stretto 9,2 ms a cartone e 10,3 realistico. In quattro misure di fila fatte
   dopo aver scritto centinaia di foto il ricordo dei fuochi ha avuto un fotogramma da 12–20 ms; nelle
-  otto successive mai oltre 6,7. Causa non accertata (forse attività di sfondo di Windows).
+  dieci successive mai oltre 6,7. Causa non accertata (forse attività di sfondo di Windows).
 - Restano semplici: i volti da vicino hanno ancora la forma di prima (cambiano luce, occhi e segni); i
   vestiti di MakeHuman hanno la ridipintura della tappa 3.
 

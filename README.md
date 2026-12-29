@@ -128,7 +128,7 @@ sui prati e lungo le rive.
 dialoghi e nelle scene iniziali. I testi per generarli sono in
 [`docs\PROMPT_IMMAGINI.md`](docs/PROMPT_IMMAGINI.md).
 
-**Prestazioni:** su una RTX 3070 a 2560×1440 un fotogramma richiede da 6,3 a 9,2 ms in stile cartone e
+**Prestazioni:** su una RTX 3070 a 2560×1440 un fotogramma richiede da 6,2 a 9,2 ms in stile cartone e
 fino a 10,3 ms in realistico (misurato con `--tempi`; per 60 fotogrammi al secondo ne bastano 16,7). La
 geometria della città occupa circa 1,6 GB di memoria video.
 

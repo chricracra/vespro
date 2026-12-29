@@ -424,10 +424,10 @@ void Game::updateFall(float dt) {
         nina.pos.y = maxf(-4.2f, fallLedge.y + 0.6f * u - 4.9f * u * u);
         if (wasY > -3.1f && nina.pos.y <= -3.1f) {
             const Vec3 splash(nina.pos.x, -3.1f, nina.pos.z);
-            burst(splash, {0.55f, 0.75f, 1.0f}, 90, 6.5f, 0.24f, 1.7f, true, 8.0f);
-            fxDrops(splash, {0, 1, 0}, 0.55f, 130, 8.0f, {0.75f, 0.95f, 1.25f}, 0.13f);
-            fxDrops(splash, {0, 1, 0}, 0.2f, 70, 11.0f, {1.3f, 1.6f, 1.9f}, 0.20f);   // la colonna d'acqua
-            fxSparks(splash + Vec3(0, 0.1f, 0), {0, 0.35f, 0}, 2.2f, 46, 7.0f, {1.5f, 1.9f, 2.4f}, 0.09f);
+            burst(splash, {0.55f, 0.75f, 1.0f}, 40, 4.0f, 0.14f, 1.1f, true, 8.0f);
+            // Una corona di gocce che si apre: una colonna dritta, vista da sopra, sembrava un grumo.
+            fxDrops(splash, {0, 1, 0}, 0.95f, 120, 5.5f, {0.9f, 1.2f, 1.6f}, 0.09f);
+            fxSparks(splash + Vec3(0, 0.1f, 0), {0, 0.25f, 0}, 2.2f, 46, 7.0f, {1.5f, 1.9f, 2.4f}, 0.09f);
             fxRing(splash + Vec3(0, 0.5f, 0), {1.8f, 2.3f, 2.9f}, 3.6f, 0.55f, 0.3f);
             splashAt = {splash.x, -3.16f, splash.z};
             splashTime = time;

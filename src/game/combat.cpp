@@ -676,7 +676,7 @@ void Game::updateParticles(float dt) {
         p.rot += p.spin * dt;
         if (p.bounce && p.vel.y < 0) {
             const float floor = world.ground(p.pos.x, p.pos.z) + 0.02f;
-            if (p.pos.y < floor) {
+            if (p.pos.y < floor && p.pos.y > floor - 0.5f) {   // molto piu sotto e l'Arno: li si cade e basta
                 p.pos.y = floor;
                 p.vel = {p.vel.x * 0.6f, -p.vel.y * 0.4f, p.vel.z * 0.6f};
                 p.spin *= 0.5f;

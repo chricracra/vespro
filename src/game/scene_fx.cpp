@@ -227,8 +227,10 @@ void drawReflections(const Game& g, Renderer& r, const Camera& cam) {
     const World& w = g.world;
     static std::vector<uint32_t> near_;
     static const World* built = nullptr;
-    if (built != &w) {
+    static size_t lamps = 0;
+    if (built != &w || lamps != w.lights.size()) {
         built = &w;
+        lamps = w.lights.size();
         near_.clear();
         for (size_t i = 0; i < w.lights.size(); i++) {
             const Vec3 p = w.lights[i].pos;

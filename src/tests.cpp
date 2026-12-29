@@ -3367,6 +3367,31 @@ int runEffects(const std::wstring& dir) {
         lawn(L"41_giardino", P2(-96.0f, 350.0f));
         lawn(L"42_giardino_sud", P2(-200.0f, -150.0f));
     }
+    // ---- Il fendente pesante visto come si gioca, da dietro
+    stage(K_HOLLOW, 2.2f, spot);
+    view(g.player().pos + Vec3(1.1f, 2.3f, -3.6f), g.player().pos + Vec3(0, 1.1f, 1.2f));
+    settle();
+    {
+        const float hp = g.actors[1].hp;
+        g.startAttack(0, PA_HEAVY);
+        until([&] { return g.actors[1].hp < hp; }, 200);
+        series(L"50_pesante_da_dietro", {1, 4, 9});
+    }
+    // ---- Lo stesso colpo con la risoluzione 3D al 50% e con l'FXAA: gli effetti devono restare
+    for (int mode = 0; mode < 2; mode++) {
+        GraphicsSettings s = g.settings.gfx;
+        if (mode == 0) s.renderScale = 50;
+        else s.taa = false, s.fxaa = true;
+        r.applySettings(s);
+        stage(K_HOLLOW, 1.7f, spot);
+        side(1.7f, 2.5f, 1.45f);
+        settle();
+        const float hp = g.actors[1].hp;
+        g.startAttack(0, PA_LIGHT1);
+        until([&] { return g.actors[1].hp < hp; }, 200);
+        series(mode == 0 ? L"51_scala50" : L"52_fxaa", {3});
+    }
+    r.applySettings(g.settings.gfx);
     r.shutdown();
     window.destroy();
     return 0;

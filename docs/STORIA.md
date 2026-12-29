@@ -20,6 +20,9 @@ questo alle 21:17 la gente è rimasta dov'era: ai parapetti dell'Arno coi lumini
 di casa, in capannelli nelle piazze. Aspettano i fuochi che non arrivano. Si riconoscono subito dagli Scordati: stanno
 dritti, parlano, hanno vestiti di stasera e non attaccano. Non sanno di essere fermi, ma qualcosa lo sospettano.
 
+**Gli Scordati ce l'hanno con Elia e non con loro.** La gente coi lumini aspetta e basta; Elia va a rimettere in moto
+l'orologio, e agli Scordati ricordare fa male. Lo dice Galileo al risveglio.
+
 ## Personaggi
 
 | Chi | Ruolo | Perché ci si affeziona |

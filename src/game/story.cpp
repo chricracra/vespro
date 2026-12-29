@@ -101,7 +101,8 @@ Dialog makeDialog(int id, const StoryState& s, int region) {
             {GAL, "La vostra bella macchina, sì. Si è rotta, e rompendosi ha rovesciato i secoli uno dentro l'altro come un cassetto.", MOOD_SAD},
             {GAL, "Io, per esempio, dovrei essere morto da quasi quattrocento anni. E invece eccomi: ventisei anni, professore allo Studio di Pisa, ottima capigliatura.", MOOD_SMILE},
             {ELIA, "Galileo Galilei.", MOOD_SURPRISE},
-            {GAL, "Quello giovane, non quello dei libri. Vedi quella gente che barcolla? Non sono mostri: sono pisani a cui è stato tolto il tempo. Scordati. Ce l'hanno con chi ancora ricorda.", MOOD_SMILE},
+            {GAL, "Quello giovane, non quello dei libri. Vedi quelli che barcollano? Non sono mostri: sono pisani che hanno scordato chi erano. Scordati.", MOOD_SMILE},
+            {GAL, "Quelli coi lumini li lasciano in pace, perché stanno lì ad aspettare. Tu no: tu vai a rimettere in moto l'orologio. E a loro, ricordare fa male.", MOOD_SAD},
             {GAL, "Va' verso l'Arno. E quando vedi un lumino che non si consuma, fermati: lì il pendolo ti tiene. Se muori, ti riporta indietro. Non chiedermi quante volte."},
             {MARTA, "«...Elia? Sono Marta. Se mi senti, premi due volte il pulsante. Non c'è un pulsante, scherzavo. Ti sento camminare. Cammina.»"},
         };

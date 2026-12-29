@@ -17,8 +17,8 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
 
 1. **Personaggi**: consegnata, in attesa del giudizio dell'utente. Foto prima e dopo in
    `foto\tappa1\` (non versionate).
-2. **Città**: consegnata il 29 dicembre, in attesa del giudizio dell'utente. Commit locali **non
-   pubblicati** (da `fdea643`). Foto in `foto\tappa2\` (`confronto_viste`, `confronto_vicine`,
+2. **Città**: consegnata e pubblicata il 29 dicembre. Lavoro in pausa su richiesta dell'utente: la tappa 3
+   si inizia quando la chiede. Foto in `foto\tappa2\` (`confronto_viste`, `confronto_vicine`,
    `confronto_monumenti`, `dopo_viste_reale`).
 3. Texture. 4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare).
 

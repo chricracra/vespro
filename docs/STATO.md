@@ -23,7 +23,7 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
    `confronti_reale`, `prima_personaggi` e `dopo_personaggi`).
 4. **Effetti**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa4\` (`confronti`,
    `confronti_reale`).
-5. **Stile cartone**: consegnata il 29 dicembre, commit solo locale. Foto in `foto\tappa5\`
+5. **Stile cartone**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa5\`
    (`confronti`, una cartella per serie).
 
 Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e

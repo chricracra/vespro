@@ -34,6 +34,8 @@ void panel(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y1
     b.quad(f.at(u0, y0, out), f.at(u1, y0, out), f.at(u1, y1, out), f.at(u0, y1, out), f.normal(), tint, mat);
 }
 
+#include "sketch.inl"
+
 // Marmo bianco con le fasce scure pisane.
 void stripes(CityBuilder& b, const Face& f, float y0, float y1, float out = 0, float band = 1.3f) {
     for (float y = y0; y < y1 - 0.01f; y += band) {
@@ -95,11 +97,22 @@ void portal(CityBuilder& b, const Face& f, float u, float wide, float tall) {
     const Vec3 along = f.along();
     b.quad(f.at(u - wide * 0.5f, 0, 0.14f), f.at(u + wide * 0.5f, 0, 0.14f), f.at(u + wide * 0.5f, tall, 0.14f),
            f.at(u - wide * 0.5f, tall, 0.14f), f.normal(), kMoBronze, MAT_GOLD);
-    // Formelle della porta.
+    // Formelle della porta, ognuna con la cornice e la sua scena in rilievo.
     for (int row = 0; row < 4; row++)
-        for (float s : {-0.25f, 0.25f})
-            b.block(f.at(u + s * wide, tall * (0.14f + row * 0.235f), 0.17f), {wide * 0.36f, tall * 0.17f, 0.06f}, kMoBronze * 1.25f, MAT_GOLD,
-                    f.yaw(), 0.02f);
+        for (float s : {-0.25f, 0.25f}) {
+            const float x = u + s * wide, y = tall * (0.14f + row * 0.235f), hw = wide * 0.19f, hh = tall * 0.095f;
+            b.block(f.at(x, y, 0.16f), {hw * 2.0f, hh * 2.0f, 0.05f}, kMoBronze * 1.15f, MAT_GOLD, f.yaw(), 0.015f);
+            for (float e : {-1.0f, 1.0f}) {
+                b.block(f.at(x + e * hw, y, 0.19f), {0.05f, hh * 2.0f + 0.05f, 0.05f}, kMoBronze * 2.2f, MAT_GOLD, f.yaw(), 0.012f);
+                b.block(f.at(x, y + e * hh, 0.19f), {hw * 2.0f, 0.05f, 0.05f}, kMoBronze * 2.2f, MAT_GOLD, f.yaw(), 0.012f);
+            }
+            for (int who = 0; who < 3; who++) {
+                const float fx = x + (who - 1) * hw * 0.55f, fh = hh * (who == 1 ? 1.25f : 0.95f);
+                b.block(f.at(fx, y - hh * 0.75f + fh * 0.5f, 0.20f), {hw * 0.34f, fh, 0.07f}, kMoBronze * 1.9f, MAT_GOLD, f.yaw(), 0.05f, 0, (who - 1) * 0.12f);
+                b.put(MESH_SPHERE, f.at(fx, y - hh * 0.75f + fh + hh * 0.14f, 0.21f), {hw * 0.28f, hw * 0.28f, 0.10f}, kMoBronze * 2.3f, MAT_GOLD,
+                      std::atan2(f.n.x, f.n.z));
+            }
+        }
     for (float s : {-1.0f, 1.0f})
         b.block(f.at(u + s * (wide * 0.5f + 0.22f), tall * 0.5f, 0.24f), {0.36f, tall, 0.34f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.06f);
     b.block(f.at(u, tall + 0.22f, 0.26f), {wide + 1.1f, 0.44f, 0.4f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.07f);
@@ -110,6 +123,16 @@ void portal(CityBuilder& b, const Face& f, float u, float wide, float tall) {
             return f.at(u + std::cos(a) * wide * 0.5f, tall + 0.45f + std::sin(a) * wide * 0.5f, 0.12f);
         };
         b.quad(f.at(u, tall + 0.45f, 0.12f), p(k), p(k + 1), p(k + 1), f.normal(), kMoGold, MAT_GOLD);
+    }
+    // Sul fondo d'oro, tre figure in mosaico.
+    const Sketch s{b, f};
+    const float r = wide * 0.5f, base = tall + 0.47f;
+    for (int who = 0; who < 3; who++) {
+        const float x = u + (who - 1) * r * 0.52f, h = r * (who == 1 ? 0.78f : 0.58f);
+        const Vec3 robe = who == 1 ? Vec3(0.10f, 0.20f, 0.55f) : who == 0 ? Vec3(0.55f, 0.12f, 0.10f) : Vec3(0.16f, 0.40f, 0.26f);
+        s.quad(x - r * 0.18f, base, x + r * 0.18f, base, x + r * 0.08f, base + h * 0.68f, x - r * 0.08f, base + h * 0.68f, robe, 0.135f);
+        s.oval(x, base + h * 0.83f, r * 0.11f, r * 0.11f, {0.92f, 0.82f, 0.45f}, 0.14f, 14, MAT_GOLD);
+        s.oval(x, base + h * 0.81f, r * 0.07f, r * 0.08f, {0.86f, 0.64f, 0.50f}, 0.145f, 10);
     }
 }
 
@@ -319,6 +342,8 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
 
 // ---------------------------------------------------------------- Battistero
 
+void cavStatue(CityBuilder& b, const Vec3& p, float k, float yaw, const Vec3& tint = Vec3(0.93f, 0.91f, 0.86f));   // cavalieri.inl
+
 void baptistery(CityBuilder& b, const MapBuilding& m) {
     const P2 pc = m.center();
     const Vec3 c = pc.at(0);
@@ -338,8 +363,14 @@ void baptistery(CityBuilder& b, const MapBuilding& m) {
         const float spring = 9.6f, rx = f.len * 0.5f - 0.28f;
         b.column(f.at(0, 0.6f), spring - 0.6f, 0.34f, kMoWhite, MAT_MARBLE, LOD_ALL, 10);
         b.arch(f.at(f.len * 0.5f, spring + 0.1f, 0.0f), f.along(), rx, rx, 0.30f, 0.42f, kMoWhite, kMoGrey, MAT_MARBLE, 11);
-        if (i % 5 == 0) portal(b, f, f.len * 0.5f, 2.3f, 4.8f);
-        else if (i % 5 == 2 || i % 5 == 3) slot(b, f, f.len * 0.5f, 4.0f, 0.6f, 2.8f);
+        // La pianta delle facce e un poligono: porte e finestre vanno portate fuori dal muro tondo.
+        if (i % 5 == 0) portal(b, facet(i, 20, R + 0.34f), f.len * 0.5f, 2.3f, 4.8f);
+        else if (i % 5 == 2 || i % 5 == 3) slot(b, f, f.len * 0.5f, 3.4f, 1.0f, 3.6f, 0.34f);
+        const Face outer = facet(i, 20, R + 0.30f);   // il tondo intarsiato sotto ogni arco
+        const Sketch s{b, outer};
+        s.oval(outer.len * 0.5f, 10.55f, 0.74f, 0.74f, kMoGrey, 0.0f, 20, MAT_MARBLE);
+        s.oval(outer.len * 0.5f, 10.55f, 0.56f, 0.56f, kMoWhite, 0.006f, 20, MAT_MARBLE);
+        s.oval(outer.len * 0.5f, 10.55f, 0.40f, 0.40f, i % 2 ? Vec3(0.72f, 0.40f, 0.32f) : Vec3(0.32f, 0.46f, 0.40f), 0.012f, 20, MAT_MARBLE);
     }
     ringLedge(b, c, R + 0.55f, 13.45f, 0.5f);
     // Loggia a colonnine.
@@ -355,8 +386,9 @@ void baptistery(CityBuilder& b, const MapBuilding& m) {
     for (int i = 0; i < 20; i++) {
         const Face f = facet(i, 20, R - 0.6f);
         const Face inner = facet(i, 20, R - 1.25f);
-        slot(b, inner, inner.len * 0.3f, 22.2f, 0.55f, 2.4f);
-        slot(b, inner, inner.len * 0.7f, 22.2f, 0.55f, 2.4f);
+        slot(b, inner, inner.len * 0.3f, 22.2f, 0.55f, 2.4f, 0.28f);
+        slot(b, inner, inner.len * 0.7f, 22.2f, 0.55f, 2.4f, 0.28f);
+        cavStatue(b, f.at(f.len * 0.5f, 30.55f, 0.1f), 1.15f, f.yaw());
         gable(b, f, 0.35f, f.len - 0.35f, 25.4f, 30.6f, kMoWhite, MAT_MARBLE);
         rose(b, f, f.len * 0.5f, 27.1f, 0.55f);
         pinnacle(b, f.at(0, 20.6f, 0.2f), 0.6f, 9.4f);
@@ -401,7 +433,13 @@ void camposanto(CityBuilder& b, const MapBuilding& m) {
         panel(b, f, 0, f.len, -0.1f, 0.9f, kMoShade, MAT_MARBLE, 0.1f);
         panel(b, f, 0, f.len, 0.9f, H, kMoWhite, MAT_MARBLE);
         cornice(b, f, 0.95f, 0.2f, 0.1f);
-        if (f.len > 2.5f) blindOrder(b, f, 1.0f, H - 0.3f, 3.1f, false);
+        if (f.len > 2.5f) {
+            blindOrder(b, f, 1.0f, H - 0.3f, 3.1f, true);
+            // Le testine scolpite sopra i capitelli, dove gli archi si appoggiano.
+            const int n = std::max(1, (int)(f.len / 3.1f + 0.5f));
+            const float w = f.len / n, ry = minf(w * 0.5f - 0.2f, (H - 1.3f) * 0.35f), spring = H - 0.3f - ry - 0.45f;
+            for (int k = 1; k < n; k++) b.put(MESH_SPHERE, f.at(k * w, spring + 0.42f, 0.30f), {0.30f, 0.36f, 0.26f}, kMoShade, MAT_MARBLE);
+        }
         cornice(b, f, H, 0.45f, 0.24f);
     }
     solidRing(b, m.ring, H);
@@ -547,36 +585,6 @@ void pisanFront(CityBuilder& b, const Face& f, float H, int orders) {
     b.light(f.at(f.len * 0.5f, 5.0f, 3.5f), {1.5f, 1.0f, 0.55f}, 15.0f);
 }
 
-// Santo Stefano dei Cavalieri: la facciata rinascimentale di marmo, con lo stemma dell'Ordine.
-void cavalieriFront(CityBuilder& b, const Face& f) {
-    b.solidLine(f.a, f.b, 18.0f);
-    panel(b, f, 0, f.len, -0.1f, 11.0f, kMoWhite, MAT_MARBLE);
-    const float w = f.len / 5.0f;
-    for (int k = 0; k <= 5; k++)
-        b.block(f.at(clampf(k * w, 0.4f, f.len - 0.4f), 5.5f, 0.18f), {0.7f, 11.0f, 0.4f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.07f);
-    for (int k : {0, 2, 4}) portal(b, f, (k + 0.5f) * w, k == 2 ? 2.6f : 1.8f, k == 2 ? 4.6f : 3.6f);
-    for (int k : {1, 3}) {
-        slot(b, f, (k + 0.5f) * w, 4.0f, 1.3f, 3.0f);
-        rose(b, f, (k + 0.5f) * w, 9.2f, 0.6f);
-    }
-    cornice(b, f, 11.2f, 0.7f, 0.35f);
-    const Face upper = face(P2(f.at(w, 0)), P2(f.at(f.len - w, 0)));
-    panel(b, upper, 0, upper.len, 11.5f, 18.0f, kMoWhite, MAT_MARBLE);
-    for (int k = 0; k <= 3; k++)
-        b.block(upper.at(clampf(k * upper.len / 3.0f, 0.3f, upper.len - 0.3f), 14.75f, 0.16f), {0.6f, 6.5f, 0.36f}, kMoWhite, MAT_MARBLE,
-                upper.yaw(), 0.06f);
-    cornice(b, upper, 18.2f, 0.6f, 0.3f);
-    gable(b, upper, 0, upper.len, 18.4f, 22.4f, kMoWhite, MAT_MARBLE);
-    // Lo stemma: la croce rossa dei Cavalieri in campo bianco, con la corona dorata.
-    const float u = upper.len * 0.5f;
-    b.put(MESH_SPHERE, upper.at(u, 15.0f, 0.12f), {2.6f, 3.0f, 0.3f}, kMoGold, MAT_GOLD, std::atan2(f.n.x, f.n.z));
-    b.block(upper.at(u, 15.0f, 0.3f), {1.7f, 0.46f, 0.08f}, {0.62f, 0.08f, 0.07f}, MAT_GLOSS, f.yaw(), 0.02f);
-    b.block(upper.at(u, 15.0f, 0.31f), {0.46f, 1.9f, 0.08f}, {0.62f, 0.08f, 0.07f}, MAT_GLOSS, f.yaw(), 0.02f);
-    b.block(upper.at(u, 16.8f, 0.2f), {1.5f, 0.4f, 0.3f}, kMoGold, MAT_GOLD, f.yaw(), 0.05f);
-    for (float x : {0.0f, upper.len}) pinnacle(b, upper.at(x, 18.4f, 0.1f), 0.5f, 2.4f);
-    b.light(f.at(f.len * 0.5f, 5.0f, 4.0f), {1.6f, 1.05f, 0.6f}, 17.0f);
-}
-
 #include "cavalieri.inl"
 
 }  // namespace
@@ -619,7 +627,7 @@ bool buildMonument(CityBuilder& b, const MapBuilding& m) {
     } else if (m.name == "Chiesa di Santo Stefano dei Cavalieri") {
         const Face f = face({-83.0f, 377.0f}, {-70.0f, 344.0f});
         churchBody(b, m, f, 11.0f, kMoBrick, MAT_BRICK, false);
-        cavalieriFront(b, f);
+        santoStefanoFront(b, f);
         // La navata si alza dietro la parte centrale; le ali hanno il tetto a una falda.
         float depth = 0;
         for (const P2& p : m.ring) depth = maxf(depth, -dot2(p - f.a, f.n));

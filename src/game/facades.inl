@@ -5,7 +5,7 @@
 void dressHouse(Style& s, bool lungarno, bool commercial, Rng& r) {
     static const Vec3 medieval[4] = {{0.86f, 0.58f, 0.26f}, {0.74f, 0.40f, 0.24f}, {0.90f, 0.74f, 0.46f}, {0.66f, 0.56f, 0.44f}};
     static const Vec3 renaissance[5] = {{0.90f, 0.76f, 0.52f}, {0.84f, 0.80f, 0.70f}, {0.66f, 0.70f, 0.56f}, {0.90f, 0.66f, 0.46f}, {0.94f, 0.84f, 0.60f}};
-    static const Vec3 stately[8] = {{0.98f, 0.74f, 0.24f}, {0.92f, 0.48f, 0.36f}, {0.94f, 0.66f, 0.62f}, {0.54f, 0.72f, 0.86f},
+    static const Vec3 stately[8] = {{0.90f, 0.70f, 0.36f}, {0.92f, 0.48f, 0.36f}, {0.94f, 0.66f, 0.62f}, {0.54f, 0.72f, 0.86f},
                                     {0.66f, 0.80f, 0.56f}, {0.96f, 0.88f, 0.66f}, {0.74f, 0.24f, 0.17f}, {0.88f, 0.86f, 0.82f}};
     const float pick = r.f();
     if (s.fixed) s.family = FAM_SIGNORILE;

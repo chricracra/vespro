@@ -553,15 +553,24 @@ void Game::updateRadio(float dt) {
 // chiama prima delle collisioni, che hanno l'ultima parola.
 void Game::shoveCrowd() {
     Actor& p = actors[0];
-    if (!p.alive()) return;
-    for (const Person& q : world.crowd) {
-        if (!personWithin(q, p.pos, 2.0f) || q.act == PA_SIT || q.act == PA_SIT_TALK) continue;   // panchine e tavolini hanno gia il loro ingombro
+    for (Person& q : world.crowd) {
+        q.nudge = q.nudge * 0.985f;   // passata l'armatura, ognuno torna al suo posto
+        if (!p.alive() || !personWithin(q, p.pos, 2.0f) || q.act == PA_SIT || q.act == PA_SIT_TALK) continue;   // panchine e tavolini hanno gia il loro ingombro
         Vec3 at;
         float yaw, walked;
         personNow(q, time, at, yaw, walked);
-        const Vec3 away(p.pos.x - at.x, 0, p.pos.z - at.z);
+        const Vec3 away(at.x - p.pos.x, 0, at.z - p.pos.z);
         const float l = lengthXZ(away);
-        if (l > 1e-3f && l < 0.62f) p.pos += away * ((0.62f - l) / l * 0.30f);
+        if (l > 0.75f) continue;
+        // Si scansa di lato; se li c'e un muro, dall'altra parte. Il giocatore non viene mai fermato.
+        const Vec3 right = yawRight(p.yaw), dir = l > 1e-3f ? away * (1.0f / l) : right;
+        const Vec3 side = right * (dot(dir, right) >= 0 ? 1.0f : -1.0f);
+        for (const Vec3& way : {side, side * -1.0f}) {
+            const Vec3 step = normalize(dir * 0.5f + way) * ((0.75f - l) * 0.35f);
+            if (world.solidAt(at + step + Vec3(0, 0.5f, 0), 0.18f, false)) continue;
+            q.nudge += step;
+            break;
+        }
     }
 }
 

@@ -127,8 +127,20 @@ void logge(CityBuilder& b, const MapBuilding& m) {
 // ---- La Torre, a pezzi (si disegna a parte per poterla raddrizzare).
 void leaningTower(World& w, float radius) {
     w.tower.clear();
-    auto part = [&](MeshId mesh, const Vec3& pos, const Vec3& size, const Vec3& tint, MatId mat, float yaw = 0, float glow = 0) {
-        w.tower.push_back({mesh, scaling(size) * rotY(yaw) * translation(pos), tint, mat, glow});
+    auto part = [&](MeshId mesh, const Vec3& pos, const Vec3& size, const Vec3& tint, MatId mat, float yaw = 0, float glow = 0, float roll = 0) {
+        w.tower.push_back({mesh, scaling(size) * rotZ(roll) * rotY(yaw) * translation(pos), tint, mat, glow});
+    };
+    // Per la Luminara la Torre si disegna tutta di lumini: archi e cornicioni.
+    auto lamp = [&](const Vec3& pos, float yaw) { part(MESH_BOX, pos, {0.16f, 0.23f, 0.16f}, {1.0f, 0.42f, 0.08f}, MAT_PLAIN, yaw, 2.2f); };
+    auto archLamps = [&](float a, float r, float spring, float half, int n) {
+        const Vec3 out = yawDir(a), along = yawRight(a);
+        for (int k = 0; k <= n; k++) {
+            const float t = PI * k / n;
+            lamp(out * r + along * (std::cos(t) * half) + Vec3(0, spring + std::sin(t) * half, 0), a);
+        }
+    };
+    auto ringLamps = [&](float r, float y, int n) {
+        for (int i = 0; i < n; i++) lamp(yawDir(TAU * i / n) * r + Vec3(0, y, 0), TAU * i / n);
     };
     // La fondazione scende sotto terra: inclinandosi la Torre non deve staccarsi dal prato.
     part(MESH_CYL, {0, -0.7f, 0}, {radius * 2.28f, 1.7f, radius * 2.28f}, kLmGrey, MAT_MARBLE);
@@ -145,6 +157,10 @@ void leaningTower(World& w, float radius) {
         part(MESH_BOX, colAt + Vec3(0, 8.0f, 0), {0.85f, 0.4f, 0.85f}, kLmMarble, MAT_MARBLE, a + PI / bays);
         const float chord = 2.0f * radius * std::sin(PI / bays);
         part(MESH_ARCH, out * (radius + 0.04f) + Vec3(0, 8.2f, 0), {chord * 1.04f, chord * 1.04f, 0.35f}, kLmGrey, MAT_MARBLE, a);
+        archLamps(a, radius + 0.32f, 8.2f, chord * 0.52f, 9);
+        // La losanga intarsiata sotto ogni arco cieco.
+        part(MESH_BOX, out * (radius + 0.02f) + Vec3(0, 7.6f, 0), {0.78f, 0.78f, 0.1f}, kLmGrey, MAT_MARBLE, a, 0, PI * 0.25f);
+        part(MESH_BOX, out * (radius + 0.07f) + Vec3(0, 7.6f, 0), {0.46f, 0.46f, 0.1f}, {0.58f, 0.26f, 0.18f}, MAT_MARBLE, a, 0, PI * 0.25f);
     }
     const Vec3 door = yawDir(PI) * (radius + 0.02f);
     part(MESH_BOX, door + Vec3(0, 2.1f, 0), {2.0f, 3.4f, 0.3f}, {0.04f, 0.03f, 0.03f}, MAT_PLAIN);
@@ -166,10 +182,9 @@ void leaningTower(World& w, float radius) {
             const float am = a + PI / columns;
             part(MESH_ARCH, yawDir(am) * (radius - 0.14f) + Vec3(0, y + 4.2f, 0), {chord * 1.08f, chord * 1.08f, 0.4f}, kLmMarble,
                  MAT_MARBLE, am);
-            // I lumini della Luminara corrono lungo ogni loggia.
-            if (i % 2 == 0)
-                part(MESH_BOX, yawDir(am) * (radius + 0.18f) + Vec3(0, y + 0.66f, 0), {0.13f, 0.18f, 0.13f}, kLmCandle, MAT_PLAIN, am, 5.0f);
+            archLamps(am, radius + 0.12f, y + 4.2f, chord * 0.5f, 5);
         }
+        ringLamps(radius * 1.075f + 0.06f, y + 0.66f, 66);
         part(MESH_CYL, {0, y + 5.25f, 0}, {radius * 2.05f, 0.45f, radius * 2.05f}, kLmGrey, MAT_MARBLE);
     }
     // Cella campanaria.
@@ -181,7 +196,10 @@ void leaningTower(World& w, float radius) {
         part(MESH_BOX, yawDir(a) * top + Vec3(0, y + 2.9f, 0), {1.7f, 3.4f, 0.35f}, {0.05f, 0.04f, 0.04f}, MAT_PLAIN, a);
         part(MESH_ARCH, yawDir(a) * (top + 0.06f) + Vec3(0, y + 4.6f, 0), {2.2f, 2.2f, 0.45f}, kLmGrey, MAT_MARBLE, a);
         part(MESH_SPHERE, yawDir(a) * (top + 0.1f) + Vec3(0, y + 3.6f, 0), {0.9f, 1.1f, 0.9f}, {0.75f, 0.55f, 0.25f}, MAT_GOLD);
+        archLamps(a, top + 0.34f, y + 4.6f, 1.1f, 8);
     }
+    ringLamps(radius * 1.075f + 0.06f, y + 0.66f, 66);
+    ringLamps(top + 0.55f, y + 7.5f, 36);
     part(MESH_CYL, {0, y + 7.1f, 0}, {(top + 0.4f) * 2, 0.5f, (top + 0.4f) * 2}, kLmMarble, MAT_MARBLE);
     for (int i = 0; i < 20; i++) {
         const float a = i * TAU / 20;

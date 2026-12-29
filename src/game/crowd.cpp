@@ -8,7 +8,10 @@ bool personNow(const Person& p, float time, Vec3& pos, float& yaw, float& walked
     yaw = p.yaw;
     pos = p.pos;
     if (p.act == PA_RAIL) pos = p.pos - yawDir(p.yaw) * 0.40f;   // i piedi stanno un passo dietro le mani
-    if (p.act != PA_WALK) return false;
+    if (p.act != PA_WALK) {
+        pos += p.nudge;
+        return false;
+    }
     const Vec3 way = p.to - p.pos;
     const float length_ = maxf(0.1f, lengthXZ(way)), speed = 0.85f, pause = 3.5f;
     const float leg = length_ / speed, cycle = 2.0f * (leg + pause);
@@ -18,12 +21,12 @@ bool personNow(const Person& p, float time, Vec3& pos, float& yaw, float& walked
     if (back) t -= leg + pause;
     if (t < leg) {
         const float u = t / leg;
-        pos = back ? p.to - way * u : p.pos + way * u;
+        pos = (back ? p.to - way * u : p.pos + way * u) + p.nudge;
         yaw = back ? ahead + PI : ahead;
         walked = t * speed;
         return true;
     }
-    pos = back ? p.pos : p.to;
+    pos = (back ? p.pos : p.to) + p.nudge;
     yaw = (back ? ahead + PI : ahead) + PI * smooth01((t - leg) / pause * 1.6f - 0.4f);   // si guarda attorno e torna
     return false;
 }
@@ -159,7 +162,7 @@ public:
                     if (shelter(p, 0.25f))
                         add(p.at(0), std::atan2(in.x, in.z) + rng.range(-0.4f, 0.4f), pick < 0.20f ? PA_IDLE : pick < 0.29f ? PA_ARMS : PA_PHONE);
                 } else if (pick < 0.60f) {
-                    const P2 a = on - dir * 0.5f, c = on + dir * 0.5f;
+                    const P2 a = on - dir * 0.5f + in * 0.35f, c = on + dir * 0.5f + in * 0.35f;
                     if (!shelter(a, 0.25f) || !shelter(c, 0.25f)) continue;
                     add(a.at(0), std::atan2(dir.x, dir.z), PA_TALK);
                     add(c.at(0), std::atan2(-dir.x, -dir.z), pick < 0.50f ? PA_TALK : PA_IDLE);
@@ -167,12 +170,13 @@ public:
                 } else if (pick < 0.82f) {
                     const float to = minf(length_ - 1.1f, s + rng.range(5.0f, 15.0f));
                     if (to - s < 3.0f) continue;
-                    const P2 a = on - in * 0.30f, c = axis.first + dir * to - in * 0.30f;
+                    const P2 a = on - in * 0.55f, c = axis.first + dir * to - in * 0.55f;
                     bool open = w.clearLine(a, c);
-                    for (int i = 0, n = (int)(to - s) * 2 + 2; open && i <= n; i++) open = shelter(a + (c - a) * ((float)i / n), 0.25f);
+                    for (int i = 0, n = (int)(to - s) * 2 + 2; open && i <= n; i++) open = shelter(a + (c - a) * ((float)i / n), 0.22f);
                     if (!open) continue;
                     add(a.at(0), yawOf({dir.x, 0, dir.z}), PA_WALK);
                     w.crowd.back().to = c.at(0);
+                    reserve(a, c);
                 }
             }
         }
@@ -198,11 +202,12 @@ public:
                         bool open = w.clearLine(a, c);
                         for (int j = 0, n = (int)(to - from) * 2 + 2; open && j <= n; j++) {   // capolinea compresi
                             const P2 at = a + (c - a) * ((float)j / n);
-                            open = quiet(at) && w.freeAt(at, 0.55f);
+                            open = quiet(at) && w.freeAt(at, 0.55f) && apart(at, 0.65f);
                         }
                         if (!open) continue;
                         add(a.at(0), yawOf({dir.x, 0, dir.z}), PA_WALK);
                         w.crowd.back().to = c.at(0);
+                        reserve(a, c);
                         break;
                     }
                 }
@@ -242,14 +247,22 @@ private:
     bool shelter(const P2& p, float room) const {
         return b.playable(p, -4) && !w.solidAt(p.at(0.5f), room, false) && quiet(p) && apart(p);
     }
-    bool apart(const P2& p) const {
+    // Il percorso di chi passeggia resta occupato: nessun altro ci si mette in mezzo.
+    void reserve(const P2& a, const P2& c) {
+        const int n = (int)(len2(c - a) / 0.4f) + 1;
+        for (int i = 0; i <= n; i++) {
+            const P2 q = a + (c - a) * ((float)i / n);
+            taken[key((int)std::floor(q.x / 4.0f), (int)std::floor(q.z / 4.0f))].push_back(q);
+        }
+    }
+    bool apart(const P2& p, float gap = 0.75f) const {
         const int x = (int)std::floor(p.x / 4.0f), z = (int)std::floor(p.z / 4.0f);
         for (int i = -1; i <= 1; i++)
             for (int j = -1; j <= 1; j++) {
                 const auto it = taken.find(key(x + i, z + j));
                 if (it == taken.end()) continue;
                 for (const P2& q : it->second)
-                    if (len2(p - q) < 0.75f) return false;
+                    if (len2(p - q) < gap) return false;
             }
         return true;
     }

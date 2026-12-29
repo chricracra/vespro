@@ -292,6 +292,13 @@ static void testCrowd(Report& rep, const World& w) {
     rep.line("       %zu persone, %d a passeggio", w.crowd.size(), walkers);
     rep.check(w.crowd.size() > 1500, "le strade sono piene di gente");
     rep.check(stuck == 0, "nessuno dentro un muro, un oggetto o l'Arno");
+    int through = 0;
+    for (const Person& walker : w.crowd) {
+        if (walker.act != PA_WALK) continue;
+        for (const Person& p : w.crowd)
+            through += p.act != PA_WALK && p.act != PA_SIT && p.act != PA_SIT_TALK && segDist(P2(p.pos), P2(walker.pos), P2(walker.to)) < 0.45f;
+    }
+    rep.check(through == 0, "chi passeggia non attraversa chi sta fermo");
     rep.check(fighting == 0, "nessuno nelle arene dei guardiani");
 }
 
@@ -2433,7 +2440,7 @@ int runCity(const std::wstring& dir, float every) {
             {"Lungarno Gambacorti", -200, -31, 1.5f}, {"Ponte di Mezzo", 8, -30, 0.44f},  {"Borgo Stretto", 50, 120, -0.1f},
             {"Piazza dei Cavalieri", -96, 350, -0.7f}, {"Via Santa Maria", -400, 300, 0.0f}, {"Piazza dei Miracoli", -440, 715, 0.3f},
             {"Lungarno verso ponente", -20, -46, -1.5f},
-            {"Piazza delle Vettovaglie", 14, 90, 0.0f}, {"Logge di Banchi", -28, -52, 3.1f},
+            {"Piazza delle Vettovaglie", 14, 90, 0.0f}, {"Logge di Banchi", -28, -52, 3.1f}, {"Sotto la Torre", -428, 748, 0.55f},
         };
         g.photoCam = false;
         g.player().active = true;

@@ -104,6 +104,7 @@ struct Person {
     Vec3 pos, to;            // pos: i piedi (al parapetto, il punto dove posa le mani; da seduto, il bacino); to: solo chi passeggia
     float yaw = 0, phase = 0;
     uint8_t look = 0, act = PA_IDLE;
+    Vec3 nudge;              // di quanto si e scansata per lasciar passare: torna a zero da sola
 };
 struct Seat { Vec3 pos; float yaw; bool cafe; };   // dove ci si puo sedere, e verso dove si guarda
 struct Rail { P2 a, b, land; float reach; };        // un tratto di spalletta: land verso chi ci si appoggia

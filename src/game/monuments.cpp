@@ -36,6 +36,54 @@ void panel(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y1
 
 #include "sketch.inl"
 
+// I lumini della Luminara, a filo dei cornicioni: solo luce propria, nessuna lampada vera.
+void lume(CityBuilder& b, const Vec3& p, float size = 0.12f) {
+    b.put(MESH_BOX, p, {size, size * 1.4f, size}, b.shade({0.92f, 0.50f, 0.15f}, 0.12f), MAT_PLAIN, 0, 0, 0, LOD_ALL, L_LUMINI);
+}
+
+void lumeRow(CityBuilder& b, const Vec3& from, const Vec3& to, float step = 0.55f) {
+    const int n = std::max(1, (int)(length(to - from) / step));
+    for (int i = 0; i <= n; i++) lume(b, from + (to - from) * ((float)i / n));
+}
+
+void cavStatue(CityBuilder& b, const Vec3& p, float k, float yaw, const Vec3& tint = Vec3(0.93f, 0.91f, 0.86f));   // cavalieri.inl
+
+// Bifora: due lancette con la vetrata a riquadri, accesa da dentro, la colonnina in mezzo e l'oculo sotto l'arco.
+void bifora(CityBuilder& b, const Face& f, float u, float y, float wide, float tall, float out = 0.06f) {
+    const Sketch s{b, f};
+    const float half = wide * 0.5f, light = wide * 0.25f, spring = y + tall - half;
+    s.rect(u - half, y, u + half, spring, kMoDark, out, MAT_PLAIN);
+    s.oval(u, spring, half, half, kMoDark, out + 0.001f, 16, MAT_PLAIN);
+    // Vetri piccoli, quasi tutti d'ambra, con qualche tassello blu o vinaccia: la chiesa e illuminata da dentro.
+    const Vec3 amber(0.150f, 0.082f, 0.022f), honey(0.205f, 0.130f, 0.045f), wine(0.085f, 0.020f, 0.016f), night(0.022f, 0.034f, 0.085f);
+    auto lit = [&](float u0, float y0, float u1, float y1, const Vec3& c) {
+        b.quad(f.at(u0, y0, out + 0.012f), f.at(u1, y0, out + 0.012f), f.at(u1, y1, out + 0.012f), f.at(u0, y1, out + 0.012f), f.normal(), c,
+               MAT_PLAIN, LOD_ALL, L_LUMINI);
+    };
+    const int first = (int)std::fabs(u * 1.7f + y);
+    const float low = y + 0.12f, high = spring - light * 0.6f;
+    const int rows = std::max(4, (int)((high - low) / 0.26f));
+    const float step = (high - low) / rows, pane = light * 0.58f;
+    for (int side = 0; side < 2; side++) {
+        const float c = u + (side ? light : -light);
+        for (int k = 0; k < rows; k++)
+            for (int col = 0; col < 2; col++) {
+                const int pick = (first + k * 3 + col * 5 + side * 2) % 9;
+                const float x0 = c - pane + col * pane + 0.012f;
+                lit(x0, low + k * step, x0 + pane - 0.024f, low + (k + 1) * step - 0.028f, pick == 2 ? wine : pick == 6 ? night : pick % 2 ? amber : honey);
+            }
+        b.arch(f.at(c, high, out + 0.04f), f.along(), light * 0.78f, light * 0.95f, 0.08f, 0.10f, kMoWhite, kMoWhite, MAT_MARBLE, 7);
+    }
+    const float eye = half * 0.22f, ey = spring + half * 0.40f;
+    lit(u - eye, ey - eye * 0.6f, u + eye, ey + eye * 0.6f, honey);
+    lit(u - eye * 0.6f, ey - eye, u + eye * 0.6f, ey + eye, honey);
+    b.column(f.at(u, y, out + 0.07f), high - y, 0.065f, kMoWhite, MAT_MARBLE, LOD_ALL, 8);
+    for (float side : {-1.0f, 1.0f})
+        b.block(f.at(u + side * (half + 0.07f), (y + spring) * 0.5f, out + 0.04f), {0.14f, spring - y, 0.16f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.02f);
+    b.arch(f.at(u, spring, out + 0.02f), f.along(), half, half, 0.17f, 0.2f, kMoWhite, kMoGrey, MAT_MARBLE, 11);
+    b.block(f.at(u, y - 0.08f, out + 0.07f), {wide + 0.36f, 0.16f, 0.24f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.03f);
+}
+
 // Marmo bianco con le fasce scure pisane.
 void stripes(CityBuilder& b, const Face& f, float y0, float y1, float out = 0, float band = 1.3f) {
     for (float y = y0; y < y1 - 0.01f; y += band) {
@@ -90,6 +138,18 @@ void loggia(CityBuilder& b, const Face& f, float u0, float u1, float y0, float y
         b.arch(f.at(uc, y0 + spring, -0.02f), f.along(), rx, ry, 0.13f, 0.28f, kMoWhite, kMoWhite, MAT_MARBLE, 7);
     }
     panel(b, f, u0, u1, y0 + spring + ry + 0.1f, y1, kMoWhite, MAT_MARBLE, 0.02f);
+    // I pennacchi fra un archetto e l'altro, ognuno col suo tondo colorato.
+    const Sketch s{b, f};
+    const float top = y0 + spring + ry + 0.12f, from_ = y0 + spring + 0.04f;
+    for (int i = 0; i <= n; i++) {
+        const float u = u0 + i * w, a = maxf(u0, u - w * 0.46f), c = minf(u1, u + w * 0.46f);
+        s.quad(maxf(u0, u - 0.07f), from_, minf(u1, u + 0.07f), from_, c, top, a, top, kMoWhite, 0.03f, MAT_MARBLE);
+        if (i == 0 || i == n) continue;
+        const float r = minf(0.2f, (top - from_) * 0.2f);
+        const Vec3 inlay = i % 3 == 0 ? Vec3(0.58f, 0.20f, 0.14f) : i % 3 == 1 ? Vec3(0.20f, 0.34f, 0.28f) : Vec3(0.70f, 0.52f, 0.20f);
+        s.oval(u, top - r * 2.0f, r * 1.45f, r * 1.45f, kMoGrey, 0.036f, 12, MAT_MARBLE);
+        s.oval(u, top - r * 2.0f, r, r, inlay, 0.044f, 12, MAT_MARBLE);
+    }
 }
 
 // Portale con la porta di bronzo, gli stipiti e la lunetta.
@@ -124,15 +184,14 @@ void portal(CityBuilder& b, const Face& f, float u, float wide, float tall) {
         };
         b.quad(f.at(u, tall + 0.45f, 0.12f), p(k), p(k + 1), p(k + 1), f.normal(), kMoGold, MAT_GOLD);
     }
-    // Sul fondo d'oro, tre figure in mosaico.
+    // Sul fondo d'oro, tre figure in mosaico: la veste, il mantello, l'aureola.
     const Sketch s{b, f};
     const float r = wide * 0.5f, base = tall + 0.47f;
     for (int who = 0; who < 3; who++) {
-        const float x = u + (who - 1) * r * 0.52f, h = r * (who == 1 ? 0.78f : 0.58f);
+        const float x = u + (who - 1) * r * 0.50f, h = r * (who == 1 ? 0.86f : 0.66f);
         const Vec3 robe = who == 1 ? Vec3(0.10f, 0.20f, 0.55f) : who == 0 ? Vec3(0.55f, 0.12f, 0.10f) : Vec3(0.16f, 0.40f, 0.26f);
-        s.quad(x - r * 0.18f, base, x + r * 0.18f, base, x + r * 0.08f, base + h * 0.68f, x - r * 0.08f, base + h * 0.68f, robe, 0.135f);
-        s.oval(x, base + h * 0.83f, r * 0.11f, r * 0.11f, {0.92f, 0.82f, 0.45f}, 0.14f, 14, MAT_GOLD);
-        s.oval(x, base + h * 0.81f, r * 0.07f, r * 0.08f, {0.86f, 0.64f, 0.50f}, 0.145f, 10);
+        s.oval(x, base + h * 0.90f, h * 0.17f, h * 0.17f, {0.98f, 0.90f, 0.55f}, 0.13f, 14, MAT_GOLD);
+        s.figure(x, base, h, who == 1 ? 1 : who, robe, kCavInk, 0.14f);
     }
 }
 
@@ -254,12 +313,13 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
             blindOrder(b, f, 0.0f, 9.6f, 4.3f);
             blindOrder(b, f, 10.0f, 15.9f, 4.3f, false);
             const int n = std::max(1, (int)(f.len / 4.3f + 0.5f));
-            for (int k = 0; k < n; k++) slot(b, f, (k + 0.5f) * f.len / n, 11.0f, 0.55f, 1.9f);
+            for (int k = 0; k < n; k++) bifora(b, f, (k + 0.5f) * f.len / n, 10.7f, 1.25f, 2.7f, 0.1f);
         } else {
             b.block(f.at(0, H * 0.5f, 0.1f), {0.36f, H, 0.36f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.06f);
         }
         cornice(b, f, 9.8f, 0.3f);
         cornice(b, f, H, 0.5f, 0.25f);
+        lumeRow(b, f.at(0.1f, H + 0.36f, 0.55f), f.at(f.len - 0.1f, H + 0.36f, 0.55f), 0.7f);
     }
     b.floor(m.ring, m.holes, H - 0.05f, kMoLead, MAT_PLASTER);
     solidRing(b, m.ring, H);
@@ -271,8 +331,9 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
             const Face f = side > 0 ? face(from + s, to + s) : face(to - s, from - s);
             stripes(b, f, H, top);
             const int n = std::max(1, (int)(f.len / 4.2f + 0.5f));
-            for (int k = 0; k < n; k++) slot(b, f, (k + 0.5f) * f.len / n, H + 3.6f, 0.7f, 2.6f);
+            for (int k = 0; k < n; k++) bifora(b, f, (k + 0.5f) * f.len / n, H + 3.3f, 1.3f, 3.2f, 0.08f);
             cornice(b, f, top, 0.45f, 0.22f);
+            lumeRow(b, f.at(0.1f, top + 0.34f, 0.5f), f.at(f.len - 0.1f, top + 0.34f, 0.5f), 0.7f);
         }
         pitched(b, from, to, half + 0.5f, top + 0.15f, ridge, kMoLead, MAT_PLASTER);
     };
@@ -292,9 +353,17 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
         auto at_ = [&](int q) { return P2(c.x + std::cos(TAU * q / 16) * 9.6f, c.z + std::sin(TAU * q / 16) * 7.8f); };
         const Face f = face(at_(i), at_(i + 1));
         stripes(b, f, 26.0f, 31.6f);
-        slot(b, f, f.len * 0.5f, 28.0f, 0.7f, 1.8f);
+        bifora(b, f, f.len * 0.5f, 27.6f, 1.3f, 3.0f, 0.08f);
         cornice(b, f, 31.8f, 0.5f, 0.2f);
-        pinnacle(b, f.at(0, 32.0f, 0.2f), 0.45f, 2.2f);
+        lumeRow(b, f.at(0, 32.2f, 0.45f), f.at(f.len, 32.2f, 0.45f), 0.5f);
+        pinnacle(b, f.at(0, 32.0f, 0.2f), 0.55f, 3.6f);
+        // La loggetta gotica ai piedi della cupola: colonnine, archetti e le piccole cuspidi.
+        for (int k = 0; k < 3; k++) {
+            const float u = k * f.len / 3.0f, um = u + f.len / 6.0f;
+            b.column(f.at(u, 32.05f, 0.12f), 1.9f, 0.10f, kMoWhite, MAT_MARBLE, LOD_ALL, 8);
+            b.arch(f.at(um, 33.75f, 0.12f), f.along(), f.len / 6.0f - 0.05f, 0.5f, 0.12f, 0.2f, kMoWhite, kMoWhite, MAT_MARBLE, 7);
+            gable(b, f, u + 0.06f, u + f.len / 3.0f - 0.06f, 34.3f, 35.3f, kMoWhite, MAT_MARBLE, 0.1f);
+        }
     }
     dome(b, c + Vec3(0, 31.9f, 0), 9.4f, 7.6f, 12.5f, kMoLead, MAT_PLASTER);
     b.put(MESH_CYL, c + Vec3(0, 45.4f, 0), {2.6f, 2.6f, 2.6f}, kMoWhite, MAT_MARBLE);
@@ -321,9 +390,16 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
         b.block(f.at((low + high) * 0.5f, 19.6f, 0.1f), {std::sqrt(du * du + 16.0f) + 0.2f, 0.34f, 0.5f}, kMoWhite, MAT_MARBLE, f.yaw(),
                 0.06f, 0, std::atan2(4.0f, du));
         rose(b, f, (low + 2.0f * high) / 3.0f, 18.2f, 0.9f);
-        pinnacle(b, f.at(low, 17.4f, 0.1f), 0.6f, 2.6f);
+        b.block(f.at(low, 17.9f, 0.1f), {0.9f, 1.2f, 0.9f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.06f);
+        cavStatue(b, f.at(low, 18.5f, 0.1f), 1.7f, f.yaw());
+        lumeRow(b, f.at(low, 17.85f, 0.45f), f.at(high, 21.85f, 0.45f), 0.6f);
     }
+    // I cornicioni della facciata tracciati dai lumini.
+    for (float y : {11.5f, 16.95f}) lumeRow(b, f.at(0.0f, y, 0.62f), f.at(f.len, y, 0.62f), 0.6f);
     const Face nave = part(9.2f, f.len - 9.2f);
+    for (float u : {0.0f, nave.len}) cavStatue(b, nave.at(u, 22.25f, 0.2f), 1.7f, f.yaw());
+    lumeRow(b, nave.at(0, 22.34f, 0.58f), nave.at(nave.len, 22.34f, 0.58f), 0.6f);
+    lumeRow(b, nave.at(0, 27.34f, 0.58f), nave.at(nave.len, 27.34f, 0.58f), 0.6f);
     cornice(b, nave, 22.0f, 0.45f, 0.26f);
     loggia(b, nave, 0.1f, nave.len - 0.1f, 22.2f, 26.8f);
     cornice(b, nave, 27.0f, 0.45f, 0.26f);
@@ -332,17 +408,21 @@ void cathedral(CityBuilder& b, const MapBuilding& m) {
     cornice(b, crown, 30.2f, 0.4f, 0.24f);
     gable(b, crown, 0, crown.len, 30.3f, 34.4f, kMoWhite, MAT_MARBLE);
     rose(b, crown, crown.len * 0.5f, 31.8f, 0.85f);
-    for (float u : {0.0f, crown.len}) pinnacle(b, crown.at(u, 30.3f, 0.1f), 0.55f, 2.4f);
-    // La statua in cima.
-    const Vec3 top = crown.at(crown.len * 0.5f, 34.5f, 0.1f);
-    b.put(MESH_CYL, top + Vec3(0, 0.8f, 0), {0.5f, 1.6f, 0.5f}, kMoWhite, MAT_MARBLE);
-    b.put(MESH_SPHERE, top + Vec3(0, 1.85f, 0), {0.45f, 0.5f, 0.45f}, kMoWhite, MAT_MARBLE);
+    for (float u : {0.0f, crown.len}) cavStatue(b, crown.at(u, 30.45f, 0.1f), 1.8f, f.yaw());
+    lumeRow(b, crown.at(0, 30.55f, 0.55f), crown.at(crown.len, 30.55f, 0.55f), 0.55f);
+    for (float u : {0.0f, crown.len}) lumeRow(b, crown.at(u, 30.55f, 0.55f), crown.at(crown.len * 0.5f, 34.65f, 0.55f), 0.55f);
+    // La Madonna in cima al frontone.
+    cavStatue(b, crown.at(crown.len * 0.5f, 34.5f, 0.1f), 2.2f, f.yaw());
+    // Il portale maggiore: due colonne per parte e la cuspide sopra la lunetta.
+    for (float side : {-1.0f, 1.0f})
+        for (float off : {2.55f, 3.05f}) b.column(f.at(f.len * 0.5f + side * off, 0.0f, 0.62f), 6.5f, 0.17f, kMoWhite, MAT_MARBLE, LOD_ALL, 12);
+    for (float side : {-1.0f, 1.0f})
+        b.block(f.at(f.len * 0.5f + side * 2.8f, 6.75f, 0.45f), {1.1f, 0.5f, 0.8f}, kMoWhite, MAT_MARBLE, f.yaw(), 0.07f);
+    for (float side : {-1.0f, 1.0f}) cavStatue(b, f.at(f.len * 0.5f + side * 2.8f, 7.0f, 0.55f), 1.25f, f.yaw());
     b.light(f.at(f.len * 0.5f, 7.0f, 4.0f), {1.6f, 1.1f, 0.6f}, 22.0f);
 }
 
 // ---------------------------------------------------------------- Battistero
-
-void cavStatue(CityBuilder& b, const Vec3& p, float k, float yaw, const Vec3& tint = Vec3(0.93f, 0.91f, 0.86f));   // cavalieri.inl
 
 void baptistery(CityBuilder& b, const MapBuilding& m) {
     const P2 pc = m.center();
@@ -365,7 +445,7 @@ void baptistery(CityBuilder& b, const MapBuilding& m) {
         b.arch(f.at(f.len * 0.5f, spring + 0.1f, 0.0f), f.along(), rx, rx, 0.30f, 0.42f, kMoWhite, kMoGrey, MAT_MARBLE, 11);
         // La pianta delle facce e un poligono: porte e finestre vanno portate fuori dal muro tondo.
         if (i % 5 == 0) portal(b, facet(i, 20, R + 0.34f), f.len * 0.5f, 2.3f, 4.8f);
-        else if (i % 5 == 2 || i % 5 == 3) slot(b, f, f.len * 0.5f, 3.4f, 1.0f, 3.6f, 0.34f);
+        else if (i % 5 == 2 || i % 5 == 3) bifora(b, f, f.len * 0.5f, 3.0f, 1.7f, 4.6f, 0.34f);
         const Face outer = facet(i, 20, R + 0.30f);   // il tondo intarsiato sotto ogni arco
         const Sketch s{b, outer};
         s.oval(outer.len * 0.5f, 10.55f, 0.74f, 0.74f, kMoGrey, 0.0f, 20, MAT_MARBLE);
@@ -394,6 +474,12 @@ void baptistery(CityBuilder& b, const MapBuilding& m) {
         pinnacle(b, f.at(0, 20.6f, 0.2f), 0.6f, 9.4f);
     }
     ringLedge(b, c, R - 0.7f, 29.1f, 0.45f);
+    // Tre corone di lumini, una per cornicione.
+    for (const auto& ring : {std::make_pair(R + 0.75f, 13.9f), std::make_pair(R + 0.65f, 20.85f), std::make_pair(R - 0.45f, 29.55f)}) {
+        const int n = (int)(TAU * ring.first / 0.65f);
+        for (int i = 0; i < n; i++)
+            lume(b, c + Vec3(std::cos(TAU * i / n) * ring.first, ring.second, std::sin(TAU * i / n) * ring.first), 0.13f);
+    }
     // La cupola: meta coperta di coppi (verso il mare) e meta di piombo, poi il cupolino.
     dome(b, c + Vec3(0, 29.2f, 0), R - 1.4f, R - 1.4f, 17.5f, kMoTile, MAT_ROOF, PI * 0.5f, PI * 1.5f);
     dome(b, c + Vec3(0, 29.2f, 0), R - 1.4f, R - 1.4f, 17.5f, kMoLead, MAT_PLASTER, -PI * 0.5f, PI * 0.5f);
@@ -441,6 +527,7 @@ void camposanto(CityBuilder& b, const MapBuilding& m) {
             for (int k = 1; k < n; k++) b.put(MESH_SPHERE, f.at(k * w, spring + 0.42f, 0.30f), {0.30f, 0.36f, 0.26f}, kMoShade, MAT_MARBLE);
         }
         cornice(b, f, H, 0.45f, 0.24f);
+        lumeRow(b, f.at(0.1f, H + 0.34f, 0.5f), f.at(f.len - 0.1f, H + 0.34f, 0.5f), 0.75f);
     }
     solidRing(b, m.ring, H);
     // Lampade lungo il fronte verso il prato.
@@ -502,12 +589,23 @@ void spina(CityBuilder& b, const MapBuilding& m) {
         if (f.len > 12.0f) {   // i fianchi: arcate, finestre, edicole e guglie
             blindOrder(b, f, 0.0f, 7.4f, f.len / 5.0f, false);
             for (int k = 0; k < 5; k++) {
-                const float u = (k + 0.5f) * f.len / 5.0f;
-                slot(b, f, u, 2.2f, 0.8f, 2.9f);
-                gable(b, f, u - f.len / 11.0f, u + f.len / 11.0f, H + 0.2f, H + 2.3f, kMoWhite, MAT_MARBLE, 0.1f);
-                rose(b, f, u, H + 0.9f, 0.34f);
+                const float u = (k + 0.5f) * f.len / 5.0f, hw = f.len / 11.0f;
+                bifora(b, f, u, 1.9f, minf(1.5f, hw * 1.5f), 3.7f, 0.1f);
+                gable(b, f, u - hw, u + hw, H + 0.2f, H + 2.7f, kMoWhite, MAT_MARBLE, 0.1f);
+                rose(b, f, u, H + 1.1f, 0.44f);
+                cavStatue(b, f.at(u, H + 2.7f, 0.2f), 0.62f, f.yaw());
+                for (float side : {-1.0f, 1.0f}) lumeRow(b, f.at(u + side * hw, H + 0.45f, 0.5f), f.at(u, H + 2.85f, 0.5f), 0.34f);
             }
-            for (int k = 0; k <= 5; k++) pinnacle(b, f.at(clampf(k * f.len / 5.0f, 0.3f, f.len - 0.3f), H + 0.2f, 0.15f), 0.42f, 3.4f);
+            // Fra una cuspide e l'altra l'edicola con la statua, coperta dal suo tettuccio e dalla guglia.
+            for (int k = 0; k <= 5; k++) {
+                const float u = clampf(k * f.len / 5.0f, 0.3f, f.len - 0.3f);
+                for (float side : {-0.3f, 0.3f}) b.column(f.at(u + side, H + 0.2f, 0.48f), 1.5f, 0.055f, kMoWhite, MAT_MARBLE, LOD_ALL, 6);
+                cavStatue(b, f.at(u, H + 0.3f, 0.36f), 0.72f, f.yaw());
+                gable(b, f, u - 0.42f, u + 0.42f, H + 1.7f, H + 2.45f, kMoWhite, MAT_MARBLE, 0.5f);
+                pinnacle(b, f.at(u, H + 1.9f, 0.3f), 0.42f, 2.9f);
+            }
+            lumeRow(b, f.at(0.1f, H + 0.3f, 0.62f), f.at(f.len - 0.1f, H + 0.3f, 0.62f), 0.36f);
+            lumeRow(b, f.at(0.1f, 7.5f, 0.4f), f.at(f.len - 0.1f, 7.5f, 0.4f), 0.45f);
         } else {
             if (found < 2) ends[found++] = (f.a + f.b) * 0.5f;
             const bool front = f.n.x < 0;   // la facciata guarda a ponente
@@ -519,10 +617,21 @@ void spina(CityBuilder& b, const MapBuilding& m) {
                 for (int k = 0; k < 3; k++) slot(b, f, (k + 0.5f) * third, 2.4f, 0.8f, 3.0f);
             }
             for (int k = 0; k < 3; k++) {
-                gable(b, f, k * third + 0.15f, (k + 1) * third - 0.15f, H + 0.2f, H + (k == 1 ? 4.6f : 3.4f), kMoWhite, MAT_MARBLE, 0.1f);
+                const float u0 = k * third + 0.15f, u1 = (k + 1) * third - 0.15f, apex = H + (k == 1 ? 4.6f : 3.4f);
+                gable(b, f, u0, u1, H + 0.2f, apex, kMoWhite, MAT_MARBLE, 0.1f);
                 rose(b, f, (k + 0.5f) * third, H + 1.4f, k == 1 ? 0.75f : 0.5f);
+                cavStatue(b, f.at((u0 + u1) * 0.5f, apex, 0.2f), k == 1 ? 0.95f : 0.72f, f.yaw());
+                for (float ue : {u0, u1}) lumeRow(b, f.at(ue, H + 0.45f, 0.5f), f.at((u0 + u1) * 0.5f, apex + 0.15f, 0.5f), 0.32f);
             }
-            if (front) rose(b, f, f.len * 0.5f, 6.6f, 1.0f);
+            lumeRow(b, f.at(0.1f, H + 0.3f, 0.62f), f.at(f.len - 0.1f, H + 0.3f, 0.62f), 0.3f);
+            if (front) {
+                rose(b, f, f.len * 0.5f, 6.4f, 1.5f);
+                // Le due statue nelle nicchie sopra le porte.
+                for (float u : {f.len * 0.3f, f.len * 0.7f}) {
+                    cavStatue(b, f.at(u, 5.3f, 0.3f), 0.9f, f.yaw());
+                    gable(b, f, u - 0.6f, u + 0.6f, 7.0f, 8.0f, kMoWhite, MAT_MARBLE, 0.34f);
+                }
+            }
             for (int k = 0; k <= 3; k++)
                 pinnacle(b, f.at(clampf(k * third, 0.25f, f.len - 0.25f), H + 0.2f, 0.2f), 0.52f, k == 1 || k == 2 ? 5.6f : 4.2f);
         }
@@ -540,9 +649,19 @@ void churchBody(CityBuilder& b, const MapBuilding& m, const Face& front, float H
         const Face f = face(m.ring[i], m.ring[(i + 1) % m.ring.size()]);
         const float da = dot2(f.a - front.a, front.n), db = dot2(f.b - front.a, front.n);
         if (da > -5.0f && db > -5.0f) continue;   // sta sul filo della facciata: lo copre lei
-        panel(b, f, 0, f.len, -0.1f, H, tint, mat);
         cornice(b, f, H, 0.4f, 0.2f);
         const int n = (int)(f.len / 5.0f);
+        if (mat == MAT_MARBLE) {   // i fianchi di marmo: fasce, arcate cieche con le losanghe e bifore
+            stripes(b, f, -0.1f, H);
+            if (f.len > 3.0f) {
+                blindOrder(b, f, 0.0f, H - 0.4f, 4.6f);
+                const int bays = std::max(1, (int)(f.len / 4.6f + 0.5f));
+                for (int k = 0; k < bays; k++) bifora(b, f, (k + 0.5f) * f.len / bays, H * 0.28f, 1.3f, H * 0.34f, 0.08f);
+                lumeRow(b, f.at(0.1f, H + 0.32f, 0.46f), f.at(f.len - 0.1f, H + 0.32f, 0.46f), 0.6f);
+            }
+            continue;
+        }
+        panel(b, f, 0, f.len, -0.1f, H, tint, mat);
         for (int k = 0; k <= n && f.len > 3.0f; k++)
             b.block(f.at(clampf(k * f.len / maxf(1.0f, (float)n), 0.25f, f.len - 0.25f), H * 0.5f, 0.12f), {0.5f, H, 0.3f}, tint * 1.08f, mat,
                     f.yaw(), 0.05f);
@@ -581,7 +700,13 @@ void pisanFront(CityBuilder& b, const Face& f, float H, int orders) {
     const float u0 = orders > 1 ? f.len * 0.2f : 0.1f;
     gable(b, f, u0, f.len - u0, H + 0.2f, H + 3.6f, kMoWhite, MAT_MARBLE);
     rose(b, f, f.len * 0.5f, H + 1.4f, 0.8f);
-    pinnacle(b, f.at(f.len * 0.5f, H + 3.5f, 0.1f), 0.45f, 2.0f);
+    cavStatue(b, f.at(f.len * 0.5f, H + 3.7f, 0.1f), 1.3f, f.yaw());
+    for (float u : {u0, f.len - u0}) {
+        cavStatue(b, f.at(u, H + 0.35f, 0.2f), 1.0f, f.yaw());
+        lumeRow(b, f.at(u, H + 0.5f, 0.55f), f.at(f.len * 0.5f, H + 3.85f, 0.55f), 0.42f);
+    }
+    lumeRow(b, f.at(0, base + 0.36f, 0.58f), f.at(f.len, base + 0.36f, 0.58f), 0.45f);
+    lumeRow(b, f.at(u0, H + 0.3f, 0.55f), f.at(f.len - u0, H + 0.3f, 0.55f), 0.45f);
     b.light(f.at(f.len * 0.5f, 5.0f, 3.5f), {1.5f, 1.0f, 0.55f}, 15.0f);
 }
 

@@ -1223,6 +1223,11 @@ struct Town {
                             b.quad(p0.at(-0.045f), p1.at(-0.045f), q1.at(-0.045f), q0.at(-0.045f), {0, 1, 0}, {0.84f, 0.81f, 0.76f},
                                    MAT_ABBEY_FLOOR);
                         b.wall(p0, p1, -5.0f, -0.04f, land * -1.0f, {0.86f, 0.78f, 0.68f}, MAT_BRICK);
+                        // Il filo bagnato sul muro e la schiuma al suo piede.
+                        b.wall(p0 - land * 0.012f, p1 - land * 0.012f, kWater - 0.2f, kWater + 0.34f, land * -1.0f, {0.30f, 0.29f, 0.25f},
+                               MAT_BRICK);
+                        b.foam(p0 - land * 0.02f, p1 - land * 0.02f, land * -1.0f, 1.5f, kWater + 0.006f + 0.001f * (float)(k % 5),
+                               e.len * t0 + (float)i * 7.3f);
                         // Il muretto, tolto solo dove sbocca un ponte, al centimetro.
                         auto inner = [&](float u) { return p0 + (p1 - p0) * u; };
                         auto outer = [&](float u) { return l0 + (l1 - l0) * u; };
@@ -1323,6 +1328,17 @@ struct Town {
             const int arches = d.road->name.find("Ponte di Mezzo") != std::string::npos ? 1 : 3;
             const float span = (d.last - d.first) / arches;
             const float spring = kWater - 0.15f, under = -1.18f;
+            for (int k = 1; k < arches; k++) {   // la schiuma attorno alle pile
+                const float s = d.first + span * k;
+                P2 dir;
+                const P2 c = d.at(s, &dir), side(dir.z, -dir.x);
+                const P2 a = c - dir * 1.0f, z = c + dir * 1.0f, across = side * half;
+                b.place(c);
+                b.foam(a + across, z + across, side, 1.3f, kWater + 0.012f, s * 3.0f);
+                b.foam(a - across, z - across, side * -1.0f, 1.3f, kWater + 0.013f, s * 5.0f);
+                b.foam(a - across, a + across, dir * -1.0f, 1.1f, kWater + 0.014f, s * 7.0f);
+                b.foam(z - across, z + across, dir, 1.1f, kWater + 0.015f, s * 11.0f);
+            }
             for (int k = 0; k < arches; k++) {
                 const float s0 = d.first + span * k, s1 = s0 + span;
                 P2 dir;

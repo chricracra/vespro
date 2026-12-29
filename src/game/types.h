@@ -144,6 +144,15 @@ struct Particle {
     Vec3 color;
     float alpha;
     bool additive;
+    // Solo disegno (render/fx.h). shape 0 = il pallino morbido di sempre.
+    int shape = 0;
+    float stretch = 0;        // scia: secondi di moto che si allungano dietro la testa
+    Vec3 axis;                // tratto fermo (un fendente nell'aria): direzione...
+    float length = 0;         // ...e lunghezza
+    float rot = 0, spin = 0, grow = 0;
+    float pull = 0;           // quanto si porta verso la camera, per non sparire dentro un corpo
+    float seed = 0;
+    bool bounce = false;      // rimbalza sul selciato
 };
 
 struct GameInput {

@@ -2,6 +2,7 @@
 #include "animator.h"
 #include "characters.h"
 #include "gait.h"
+#include "scene_fx.h"
 
 namespace {
 
@@ -433,8 +434,8 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
             for (const Tip& tip : gSculpted.flames) {
                 const Vec3 at = transformPoint(tip.at, bones[tip.bone]);
                 const float flicker = 1.0f + 0.22f * std::sin(g.time * 13.0f + n * 2.1f) * std::sin(g.time * 7.3f + n);
-                r.glow(MESH_SPHERE, scaling({0.030f, 0.062f * flicker, 0.030f}) * translation(at), {1.0f, 0.55f, 0.14f}, 6.5f * flicker);
-                r.particle(at, 0.20f, {1.0f, 0.50f, 0.12f}, 0.35f, true);
+                r.glow(MESH_SPHERE, scaling({0.016f, 0.030f * flicker, 0.016f}) * translation(at - Vec3(0, 0.02f, 0)), {1.0f, 0.75f, 0.35f}, 6.0f);
+                drawFlame(r, at - Vec3(0, 0.05f, 0), 0.085f, 0.19f, {3.4f, 1.35f, 0.22f}, g.time, n * 0.37f + 0.1f);
                 centre += at;
                 n++;
             }
@@ -710,11 +711,9 @@ static void drawActor(Game& g, Renderer& r, const Actor& a, int index, Cloth& cl
     // Il re in seconda fase impugna una lama di fuoco.
     if (a.kind == K_PENDENTE && a.phase && a.alive()) {
         r.glow(MESH_BOX, scaling({0.07f, 0.24f, len - 0.2f}) * translation({0, 0, len * 0.5f + 0.1f}) * h, {1.0f, 0.35f, 0.05f}, 3.5f);
-        for (int i = 0; i < 12; i++) {
-            float u = std::fmod(g.time * 1.7f + i * 0.083f, 1.0f);
-            Vec3 p = lerp3(base, tip, (i + 0.5f) / 12.0f) + Vec3(0, u * 0.7f, 0);
-            r.particle(p, 0.42f * (1 - u), {1.0f, 0.4f, 0.06f}, 0.9f * (1 - u), true);
-        }
+        for (int i = 0; i < 9; i++)
+            drawFlame(r, lerp3(base, tip, (i + 0.6f) / 9.6f) - Vec3(0, 0.08f, 0), 0.19f, 0.52f, {3.6f, 1.2f, 0.14f}, g.time, i * 0.23f, 0.95f,
+                      i % 3 == 0 ? 2 : 0);
         r.light(lerp3(base, tip, 0.6f), {4.0f, 1.5f, 0.3f}, 9.0f);
     }
 
@@ -797,7 +796,7 @@ static void drawMemoryThings(Game& g, Renderer& r, const Camera& cam) {
     auto candle = [&](const Vec3& at, bool lit, float halo) {
         r.draw(MESH_CYL, scaling({0.095f, 0.11f, 0.095f}) * translation(at + Vec3(0, 0.055f, 0)), {0.78f, 0.55f, 0.30f}, Material(MAT_BONE));
         if (!lit) return;
-        r.glow(MESH_SPHERE, scaling({0.038f, 0.062f, 0.038f}) * translation(at + Vec3(0, 0.14f, 0)), {1.0f, 0.55f, 0.16f}, 6.0f);
+        drawFlame(r, at + Vec3(0, 0.11f, 0), 0.075f, 0.15f, {3.3f, 1.4f, 0.25f}, g.time, at.x * 1.3f + at.z);
         if (halo > 0) r.particle(at + Vec3(0, 0.2f, 0), halo, {1.0f, 0.65f, 0.25f}, 0.35f, true);
     };
     if (!g.memory) {
@@ -1178,8 +1177,7 @@ static void drawCrowd(Game& g, Renderer& r, const Camera& cam) {
             const float flicker = 1.0f + 0.2f * std::sin(g.time * 11.0f + seed) * std::sin(g.time * 6.7f + seed * 2.0f);
             r.draw(MESH_CYL, scaling({0.085f, 0.085f, 0.085f}) * translation(hand + Vec3(0, 0.035f, 0)), {0.75f, 0.10f, 0.06f}, Material(MAT_GLOSS));
             r.draw(MESH_CYL, scaling({0.045f, 0.075f, 0.045f}) * translation(hand + Vec3(0, 0.085f, 0)), {0.92f, 0.86f, 0.70f}, Material(MAT_BONE));
-            r.glow(MESH_SPHERE, scaling({0.028f, 0.055f * flicker, 0.028f}) * translation(hand + Vec3(0, 0.15f, 0)), {1.0f, 0.60f, 0.18f}, 6.0f * flicker);
-            r.particle(hand + Vec3(0, 0.15f, 0), 0.24f, {1.0f, 0.55f, 0.15f}, 0.32f, true);
+            drawFlame(r, hand + Vec3(0, 0.12f, 0), 0.07f, 0.15f * flicker, {3.3f, 1.4f, 0.25f}, g.time, hand.x * 0.7f);
             if (lights < 5 && n.d < 24.0f) r.light(hand + Vec3(0, 0.22f, 0), Vec3(1.5f, 0.85f, 0.32f) * flicker, 3.0f), lights++;
         }
     }
@@ -1197,13 +1195,8 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         r.light(l.pos, l.color * (flick * saturate((60.0f - away) / 8.0f)), l.radius);
         if (l.flame > 0) {
             Vec3 base = l.pos - Vec3(0, 0.42f, 0);
-            for (int j = 0; j < 8; j++) {
-                float u = std::fmod(g.time * 1.25f + j * 0.125f + i * 0.31f, 1.0f);
-                float ang = j * 2.4f + g.time * 1.5f;
-                Vec3 p = base + Vec3(std::sin(ang) * 0.17f * (1 - u), u * 0.95f, std::cos(ang) * 0.17f * (1 - u));
-                r.particle(p, 0.62f * (1 - u) + 0.10f, {3.2f, 1.05f + 0.6f * (1 - u), 0.16f}, (1 - u) * 0.9f, true);
-            }
-            r.glow(MESH_SPHERE, scaling({0.26f, 0.20f * flick, 0.26f}) * translation(base + Vec3(0, 0.08f, 0)), {1.0f, 0.45f, 0.08f}, 3.5f);
+            r.glow(MESH_SPHERE, scaling({0.30f, 0.10f, 0.30f}) * translation(base + Vec3(0, 0.05f, 0)), {1.0f, 0.34f, 0.05f}, 2.6f * flick);
+            drawFlame(r, base + Vec3(0, 0.02f, 0), 0.52f, 1.05f, {3.5f, 1.25f, 0.14f}, g.time, i * 0.317f, 1.0f, away < 35.0f ? 7 : 0, away < 35.0f);
         }
     }
 
@@ -1224,8 +1217,10 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         Vec3 flame = p + Vec3(0, 1.58f, 0);
         float pulse = 1.0f + 0.12f * std::sin(g.time * 4.0f + (float)i);
         Vec3 color = lit ? Vec3(1.0f, 0.68f, 0.28f) : Vec3(0.55f, 0.20f, 0.08f);
-        r.glow(MESH_SPHERE, scaling(Vec3(0.20f, 0.28f, 0.20f) * pulse) * translation(flame), color, lit ? 5.5f : 1.5f);
-        r.particle(flame, (lit ? 1.5f : 0.6f) * pulse, color, lit ? 0.45f : 0.2f, true);
+        r.glow(MESH_SPHERE, scaling(Vec3(0.085f, 0.11f, 0.085f) * pulse) * translation(flame - Vec3(0, 0.07f, 0)), color, lit ? 5.0f : 1.5f);
+        drawFlame(r, p + Vec3(0, 1.39f, 0), lit ? 0.24f : 0.13f, lit ? 0.48f : 0.22f, lit ? Vec3(3.4f, 1.55f, 0.30f) : Vec3(1.5f, 0.40f, 0.12f),
+                  g.time, i * 0.53f, 1.0f, lit ? 3 : 0);
+        r.particle(flame, (lit ? 1.5f : 0.6f) * pulse, color, lit ? 0.34f : 0.16f, true);
         r.light(flame, color * (lit ? 2.8f : 0.7f), lit ? 10.0f : 4.0f);
     }
 
@@ -1332,6 +1327,15 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         } else {
             r.glow(MESH_SPHERE, scaling(Vec3(1, 1, 1) * (s.radius * 2.0f)) * translation(s.pos), s.color, 3.0f);
             r.glow(MESH_SPHERE, scaling(Vec3(1, 1, 1) * (s.radius * 0.9f)) * translation(s.pos), {1, 1, 1}, 4.0f);
+            Sprite star;
+            star.shape = FX_FLASH;
+            star.pos = s.pos - normalize(s.vel) * 0.1f;
+            star.width = star.height = s.radius * 6.5f * (1.0f + 0.15f * std::sin(g.time * 27.0f));
+            star.color = s.color * 2.4f;
+            star.alpha = 0.85f;
+            star.rot = g.time * 7.0f;
+            star.seed = std::floor(g.time * 14.0f) * 0.137f;
+            r.sprite(star);
         }
         r.light(s.pos, s.color * 2.2f, 5.0f);
     }
@@ -1347,6 +1351,13 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
             float fade = saturate(1.0f - (h.age - h.delay) / 0.35f);
             r.glow(MESH_CONE, scaling({dia * 0.8f, 1.3f * fade + 0.2f, dia * 0.8f}) * translation(at + Vec3(0, 0.65f * fade, 0)), h.color, 0.45f * fade);
             r.light(at + Vec3(0, 1.0f, 0), h.color * (2.2f * fade), h.radius * 3.0f);
+            const bool dust = h.owner == 0 || (h.color.x > 0.74f && h.color.x < 0.86f && h.color.y > 0.55f);   // urti di terra, non magie
+            const int tongues = dust ? 0 : (int)minf(28.0f, 3.0f + h.radius * 5.0f);
+            for (int k = 0; k < tongues; k++) {
+                const float a = k * 2.39996f, d = h.radius * 0.85f * std::sqrt((k + 0.5f) / tongues);
+                drawFlame(r, at + Vec3(std::cos(a) * d, 0, std::sin(a) * d), 0.55f, (1.0f + 1.1f * hashF(k + 3)) * (0.35f + 0.65f * fade),
+                          h.color * 2.3f, g.time * 1.4f, k * 0.137f, fade);
+            }
         }
     }
     for (const ShockRing& s : g.rings) {
@@ -1354,11 +1365,24 @@ static void drawWorldObjects(Game& g, Renderer& r, const Camera& cam, int steps)
         float dia = s.r * 2.0f;
         float fade = saturate((s.maxR - s.r) / 2.5f);
         r.glow(MESH_RING, scaling({dia, 1, dia}) * translation(s.pos + Vec3(0, 0.14f, 0)), s.color, 2.4f * fade);
-        int n = (int)minf(90.0f, s.r * 11.0f);
+        const bool dust = s.color.x > 0.74f && s.color.x < 0.86f && s.color.y > 0.55f;
+        const int n = (int)minf(dust ? 46.0f : 80.0f, s.r * (dust ? 6.0f : 9.0f));
         for (int i = 0; i < n; i++) {
-            float ang = TAU * i / n;
-            Vec3 p = s.pos + Vec3(std::sin(ang) * s.r, 0.25f + 0.12f * std::sin(i * 3.1f + g.time * 20.0f), std::cos(ang) * s.r);
-            r.particle(p, 0.55f, s.color, 0.55f * fade, true);
+            const float ang = TAU * i / n;
+            const Vec3 p = s.pos + Vec3(std::sin(ang) * s.r, 0.05f, std::cos(ang) * s.r);
+            if (!dust) {
+                drawFlame(r, p, 0.42f, (0.55f + 0.35f * hashF(i + 11)) * fade, s.color * 2.3f, g.time * 1.6f, i * 0.173f, fade);
+                continue;
+            }
+            Sprite puff;
+            puff.shape = FX_PUFF;
+            puff.pos = p + Vec3(0, 0.18f, 0);
+            puff.width = puff.height = 0.45f + 0.22f * hashF(i + 5);
+            puff.color = {0.60f, 0.52f, 0.40f};
+            puff.alpha = 0.60f * fade;
+            puff.seed = hashF(i + 17);
+            puff.age = 0.25f;
+            r.sprite(puff);
         }
     }
 
@@ -2000,10 +2024,10 @@ void drawFrame(Game& g, Renderer& r, float alpha, float dt) {
     drawNpcs(g, r, cam, alpha, steps);
     drawCrowd(g, r, cam);
     drawWorldObjects(g, r, cam, steps);
-    for (const Particle& q : g.particles) {
-        float k = saturate(q.life / q.maxLife * 2.0f) * saturate((q.maxLife - q.life) * 6.0f);
-        r.particle(q.pos, q.size, q.color, q.alpha * k, q.additive);
-    }
+    drawParticles(g, r, cam);
+    drawTrails(g, r, alpha);
+    drawFireflies(g, r, focus);
+    drawReflections(g, r, cam);
 
     PostFx fx;
     fx.fade = saturate(g.fade);

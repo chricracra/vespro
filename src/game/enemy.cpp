@@ -51,7 +51,11 @@ void Game::updateEnemy(int i, float dt) {
         sound(SFX_ROAR, e.pos, 1.2f, 0.8f);
         shake = maxf(shake, 0.6f);
         Vec3 color = e.kind == K_PENDENTE ? Vec3(1.0f, 0.4f, 0.08f) : (e.kind == K_CONTE ? Vec3(0.65f, 0.35f, 1.0f) : Vec3(0.9f, 0.7f, 0.4f));
-        burst(e.pos + Vec3(0, e.height() * 0.5f, 0), color, 140, 11.0f, 0.3f, 1.3f, true, 0);
+        const Vec3 heart = e.pos + Vec3(0, e.height() * 0.5f, 0);
+        burst(heart, color, 140, 11.0f, 0.3f, 1.3f, true, 0);
+        fxRing(heart, color * 4.5f, 12.0f, 0.7f, 0.3f);
+        fxSparks(heart, {0, 1, 0}, 2.0f, 60, 14.0f, color * 4.0f, 0.08f);
+        fxDust(e.pos, 24, 3.0f, 1.2f, color * 0.18f);
         if (distXZ(e.pos, p.pos) < 7.0f) p.push = normalize(Vec3(p.pos.x - e.pos.x, 0, p.pos.z - e.pos.z)) * 16.0f;
         return;
     }

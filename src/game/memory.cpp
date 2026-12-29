@@ -250,7 +250,18 @@ void Game::memoryFireworks(float dt) {
     static const Vec3 colours[5] = {{1.0f, 0.55f, 0.2f}, {0.45f, 0.7f, 1.0f}, {1.0f, 0.35f, 0.45f}, {0.75f, 0.45f, 1.0f}, {0.5f, 1.0f, 0.55f}};
     const Vec3 at = actors[0].pos + memoryRiver * fxRng.range(26.0f, 55.0f) + Vec3(fxRng.range(-30.0f, 30.0f), fxRng.range(20.0f, 38.0f), 0);
     const Vec3 colour = colours[purple ? 3 : fxRng.irange(0, 4)];
-    burst(at, colour * 2.6f, 240, 15.0f, 0.85f, 2.6f, true, 2.2f);
+    burst(at, colour * 2.6f, 80, 9.0f, 0.85f, 2.0f, true, 2.2f);
+    fxFlash(at, colour * 5.0f, 9.0f, 0.22f, 0);
+    for (int n = 0; n < 190 && particles.size() < 3400; n++) {   // i fili di luce che ricadono
+        fxSparks(at, {0, 1, 0}, 2.6f, 1, 17.0f, colour * 4.0f, 0.42f);
+        Particle& q = particles.back();
+        q.life = q.maxLife = fxRng.range(1.2f, 2.4f);
+        q.gravity = 3.4f;
+        q.drag = 1.3f;
+        q.stretch = 0.20f;
+        q.bounce = false;
+        q.pull = 0;
+    }
     flashTime = 1.0f;
     flashColour = colour;
     sound(SFX_BOOM, actors[0].pos, 0.22f, fxRng.range(1.1f, 1.6f));
@@ -413,7 +424,11 @@ void Game::updateFall(float dt) {
         nina.pos.y = maxf(-4.2f, fallLedge.y + 0.6f * u - 4.9f * u * u);
         if (wasY > -3.1f && nina.pos.y <= -3.1f) {
             const Vec3 splash(nina.pos.x, -3.1f, nina.pos.z);
-            burst(splash, {0.55f, 0.75f, 1.0f}, 260, 6.5f, 0.24f, 1.7f, true, 8.0f);
+            burst(splash, {0.55f, 0.75f, 1.0f}, 90, 6.5f, 0.24f, 1.7f, true, 8.0f);
+            fxDrops(splash, {0, 1, 0}, 0.55f, 130, 8.0f, {0.75f, 0.95f, 1.25f}, 0.13f);
+            fxDrops(splash, {0, 1, 0}, 0.2f, 70, 11.0f, {1.3f, 1.6f, 1.9f}, 0.20f);   // la colonna d'acqua
+            fxSparks(splash + Vec3(0, 0.1f, 0), {0, 0.35f, 0}, 2.2f, 46, 7.0f, {1.5f, 1.9f, 2.4f}, 0.09f);
+            fxRing(splash + Vec3(0, 0.5f, 0), {1.8f, 2.3f, 2.9f}, 3.6f, 0.55f, 0.3f);
             splashAt = {splash.x, -3.16f, splash.z};
             splashTime = time;
             sound(SFX_BOOM, splash, 0.5f, 2.0f);

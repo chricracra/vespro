@@ -86,6 +86,7 @@ struct CityBuilder {
     void floor(const std::vector<P2>& ring, const std::vector<std::vector<P2>>& holes, float y, const Vec3& tint, int mat,
                Lod lod = LOD_ALL);
     // Muro verticale da p0 a p1, da y0 a y1, rivolto verso 'out'.
+    void foam(const P2& p0, const P2& p1, const P2& out, float width, float y, float along);   // schiuma a pelo d'acqua
     void wall(const P2& p0, const P2& p1, float y0, float y1, const P2& out, const Vec3& tint, int mat, Lod lod = LOD_ALL,
               Layer layer = L_SOLID);
     // Arco a conci (mezzo anello) nel piano verticale lungo 'along'; 'c' e il centro all'imposta.

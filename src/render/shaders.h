@@ -473,23 +473,66 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
         albedo = recolor ? i.col.rgb * i.col.rgb : C.rgb * i.col.rgb;
         rough = saturate(0.8 * A.w + B.w);
     } else if (m == MAT_WATER) {
-        // L'Arno: onde lente in tre ottave; la rugosita minima lascia riflettere i lumini.
+        // L'Arno: onde lente in tre ottave che scendono con la corrente; la rugosita minima lascia riflettere i lumini.
         float t = gCamPos.w;
         float2 p = i.wp.xz;
-        float2 slope = 0;
-        float amp = 0.055, freq = 0.55;
-        for (int k = 0; k < 3; k++) {
-            float3 q = float3(p.x * freq + t * 0.22 * (k + 1), k * 7.0, p.y * freq * 1.6 - t * 0.16);
-            float c = noise3(q);
-            slope += float2(noise3(q + float3(0.35, 0, 0)) - c, noise3(q + float3(0, 0, 0.35)) - c) * amp / 0.35;
-            amp *= 0.6;
-            freq *= 2.3;
+        const float2 flow = float2(-0.91, 0.42);   // verso ponente
+        const float2 q = float2(dot(p, flow), dot(p, float2(-flow.y, flow.x)));   // lungo la corrente, di traverso
+        const float away = length(gCamPos.xyz - i.wp);
+        if (i.tn.z > 0.5) {
+            // La schiuma contro le rive e le pile: tp = (metri lungo il bordo, distanza dal bordo da 0 a 1).
+            const float s = i.tp.x, edge = i.tp.y;
+            const float wobble = noise3(float3(s * 0.9 - t * 0.35, t * 0.55, 2.0)) - 0.5;
+            const float fine = noise3(float3(s * 3.1, edge * 5.0 - t * 0.9, t * 0.4));
+            const float first = step(edge + wobble * 0.45 + (fine - 0.5) * 0.22, 0.34);
+            const float lap = frac(edge * 1.1 - t * 0.22 + wobble * 0.7);
+            const float second = step(abs(lap - 0.55), 0.055 * (1.0 - edge)) * step(0.46, noise3(float3(s * 0.7 + 5.0, t * 0.3, 7.0)));
+            const float foam = saturate(first + second * step(edge, 0.9));
+            if (foam < 0.5) discard;
+            albedo = first > 0.5 ? float3(0.55, 0.64, 0.68) : float3(0.30, 0.42, 0.50);
+            glow += albedo * 0.10 * gAmbient.y;
+            rough = 0.75;
+            N = float3(0, 1, 0);
+        } else {
+            float2 slope = 0;
+            float amp = 0.055, freq = 0.55;
+            for (int k = 0; k < 3; k++) {
+                float3 w = float3(p.x * freq + t * 0.22 * (k + 1), k * 7.0, p.y * freq * 1.6 - t * 0.16);
+                float c = noise3(w);
+                slope += float2(noise3(w + float3(0.35, 0, 0)) - c, noise3(w + float3(0, 0, 0.35)) - c) * amp / 0.35;
+                amp *= 0.6;
+                freq *= 2.3;
+            }
+            // Lontano le increspature si spengono, altrimenti sfarfallano.
+            slope *= saturate(1.2 - away / 140.0);
+            N = normalize(float3(-slope.x, 1, -slope.y));
+            albedo = i.col.rgb * i.col.rgb;
+            rough = A.w;
+            // Larghe macchie di corrente e, sopra, i trattini di luce dei cartoni: nascono, scorrono e si spengono.
+            const float broad = noise3(float3(q.x * 0.035 - t * 0.04, q.y * 0.11, 1.0)) + 0.35 * (noise3(float3(q.x * 0.13 - t * 0.1, q.y * 0.4, 5.0)) - 0.5);
+            albedo *= broad > 0.57 ? 1.35 : (broad < 0.40 ? 0.66 : 1.0);
+            // Creste di traverso alla corrente (lunghe in q.y, sottili in q.x): cosi a schermo stanno sdraiate.
+            const float bend = 0.45 * (noise3(float3(q.y * 0.45, q.x * 0.3 - t * 0.5, 8.0)) - 0.5);
+            float crest = 0;
+            for (int k = 0; k < 2; k++) {
+                const float2 size = k == 0 ? float2(3.6, 2.1) : float2(1.7, 0.95);   // lunghezza della cella, passo fra le file
+                const float run = (q.x + bend - t * (k == 0 ? 0.75 : 0.5)) / size.y + k * 0.37;
+                const float row = floor(run);
+                const float along = q.y / size.x + hash3(float3(row, 3.0, k)) * 17.0;
+                const float3 id = float3(floor(along), row, k * 5.0 + 1.0);
+                const float chance = hash3(id), life = sin(PI * frac(t * 0.20 + hash3(id + 4.0)));
+                const float half_ = (0.20 + 0.28 * hash3(id + 9.0)) * (0.4 + 0.6 * life);
+                const float x = (frac(along) - 0.5) / half_;
+                const float y = (frac(run) - 0.5) * size.y;
+                const float thick = (k == 0 ? 0.085 : 0.045) * saturate(1 - x * x) * life;
+                const float far = saturate(1.0 - away / (k == 0 ? 90.0 : 38.0));
+                crest = max(crest, step(chance, 0.36) * step(abs(y), thick) * step(0.001, thick) * saturate(far * 3.0));
+            }
+            crest *= toon ? 1.0 : 0.2;
+            albedo = lerp(albedo, float3(0.30, 0.46, 0.56), crest);
+            glow += float3(0.050, 0.095, 0.135) * crest * gAmbient.y;
+            rough = lerp(rough, 0.3, crest);
         }
-        // Lontano le increspature si spengono, altrimenti sfarfallano.
-        slope *= saturate(1.2 - length(gCamPos.xyz - i.wp) / 140.0);
-        N = normalize(float3(-slope.x, 1, -slope.y));
-        albedo = i.col.rgb * i.col.rgb;
-        rough = A.w;
     } else if (m == MAT_STEEL) {
         // Acciaio lavorato: senza texture, quindi senza giunzioni. Patina, graffi e lievi martellature.
         float3 p = i.tp;
@@ -1255,9 +1298,10 @@ float3 historyCatmull(float2 uv) {
     return max(s.rgb / s.a, 0);
 }
 
+Texture2D<float> gReactive : register(t4);
 float4 psTaa(V i) : SV_Target {
     float2 px = gScreen.zw;
-    float closest = 2, moving = 0;
+    float closest = 2, moving = 0, react = 0;
     float2 closestUv = i.uv;
     float3 mn = 1e5, mx = -1e5, mean = 0, cur = 0;
     [unroll] for (int y = -1; y <= 1; y++)
@@ -1266,6 +1310,7 @@ float4 psTaa(V i) : SV_Target {
             float d = gTex2.SampleLevel(sPoint, uv, 0).r;
             if (d < closest) { closest = d; closestUv = uv; }
             if (d < 1.0) moving = max(moving, step(0.5, gTex3.SampleLevel(sPoint, uv, 0).w));
+            react = max(react, gReactive.SampleLevel(sPoint, uv, 0));
             float3 s = toYCoCg(compress(gTex0.SampleLevel(sPoint, uv, 0).rgb));
             mn = min(mn, s);
             mx = max(mx, s);
@@ -1283,7 +1328,8 @@ float4 psTaa(V i) : SV_Target {
     float3 off = hist - center;
     float k = max(abs(off.x / ext.x), max(abs(off.y / ext.y), abs(off.z / ext.z)));
     if (k > 1) hist = center + off / k;
-    float3 r = lerp(hist, cur, moving > 0.5 ? 0.5 : 0.1);
+    // Scintille e lampi cambiano a ogni fotogramma: li lo storico li cancellerebbe.
+    float3 r = lerp(hist, cur, max(moving > 0.5 ? 0.5 : 0.1, react * 0.9));
     return float4(expand(fromYCoCg(r)), 1);
 }
 
@@ -1434,23 +1480,165 @@ float4 psPaint(V i) : SV_Target {
 // ====================================================================== particelle
 static const char* kParticleHlsl = R"HLSL(
 Texture2D<float> gDepth : register(t3);
-struct VSIn { float3 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR; };
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : COLOR; float vz : TEXCOORD1; };
+struct VSIn { float3 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR; float4 data : TEXCOORD1; };
+struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : COLOR; float vz : TEXCOORD1; float4 data : TEXCOORD2; };
 V vsMain(VSIn i) {
     V o;
     o.pos = mul(float4(i.pos, 1), gViewProj);
-    o.uv = i.uv; o.col = i.col; o.vz = o.pos.w;
+    o.uv = i.uv; o.col = i.col; o.vz = o.pos.w; o.data = i.data;
     return o;
 }
-// Alfa premoltiplicato: col.a < 0 indica una particella additiva. Sfuma vicino alle superfici.
-float4 psMain(V i) : SV_Target {
-    float r = saturate(1 - length(i.uv * 2 - 1));
-    float soft = saturate((linearDepth(gDepth.Load(int3(i.pos.xy, 0))) - i.vz) * 2.5);
-    float a = r * r * abs(i.col.a) * soft;
-    return float4(i.col.rgb * a, i.col.a < 0 ? 0 : a);
+struct Out { float4 color : SV_Target0; float4 mask : SV_Target1; };
+// Le forme (le stesse di render/fx.h). A cartone sono piene, a toni netti, col bordo scuro; altrimenti luce che si somma.
+// Alfa premoltiplicato: col.a < 0 indica una particella additiva.
+Out psMain(V i) {
+    const bool toon = gOptions.y > 0.5;
+    const int shape = (int)(i.data.x + 0.5);
+    const float seed = i.data.y, age = i.data.z, time = gCamPos.w;
+    const float2 p = i.uv * 2 - 1;
+    float3 col = i.col.rgb;
+    float alpha = abs(i.col.a);
+    bool add = i.col.a < 0;
+    float a = 0, react = 0.9, softness = 8.0;
+
+    if (shape == 0) {
+        const float r = saturate(1 - length(p));
+        a = r * r;
+        react = 0.0;
+        softness = 2.5;
+    } else if (shape == 1) {   // scintilla: punta in testa, coda che si assottiglia
+        const float q = i.uv.x, across = abs(p.y);
+        const float w = max(smoothstep(0.0, 0.8, q) * sqrt(saturate((1.0 - q) * 6.0)), 1e-3);
+        const float core = saturate(1 - across / (w * 0.5)) * smoothstep(0.35, 0.7, q);
+        if (toon) a = step(across, w);
+        else { a = saturate((w - across) / w * 1.5); add = true; }
+        col = lerp(col * (0.55 + 0.45 * q), dot(col, 0.4) * float3(1.3, 1.25, 1.1), saturate(core * 2));
+    } else if (shape == 2) {   // lampo a stella: raggi di lunghezze diverse, cuore bianco
+        const float r = length(p), turn = atan2(p.y, p.x) / (2 * PI) + seed;
+        const float k = frac(turn) * 9.0, id = floor(k), f = frac(k) - 0.5;
+        const float len = 0.45 + 0.55 * hash3(float3(id, seed * 31.0, 1.7));
+        const float spike = saturate(1 - abs(f) * 2.0);
+        const float R = lerp(0.20 * (1 - age), len * (1 - 0.35 * age), spike * spike * spike);
+        const float white = lerp(0.62, 0.25, age);
+        if (toon) {
+            a = step(r, R);
+            col = r < R * white ? dot(col, 0.4) * float3(1.35, 1.3, 1.2) : (r < R * 0.86 ? col : col * float3(0.85, 0.42, 0.22));
+        } else {
+            a = saturate(1 - r / max(R, 1e-3)) + saturate(1 - r * 2.2) * 0.8;
+            col = lerp(col, dot(col, 0.4) * float3(1.3, 1.25, 1.1), saturate(1 - r * 3));
+            add = true;
+        }
+        softness = 14.0;
+    } else if (shape == 3) {   // nuvoletta che si sfalda
+        const float n = noise3(float3(p * 2.1 + seed * 17.0, seed * 9.0 + age * 1.6));
+        const float edge = length(p) + (n - 0.5) * 0.9;
+        const float thr = 0.92 - age * age * 0.55;
+        const float light = saturate(0.5 - p.y * 0.55 + (noise3(float3(p * 4.0, seed * 3.0)) - 0.5) * 0.7);
+        if (toon) {
+            a = step(edge, thr);
+            col *= light > 0.52 ? 1.16 : 0.84;
+            if (edge > thr - 0.08) col *= 0.66;
+        } else {
+            a = smoothstep(thr + 0.15, thr - 0.5, edge) * 0.7;
+            col *= 0.75 + 0.5 * light;
+        }
+        react = 0.6;
+        softness = 2.2;
+    } else if (shape == 4) {   // goccia: tonda davanti, filo dietro
+        const float q = i.uv.x, across = abs(p.y);
+        const float w = max(q < 0.72 ? smoothstep(0.0, 0.72, q) * 0.92 : sqrt(saturate(1 - pow((q - 0.72) / 0.28, 2))) * 0.92, 1e-3);
+        if (toon) {
+            a = step(across, w);
+            if (across > w * 0.62) col *= 0.35;
+            else if (p.y < -w * 0.15 && q > 0.55) col = col * 2.2 + 0.02;
+        } else a = saturate((w - across) / w * 2.0);
+        softness = 12.0;
+    } else if (shape == 5) {   // fiamma: lingua che ondeggia, tre toni a cartone
+        const float h = 1 - i.uv.y;                     // 0 alla base, 1 in cima
+        const float wave = noise3(float3(p.x * 1.6 + seed * 7.0, h * 3.2 - time * 4.6, seed)) - 0.5;
+        const float fine = noise3(float3(p.x * 4.0 - seed * 3.0, h * 7.0 - time * 8.5, seed * 5.0)) - 0.5;
+        const float x = p.x + wave * (0.25 + h * 0.9) + fine * 0.28 * h;
+        const float wide = h < 0.24 ? sqrt(saturate(h / 0.24)) * 0.82 : 0.82 * pow(saturate(1 - (h - 0.24) / 0.76), 0.85);
+        const float d = wide - abs(x) + fine * 0.22 * h - max(h - 0.55, 0) * max(-wave, 0) * 1.8;
+        const float3 hot = dot(col, 0.4) * float3(1.55, 1.35, 0.75);
+        if (toon) {
+            a = step(0.0, d);
+            col = (d > 0.34 && h < 0.46) ? hot : ((d > 0.15 && h < 0.70) ? i.col.rgb : i.col.rgb * float3(0.80, 0.36, 0.22));
+            if (d < 0.055) col = i.col.rgb * float3(0.30, 0.07, 0.05);
+        } else {
+            a = smoothstep(0.0, 0.30, d);
+            col = lerp(i.col.rgb * float3(0.85, 0.38, 0.2), lerp(i.col.rgb, hot, saturate(d * 2.6 - h * 1.1)), saturate(d * 3.0));
+            add = true;
+        }
+        react = 0.6;
+        softness = 9.0;
+    } else if (shape == 6) {   // scia della lama: una falce che si assottiglia all'indietro
+        const float q = saturate(i.uv.x), v = i.uv.y;   // v: 0 all'impugnatura, 1 in punta
+        const float from = 1.0 - (0.05 + 0.42 * pow(q, 1.5));
+        const float streak = noise3(float3(v * 19.0 + seed, q * 1.3, seed));
+        if (toon) {   // il filo e pieno e chiaro, il resto della falce e velato e rigato
+            a = step(from, v) * step(v, 1.0) * ((q < 0.55 && streak < 0.48) ? 0 : 1);
+            const bool edge_ = v > 0.90;
+            col = edge_ ? dot(col, 0.4) * float3(1.25, 1.25, 1.25) : col;
+            alpha *= saturate(q * 1.6) * (edge_ ? 1.0 : (streak > 0.55 ? 0.62 : 0.34));
+        } else {
+            a = smoothstep(from - 0.05, 0.99, v) * q * q * (0.6 + 0.6 * streak) * 0.8;
+            add = true;
+        }
+        alpha *= saturate((i.vz - 0.9) / 1.6);   // a ridosso della camera non deve coprire lo schermo
+        softness = 6.0;
+    } else if (shape == 7) {   // anello d'urto che si apre
+        const float r = length(p), R = 0.35 + 0.62 * sqrt(age), wide = 0.055 * (1 - age) + 0.010;
+        const float d = abs(r - R) / wide;
+        if (toon) {
+            a = step(d, 1.0);
+            col = d < 0.45 ? dot(col, 0.4) * float3(1.3, 1.3, 1.25) : col;
+        } else {
+            a = saturate(1 - d);
+            add = true;
+        }
+        alpha *= saturate((1 - age) * 1.6) * 0.8;
+        softness = 14.0;
+    } else if (shape == 8) {   // lucciola: un punto acceso e il suo alone
+        const float r = length(p);
+        const float halo = pow(saturate(1 - r), 2.4);
+        a = halo * 0.42 + saturate((0.24 - r) * 16.0);
+        col *= r < 0.24 ? 2.6 : 1.0;
+        add = true;
+        react = 0.5;
+        softness = 3.0;
+    } else if (shape == 9) {   // scheggia
+        const float e = abs(p.x) * (0.85 + 0.3 * hash3(float3(seed, 2, 3))) + abs(p.y) * 1.35 + (p.x * p.y) * (seed - 0.5);
+        a = step(e, 0.92);
+        col *= p.y < -p.x * 0.4 ? 1.25 : 0.7;
+        if (e > 0.68) col *= 0.3;
+        softness = 14.0;
+    } else {   // riflesso di un lume sull'acqua: trattini che tremano, solo dove si vede l'Arno
+        const float d = gDepth.Load(int3(i.pos.xy, 0));
+        const float3 wp = worldFromDepth(i.pos.xy * gScreen.zw, min(d, 0.999999));
+        if (d >= 1.0 || wp.y > i.data.w + 0.12) discard;
+        const float y = i.uv.y;
+        const float row = floor(y * 34.0 - time * 3.0 + seed * 40.0);
+        const float shift = (noise3(float3(row * 0.37, time * 1.6, seed * 11.0)) - 0.5) * 1.15;
+        const float half_ = (0.22 + 0.55 * hash3(float3(row, seed * 17.0, 3.1))) * (1.0 - 0.55 * y);
+        const float gap = frac(y * 34.0 - time * 3.0 + seed * 40.0);
+        const float body = saturate(1 - abs(p.x - shift * (0.35 + y)) / max(half_, 0.05));
+        a = (toon ? step(0.001, body) * step(gap, 0.62) : body * (0.55 + 0.45 * step(gap, 0.6))) * smoothstep(0.0, 0.06, y) * (1.0 - smoothstep(0.55, 1.0, y));
+        if (toon && body > 0.55) col *= 1.5;
+        add = true;
+        react = 0.35;
+        softness = 0.0;
+    }
+
+    if (softness > 0) a *= saturate((linearDepth(gDepth.Load(int3(i.pos.xy, 0))) - i.vz) * softness);
+    a *= alpha;
+    Out o;
+    o.color = float4(col * a, add ? 0 : a);
+    const float m = saturate(a * 1.6) * react;
+    o.mask = float4(m, 0, 0, m);
+    return o;
 }
 )HLSL";
-
 // ====================================================================== interfaccia
 static const char* kUiHlsl = R"HLSL(
 cbuffer Ui : register(b0) { float4 uScreen; };

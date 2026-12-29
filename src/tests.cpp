@@ -2551,6 +2551,69 @@ int runCity(const std::wstring& dir, float every) {
             for (Actor& actor : g.actors) actor.active = false;
             p.active = true;
         }
+        // La mischia piu carica: otto nemici che attaccano e, ogni pochi fotogrammi, colpi, parate, schianti e magie.
+        {
+            g.spawnActors();
+            g.mode = M_PLAY;
+            g.god = true;
+            for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+            const Vec3 at = g.world.openSpot({-96, 350}, 6.0f, 40.0f);
+            Actor& p = g.player();
+            p.pos = p.prevPos = at;
+            p.yaw = p.prevYaw = g.camYaw = -0.7f;
+            g.camPitch = 0.16f;
+            g.camPivot = at + Vec3(0, 1.6f, 0);
+            const Vec3 ahead = yawDir(-0.7f), side = yawRight(-0.7f);
+            int placed = 0;
+            for (size_t i = 1; i < g.actors.size() && placed < 8; i++, placed++) {
+                Actor& a = g.actors[i];
+                a = makeActor(placed % 2 ? K_KNIGHT : K_HOLLOW, {}, -0.7f + PI);
+                a.pos = a.prevPos = at + ahead * (2.0f + (placed / 4) * 1.6f) + side * ((placed % 4 - 1.5f) * 1.6f);
+                a.home = a.pos;
+                a.active = true;
+            }
+            r.resetHistory();
+            const GameInput still{};
+            LARGE_INTEGER t0, t1;
+            double worst = 0, sum = 0;
+            int frames = 0, most = 0;
+            r.finish();
+            for (int i = 0; i < 720; i++) {
+                window.pump();
+                g.mode = M_PLAY;
+                QueryPerformanceCounter(&t0);
+                for (int k = 1; k <= placed; k++) {
+                    Actor& a = g.actors[k];
+                    a.hp = a.maxHp;
+                    if (a.state != ST_ATTACK && (i + k * 9) % 70 == 0) g.startAttack(k, 0);
+                    if ((i + k * 7) % 48 == 0) g.fxHit(a.pos + Vec3(0, 1.1f, 0), side, k % 3 == 0);
+                    if ((i + k * 11) % 90 == 0) g.fxClang(a.pos + Vec3(0, 1.2f, 0), ahead * -1.0f, 1.0f);
+                }
+                if (i % 100 == 0) {
+                    g.hazards.push_back({at + ahead * 3.0f, 2.6f, 0.2f, 0, 0, false, {0.65f, 0.35f, 1.0f}, 1});
+                    g.rings.push_back({at + ahead * 3.0f, 0.6f, 9.0f, 8.0f, 0, false, {1.0f, 0.4f, 0.08f}, 1});
+                }
+                g.update(still, kStep);
+                p.hp = p.maxHp;
+                drawFrame(g, r, 1.0f, kStep);
+                r.present(false);
+                QueryPerformanceCounter(&t1);
+                const double ms = 1000.0 * (t1.QuadPart - t0.QuadPart) / f.QuadPart;
+                most = std::max(most, (int)g.particles.size());
+                if (i >= 60) {
+                    sum += ms;
+                    worst = std::max(worst, ms);
+                    frames++;
+                }
+            }
+            r.finish();
+            logf("Mischia con effetti (%dx%d): media %.2f ms, peggiore %.2f ms, particelle fino a %d", r.width(), r.height(), sum / frames, worst, most);
+            for (const GpuTiming& t : r.timings()) logf("    %-12s %.2f ms", t.name, t.ms);
+            drawFrame(g, r, 1.0f, kStep);
+            r.screenshot(dir + L"\\tempi_mischia.png");
+            r.present(false);
+            g.god = false;
+        }
         // La sera dei fuochi, il ricordo piu carico (particelle, lampi, acqua): qui si simula oltre a disegnare.
         g.spawnActors();
         g.mode = M_PLAY;
@@ -3001,6 +3064,313 @@ int runGallery(const std::wstring& dir) {
     return 0;
 }
 
+// Gli effetti dal vivo (--effetti): il gioco combatte davvero un passo alla volta e si fotografano i fotogrammi
+// com'escono, con lo storico dell'anti-aliasing: una scintilla ferma e ridisegnata dieci volte non direbbe nulla.
+int runEffects(const std::wstring& dir) {
+    CreateDirectoryW(dir.c_str(), nullptr);
+    logOpen(dir + L"\\effetti.log");
+    Window window;
+    if (!window.create(L"Vespro effetti", 1280, 720, false)) return 1;
+    static Renderer r;
+    if (!r.init(window.hwnd, 1280, 720)) return 2;
+    if (!r.load(findAssets(), appDataDir() + L"\\shaders", [&](const char* text, float amount) {
+            window.pump();
+            r.loadingFrame(text, amount);
+        }))
+        return 3;
+    static Game g;
+    g.init(false);
+    if (GetEnvironmentVariableW(L"VESPRO_REALE", nullptr, 0) > 0) g.settings.gfx.cartoon = false;
+    loadCharacters(r, findAssets());
+    uploadWorld(r, g.world);
+    g.world.releaseGeometry();
+    r.applySettings(g.settings.gfx);
+    g.screenW = 1280;
+    g.screenH = 720;
+    g.newGame();
+    if (g.memory) g.endMemory();
+    g.photoCam = true;
+    const GameInput still{};
+
+    auto draw = [&] {
+        window.pump();
+        g.fade = g.bannerTime = g.toastTime = g.barkTime = 0;
+        drawFrame(g, r, 1.0f, kStep);
+    };
+    auto snap = [&](const std::wstring& name) {
+        r.screenshot(dir + L"\\" + name + L".png");
+        r.present(false);
+    };
+    auto advance = [&](int steps) {   // simula e disegna, come giocando
+        for (int i = 0; i < steps; i++) {
+            g.mode = M_PLAY;
+            g.update(still, kStep);
+            draw();
+            if (i + 1 < steps) r.present(false);
+        }
+    };
+    // Scatta ai passi indicati, contati da adesso: nome_01, nome_03...
+    auto series = [&](const std::wstring& name, std::initializer_list<int> at) {
+        int done = 0;
+        for (int step : at) {
+            advance(step - done);
+            done = step;
+            wchar_t tail[8];
+            swprintf(tail, 8, L"_%02d", step);
+            snap(name + tail);
+        }
+    };
+
+    const Vec3 open_ = g.world.openSpot({-96.0f, 350.0f}, 7.0f, 40.0f);
+    const P2 spot(open_.x, open_.z);
+    // Elia in 'at' girato verso +z; il nemico di fronte a 'far' metri. Gli altri spariscono.
+    auto stage = [&](Kind kind, float far_, P2 at) {
+        g.spawnActors();
+        g.mode = M_PLAY;
+        g.god = false;
+        g.hazards.clear();
+        g.rings.clear();
+        g.projectiles.clear();
+        g.particles.clear();
+        g.hitstop = g.shake = g.hurtFlash = g.slowTime = g.parryTime = 0;
+        g.stamina = g.maxStamina;
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+        Actor& p = g.player();
+        p.pos = p.prevPos = {at.x, g.world.ground(at.x, at.z), at.z};
+        p.yaw = p.prevYaw = 0;
+        p.hp = p.maxHp;
+        p.state = ST_IDLE;
+        p.t = 0;
+        p.blocking = false;
+        p.active = true;
+        Actor& a = g.actors[1];
+        a = makeActor(kind, {}, PI);
+        a.pos = a.prevPos = {at.x, g.world.ground(at.x, at.z + far_), at.z + far_};
+        a.home = a.pos;
+        a.cooldown = 100.0f;
+        a.active = kind != K_PLAYER;
+    };
+    auto view = [&](const Vec3& eye, const Vec3& target) {
+        g.photoEye = eye;
+        g.photoTarget = target;
+    };
+    // Di fianco al duello, alla distanza dell'azione.
+    auto side = [&](float far_, float dist, float height) {
+        const Vec3 mid = lerp3(g.player().pos, g.actors[1].pos, 0.5f);
+        view(mid + Vec3(dist, height, -far_ * 0.4f), mid + Vec3(0, 1.05f, 0));
+    };
+    auto settle = [&] {
+        r.resetHistory();
+        advance(20);
+        r.present(false);
+    };
+    auto attackOf = [](Kind kind, AtkType type) {
+        const KindDef& d = kindDef(kind);
+        for (int i = 0; i < 12; i++)
+            if (d.attacks[i].type == type && d.attacks[i].windup > 0) return i;
+        return 0;
+    };
+    // Avanza finche non succede qualcosa (al massimo 'limit' passi).
+    auto until = [&](auto done, int limit) {
+        for (int i = 0; i < limit && !done(); i++) {
+            advance(1);
+            r.present(false);
+        }
+    };
+
+    // ---- Elia colpisce
+    struct Blow {
+        const wchar_t* name;
+        int attack;
+    };
+    for (const Blow& b : {Blow{L"01_fendente", PA_LIGHT1}, Blow{L"02_rovescio", PA_LIGHT2}, Blow{L"03_pesante", PA_HEAVY}}) {
+        stage(K_HOLLOW, 1.7f, spot);
+        side(1.7f, 2.5f, 1.45f);
+        settle();
+        const float hp = g.actors[1].hp;
+        g.startAttack(0, b.attack);
+        until([&] { return g.actors[1].hp < hp; }, 200);
+        series(b.name, {1, 3, 7, 14});
+    }
+    // La stessa cosa vista da dietro, come si gioca.
+    stage(K_HOLLOW, 1.7f, spot);
+    view(g.player().pos + Vec3(1.1f, 2.3f, -3.6f), g.player().pos + Vec3(0, 1.1f, 1.2f));
+    settle();
+    {
+        const float hp = g.actors[1].hp;
+        g.startAttack(0, PA_LIGHT1);
+        until([&] { return g.actors[1].hp < hp; }, 200);
+        series(L"04_da_dietro", {1, 3, 7});
+    }
+    // La lama a meta del colpo, senza nessuno davanti.
+    stage(K_PLAYER, 3.0f, spot);
+    view(g.player().pos + Vec3(0.6f, 1.7f, 3.3f), g.player().pos + Vec3(0, 1.1f, 0));
+    settle();
+    {
+        g.startAttack(0, PA_HEAVY);
+        const Attack k = kindDef(K_PLAYER).attacks[PA_HEAVY];
+        until([&] { return g.player().t >= k.windup + k.active * 0.35f; }, 300);
+        series(L"05_lama", {1, 4, 8});
+    }
+    // ---- Elia si difende e viene colpito
+    struct Guard {
+        const wchar_t* name;
+        float parry;
+        bool block;
+    };
+    for (const Guard& q : {Guard{L"06_deviata", 0.3f, false}, Guard{L"07_parata", 0.0f, true}, Guard{L"08_ferito", 0.0f, false}}) {
+        stage(K_KNIGHT, 1.6f, spot);
+        side(1.6f, 2.5f, 1.45f);
+        settle();
+        g.player().blocking = q.block;
+        g.parryTime = q.parry;
+        g.damage(0, 26, 20, g.actors[1].pos, DF_MELEE, 1);
+        series(q.name, {1, 3, 7, 14});
+    }
+    // ---- Schivata perfetta e nemico abbattuto
+    stage(K_KNIGHT, 1.8f, spot);
+    side(1.8f, 2.8f, 1.5f);
+    settle();
+    g.player().state = ST_ROLL;
+    g.player().t = 0.1f;
+    g.player().dur = 0.65f;
+    g.damage(0, 26, 20, g.actors[1].pos, DF_MELEE, 1);
+    series(L"09_schivata", {2, 8, 16});
+    stage(K_HOLLOW, 1.8f, spot);
+    side(1.8f, 3.0f, 1.6f);
+    settle();
+    g.damage(1, 9999.0f, 0, g.player().pos, DF_MELEE, 0);
+    series(L"10_abbattuto", {3, 10, 30});
+    // ---- La lama contro il muro
+    {
+        const Vec3 from = g.world.openSpot({-96.0f, 350.0f}, 1.0f, 40.0f);
+        float best = 1e9f;
+        P2 at(from.x, from.z);
+        for (int i = 0; i < 16; i++) {
+            const Vec3 way = yawDir(i * TAU / 16);
+            for (float s = 1.0f; s < 80.0f && s < best; s += 0.1f)
+                if (g.world.solidAt(from + way * s + Vec3(0, 1.0f, 0), 0.05f, false)) {
+                    best = s;
+                    at = P2(from + way * (s - 1.05f));
+                }
+        }
+        stage(K_PLAYER, 3.0f, at);
+        float yaw = 0, nearest = 1e9f;
+        for (int i = 0; i < 64; i++)
+            for (float s = 0.5f; s < 2.5f && s < nearest; s += 0.05f)
+                if (g.world.solidAt(g.player().pos + yawDir(i * TAU / 64) * s + Vec3(0, 1.0f, 0), 0.02f, false)) nearest = s, yaw = i * TAU / 64;
+        g.player().yaw = g.player().prevYaw = yaw;
+        view(g.player().pos + yawDir(yaw + 2.2f) * 2.8f + Vec3(0, 1.7f, 0), g.player().pos + yawDir(yaw) * 0.6f + Vec3(0, 1.1f, 0));
+        settle();
+        g.sparked = false;
+        g.startAttack(0, PA_LIGHT1);
+        until([&] { return g.sparked; }, 200);
+        logf("Muro a %.2f m, lama che urta: %s", nearest, g.sparked ? "si" : "NO");
+        series(L"11_muro", {1, 4, 9});
+    }
+    // ---- Lo schianto del Campione, la magia del Conte, il rintocco di Elia
+    stage(K_CAMPIONE, 3.6f, spot);
+    g.god = true;
+    view(g.actors[1].pos + Vec3(7.5f, 3.6f, -3.0f), g.actors[1].pos + Vec3(0, 0.8f, -1.2f));
+    settle();
+    g.startAttack(1, attackOf(K_CAMPIONE, AT_LEAP));
+    until([&] { return !g.rings.empty(); }, 400);
+    series(L"12_schianto", {2, 8, 18, 34});
+    stage(K_CONTE, 9.0f, spot);
+    g.god = true;
+    view(g.player().pos + Vec3(7.0f, 3.0f, 2.0f), g.player().pos + Vec3(0, 1.0f, 4.5f));
+    settle();
+    g.startAttack(1, attackOf(K_CONTE, AT_VOLLEY));
+    until([&] { return !g.projectiles.empty(); }, 400);
+    series(L"13_magia", {4, 14, 24});
+    stage(K_CONTE, 8.0f, spot);
+    g.god = true;
+    view(g.player().pos + Vec3(6.0f, 3.4f, -1.0f), g.player().pos + Vec3(0, 0.6f, 3.0f));
+    settle();
+    g.startAttack(1, attackOf(K_CONTE, AT_GROUND));
+    until([&] { return !g.hazards.empty(); }, 400);
+    series(L"14_a_terra", {20, 66, 74});
+
+    // ---- Fuoco
+    for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+    g.hazards.clear();
+    g.particles.clear();
+    g.player().active = false;
+    auto still_ = [&](const std::wstring& name, const Vec3& eye, const Vec3& target) {
+        g.player().pos = g.player().prevPos = Vec3(target.x, g.world.ground(target.x, target.z), target.z);
+        view(eye, target);
+        r.resetHistory();
+        advance(90);
+        snap(name);
+    };
+    {
+        float best = 1e9f;
+        Vec3 flame(-96, 1, 350);
+        for (const StaticLight& l : g.world.lights)
+            if (l.flame > 0 && length(l.pos - Vec3(-96, 0, 350)) < best) best = length(l.pos - Vec3(-96, 0, 350)), flame = l.pos;
+        const Vec3 out = g.world.openSpot({flame.x, flame.z}, 0.6f, 8.0f);
+        Vec3 way = normalize(Vec3(out.x - flame.x, 0, out.z - flame.z));
+        if (length(way) < 0.5f) way = {0, 0, -1};
+        logf("Braciere in %.1f %.1f %.1f", flame.x, flame.y, flame.z);
+        still_(L"20_braciere", flame + way * 2.1f + Vec3(0, 0.35f, 0), flame + Vec3(0, 0.05f, 0));
+        still_(L"21_braciere_strada", flame + way * 8.0f + Vec3(0, 1.4f, 0), flame);
+        const Vec3 lamp = g.world.lanterns[0].pos + Vec3(0, 1.5f, 0);
+        still_(L"22_lanterna", lamp + Vec3(1.7f, 0.2f, 1.4f), lamp);
+        stage(K_HOLLOW, 2.0f, spot);
+        g.actors[1].home = Vec3(0.5f, 0, 0);
+        g.player().active = false;
+        const Vec3 at = g.actors[1].pos;
+        view(at + Vec3(0.9f, 1.6f, -2.2f), at + Vec3(0, 1.3f, 0));
+        r.resetHistory();
+        for (int i = 0; i < 60; i++) {   // solo disegno: la posizione di casa qui sceglie la variante
+            g.time += kStep;
+            draw();
+            if (i + 1 < 60) r.present(false);
+        }
+        snap(L"23_scordato_lumini");
+        for (size_t i = 1; i < g.actors.size(); i++) g.actors[i].active = false;
+    }
+    // ---- L'Arno
+    {
+        const Vec3 a(3.4f, 0, -39.9f), b(30.2f, 0, 18.2f), mid = lerp3(a, b, 0.5f), along = normalize(b - a), west(-along.z, 0, along.x);
+        const float deck = g.world.ground(mid.x, mid.z);
+        still_(L"30_arno_ponente", mid + west * 9.5f + Vec3(0, deck + 3.2f, 0), mid + west * 90.0f + Vec3(0, -3.0f, 0));
+        still_(L"31_arno_levante", mid - west * 9.5f + Vec3(0, deck + 3.2f, 0), mid - west * 90.0f + Vec3(0, -3.0f, 0));
+        still_(L"32_arno_pila", mid + west * 24.0f - along * 14.0f + Vec3(0, -1.0f, 0), mid - along * 14.0f + Vec3(0, -2.2f, 0));
+        const Vec3 quay = g.world.openSpot({-200.0f, -31.0f}, 0.5f, 20.0f);
+        float best = 1e9f;
+        Vec3 toRiver(0, 0, 1);
+        for (int i = 0; i < 32; i++)
+            for (float s = 1.0f; s < 60.0f && s < best; s += 0.25f)
+                if (g.world.map.inWater(P2(quay + yawDir(i * TAU / 32) * s))) best = s, toRiver = yawDir(i * TAU / 32);
+        const Vec3 edge = quay + toRiver * (best - 0.6f), run(-toRiver.z, 0, toRiver.x);
+        const float y = g.world.ground(edge.x, edge.z);
+        still_(L"33_arno_spalletta", edge + Vec3(0, y + 2.2f, 0), edge + toRiver * 14.0f + run * 8.0f + Vec3(0, -3.2f, 0));
+        still_(L"34_arno_riva", edge + toRiver * 7.0f + Vec3(0, -1.2f, 0), edge + run * 16.0f + toRiver * 1.0f + Vec3(0, -2.4f, 0));
+        logf("Spalletta a %.1f m dal Lungarno", best);
+    }
+    // ---- Lucciole: un prato e un giardino di notte
+    {
+        auto lawn = [&](const std::wstring& name, const P2& near_) {
+            float best = 1e9f;
+            Vec3 c(near_.x, 0, near_.z);
+            for (const MapPoly& m : g.world.map.green) {
+                const P2 q = m.center();
+                const float d = len2(q - near_);
+                if (d < best && g.world.map.buildingAt(q) < 0) best = d, c = Vec3(q.x, 0, q.z);
+            }
+            const float y = g.world.ground(c.x, c.z);
+            logf("Prato in %.1f %.1f", c.x, c.z);
+            still_(name, c + Vec3(5.0f, y + 1.5f, 5.0f), c + Vec3(0, y + 0.7f, 0));
+        };
+        lawn(L"40_prato_miracoli", P2(-440.0f, 715.0f));
+        lawn(L"41_giardino", P2(-96.0f, 350.0f));
+        lawn(L"42_giardino_sud", P2(-200.0f, -150.0f));
+    }
+    r.shutdown();
+    window.destroy();
+    return 0;
+}
 // Confronto fra il personaggio classico e quello scolpito: stessa posa, stessa camera.
 int runCharacters(const std::wstring& dir) {
     CreateDirectoryW(dir.c_str(), nullptr);

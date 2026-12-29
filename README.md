@@ -119,13 +119,17 @@ coppi; Duomo, Battistero, Camposanto, Torre, Spina e le altre chiese. Nelle stra
 edera, manifesti, insegne, panni stesi, festoni, lumini appesi, biciclette, panchine e tavolini. I
 dettagli minuti si disegnano entro circa 85 m.
 
+**Effetti:** stelle, scintille e gocce sui colpi, scie delle lame, parate e schivate che si vedono,
+fiamme disegnate su bracieri, lanterne e lumini, correnti, schiuma e lumi riflessi sull'Arno, lucciole
+sui prati e lungo le rive.
+
 **Illustrazioni (facoltative):** se in `assets\arte\` ci sono ritratti e tavole, il gioco li usa nei
 dialoghi e nelle scene iniziali. I testi per generarli sono in
 [`docs\PROMPT_IMMAGINI.md`](docs/PROMPT_IMMAGINI.md).
 
-**Prestazioni:** su una RTX 3070 a 2560×1440, in stile cartone, un fotogramma richiede circa 6,3–6,5 ms
-(misurato con `--tempi`, con il V-Sync a 160 Hz). La geometria della città occupa circa 1,6 GB di memoria
-video.
+**Prestazioni:** su una RTX 3070 a 2560×1440 un fotogramma richiede da 6,3 a 8,9 ms in stile cartone e
+fino a 10,3 ms in realistico (misurato con `--tempi`; per 60 fotogrammi al secondo ne bastano 16,7). La
+geometria della città occupa circa 1,6 GB di memoria video.
 
 Se il gioco va a scatti, in ordine: **Risoluzione 3D** più bassa, **Ombre** Medie, **Erba** Rada,
 **Riflessi** spenti, **Personaggi** Classici.
@@ -160,7 +164,8 @@ Con `-SoloPersonaggi` scarica solo corpi e movimenti.
 .\build\Vespro.exe --personaggi C:\percorso\cartella # personaggi, passi, monumenti (classico e scolpito)
 .\build\Vespro.exe --ricordi  C:\percorso\cartella   # gli episodi del 2019 giocati e fotografati (spoiler)
 .\build\Vespro.exe --citta    C:\percorso\cartella 45 # foto lungo le strade, ogni 45 m, nelle due direzioni
-.\build\Vespro.exe --tempi    C:\percorso\cartella   # tempi per fotogramma in sette punti della città
+.\build\Vespro.exe --tempi    C:\percorso\cartella   # tempi per fotogramma: città, folla, mischia, fuochi
+.\build\Vespro.exe --effetti  C:\percorso\cartella   # colpi, fuoco, Arno e lucciole fotografati dal vivo
 ```
 
 Sono programmi senza console: in PowerShell usare `Start-Process ... -Wait`.

@@ -68,6 +68,19 @@ void CityBuilder::pane(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& 
     }
 }
 
+// Schiuma sull'acqua, dal bordo p0-p1 per 'width' metri verso 'out'. Lo shader dell'Arno la riconosce da tn.z = 1.
+void CityBuilder::foam(const P2& p0, const P2& p1, const P2& out, float width, float y, float along) {
+    MeshData& dst = at(LOD_ALL, L_SOLID);
+    const uint32_t base = (uint32_t)dst.v.size();
+    const uint32_t col = packColor({0.14f, 0.21f, 0.24f}), m = (uint32_t)MAT_WATER | ((uint32_t)MAT_WATER << 8);
+    const float len = len2(p1 - p0);
+    const P2 q1 = p1 + out * width, q0 = p0 + out * width;
+    const P2 corner[4] = {p0, p1, q1, q0};
+    const float s[4] = {along, along + len, along + len, along}, d[4] = {0, 0, 1, 1};
+    for (int k = 0; k < 4; k++) dst.v.push_back({corner[k].at(y), {0, 1, 0}, col, {s[k], d[k], 0}, {0, 0, 1}, m});
+    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) dst.i.push_back(base + i);
+}
+
 void CityBuilder::wall(const P2& p0, const P2& p1, float y0, float y1, const P2& out, const Vec3& tint, int mat, Lod lod,
                        Layer layer) {
     if (y1 - y0 < 0.001f) return;

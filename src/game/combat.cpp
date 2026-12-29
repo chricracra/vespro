@@ -13,14 +13,14 @@ void Game::sound(Sfx s, const Vec3& at, float volume, float pitch) {
 
 void Game::burst(const Vec3& pos, const Vec3& color, int count, float speed, float size, float life, bool additive, float gravity) {
     for (int i = 0; i < count && particles.size() < 3500; i++) {
-        float a = rng.range(0, TAU), u = rng.range(-0.3f, 1.0f);
+        float a = fxRng.range(0, TAU), u = fxRng.range(-0.3f, 1.0f);
         float r = std::sqrt(maxf(0.0f, 1.0f - u * u));
         Vec3 v(std::cos(a) * r, u, std::sin(a) * r);
         Particle p;
         p.pos = pos;
-        p.vel = v * (speed * rng.range(0.3f, 1.0f));
-        p.maxLife = p.life = life * rng.range(0.6f, 1.2f);
-        p.size = size * rng.range(0.6f, 1.3f);
+        p.vel = v * (speed * fxRng.range(0.3f, 1.0f));
+        p.maxLife = p.life = life * fxRng.range(0.6f, 1.2f);
+        p.size = size * fxRng.range(0.6f, 1.3f);
         p.gravity = gravity;
         p.drag = 2.2f;
         p.color = color;
@@ -101,19 +101,40 @@ void Game::sweepHits(int ai, const Attack& k) {
             if (k.flags & AF_UNPARRYABLE) flags |= DF_UNPARRYABLE;
             if (k.flags & AF_HEAVY) flags |= DF_HEAVY;
             float dmg = k.damage * (ai == 0 ? damageScale() * attackBoost : 1.0f);
+            // Dove la lama tocca: sulla superficie del corpo, dalla parte di chi colpisce.
+            Vec3 toward = a.pos - v.pos;
+            toward.y = 0;
+            hitAt = v.pos + normalize(toward) * (kindDef(v.kind).radius * 0.9f) +
+                    Vec3(0, clampf((b.y + e.y) * 0.5f - v.pos.y, 0.35f * v.height(), 0.78f * v.height()), 0);
+            hitDir = tip - a.prevTip;
+            if (length(hitDir) < 0.05f) hitDir = yawRight(a.yaw);
+            hitKnown = true;
             damage(j, dmg, k.poise, a.pos, flags, ai);
+            hitKnown = false;
             if (ai == 0) fervor = minf(100.0f, fervor + 8.0f);
             if (a.state != ST_ATTACK) return;   // parato: l'attacco è interrotto
         }
     }
     a.prevBase = base;
     a.prevTip = tip;
-    // La lama che urta pietra o legno sprizza scintille.
-    if (ai == 0 && !sparked && world.solidAt(tip, 0.02f, false)) {
-        sparked = true;
-        burst(tip, {1.0f, 0.72f, 0.32f}, 22, 5.5f, 0.07f, 0.4f, true, 12.0f);
-        sound(SFX_BLOCK, tip, 0.55f, 1.35f);
-        shake = maxf(shake, 0.12f);
+    // La lama che urta pietra o legno sprizza scintille. Si tasta tutta, dal corpo alla punta: la punta
+    // da sola scavalca un muro fra un passo e l'altro.
+    if (ai == 0 && !sparked) {
+        const Vec3 root(a.pos.x, tip.y, a.pos.z);
+        const float reach = distXZ(root, tip);
+        for (float s = 0.45f; s <= reach; s += 0.08f) {
+            const Vec3 q = lerp3(root, tip, s / reach);
+            if (!world.solidAt(q, 0.05f, false)) continue;
+            sparked = true;
+            const Vec3 back = normalize(root - q), at = q + back * 0.16f;   // davanti alla parete, non dentro
+            fxFlash(at, {4.6f, 3.2f, 1.4f}, 0.8f, 0.12f, 0.35f);
+            fxSparks(at, back + Vec3(0, 0.5f, 0), 0.95f, 30, 7.5f, {4.6f, 2.5f, 0.6f});
+            fxChips(at, back, 9, {0.34f, 0.28f, 0.22f});
+            fxDust(q + back * 0.25f - Vec3(0, 0.15f, 0), 4, 0.22f, 0.30f, {0.55f, 0.47f, 0.36f});
+            sound(SFX_BLOCK, q, 0.55f, 1.35f);
+            shake = maxf(shake, 0.12f);
+            break;
+        }
     }
 }
 
@@ -210,6 +231,7 @@ void Game::updateAttack(int i, float dt) {
         }
         case AT_TELEPORT: {
             burst(a.pos + Vec3(0, 1.5f, 0), {0.6f, 0.35f, 1.0f}, 50, 5.0f, 0.22f, 0.8f, true, 0);
+            fxDust(a.pos, 10, 0.8f, 0.9f, {0.09f, 0.03f, 0.16f});
             const Arena* ar = a.arena >= 0 ? &world.arenas[a.arena] : nullptr;
             Vec3 best = a.pos;
             for (int tries = 0; tries < 12; tries++) {
@@ -224,6 +246,8 @@ void Game::updateAttack(int i, float dt) {
             a.pos = a.prevPos = best;
             a.yaw = a.prevYaw = yawOf(p.pos - a.pos);
             burst(a.pos + Vec3(0, 1.5f, 0), {0.6f, 0.35f, 1.0f}, 50, 5.0f, 0.22f, 0.8f, true, 0);
+            fxDust(a.pos, 10, 0.8f, 0.9f, {0.09f, 0.03f, 0.16f});
+            fxRing(a.pos + Vec3(0, 1.3f, 0), {2.6f, 1.2f, 4.2f}, 3.0f, 0.35f);
             sound(SFX_CAST, a.pos, 0.9f, 1.5f);
             break;
         }
@@ -235,7 +259,10 @@ void Game::updateAttack(int i, float dt) {
                 fervor = minf(100.0f, fervor + 25.0f);
                 Actor& v = actors[target];
                 if (v.alive() && v.state == ST_STAGGER) { v.state = ST_HURT; v.t = 0; v.dur = 0.8f; }
-                burst(v.pos + Vec3(0, v.height() * 0.55f, 0), {0.6f, 0.03f, 0.02f}, 40, 6.0f, 0.2f, 0.7f, false, 14.0f);
+                const Vec3 heart = v.pos + Vec3(0, v.height() * 0.55f, 0);
+                fxDrops(heart, fwd + Vec3(0, 0.5f, 0), 0.8f, 34, 7.5f, {0.22f, 0.004f, 0.008f}, 0.075f);
+                fxRing(heart, {3.0f, 2.2f, 1.1f}, 1.8f, 0.25f, 0.7f);
+                fxFlash(heart, {4.4f, 3.2f, 1.6f}, 1.55f, 0.18f, 0.8f);
                 hitstop = 0.14f;
                 shake = maxf(shake, 0.35f);
             }
@@ -297,7 +324,9 @@ void Game::updateAttack(int i, float dt) {
         Vec3 at(tip.x, world.ground(tip.x, tip.z), tip.z);
         Vec3 color = impactColor(a.kind, a.phase);
         rings.push_back({at, 0.6f, 9.0f, k.radius, k.damage * 0.55f, false, color, i});
-        burst(at + Vec3(0, 0.2f, 0), {0.45f, 0.38f, 0.30f}, 30, 6.0f, 0.5f, 0.8f, false, 6.0f);
+        fxDust(at, 18, 1.4f, 0.62f, {0.55f, 0.47f, 0.36f});
+        fxChips(at + Vec3(0, 0.1f, 0), {0, 1, 0}, 14, {0.30f, 0.25f, 0.20f});
+        fxFlash(at + Vec3(0, 0.3f, 0), {3.8f, 2.8f, 1.4f}, 1.7f, 0.16f, 0.4f);
         sound(SFX_BOOM, at, 0.9f, 1.1f);
         shake = maxf(shake, 0.45f);
     }
@@ -337,6 +366,10 @@ void Game::perfectDodge() {
     showToast("Schivata perfetta!");
     sound(SFX_PARRY, p.pos, 0.45f, 1.9f);
     burst(p.pos + Vec3(0, 1.0f, 0), {0.55f, 0.80f, 1.0f}, 26, 3.0f, 0.10f, 0.6f, true, 0);
+    fxRing(p.pos + Vec3(0, 1.0f, 0), {0.7f, 1.8f, 3.2f}, 1.8f, 0.32f, 0.3f);
+    for (int i = 0; i < 9; i++)   // fili di vento lasciati indietro
+        fxSlash(p.pos + Vec3(fxRng.range(-0.45f, 0.45f), fxRng.range(0.3f, 1.8f), fxRng.range(-0.45f, 0.45f)) - p.moveDir * 0.5f, p.moveDir,
+                {1.6f, 3.0f, 4.4f}, fxRng.range(0.7f, 1.6f), 0.035f, fxRng.range(0.20f, 0.36f));
 }
 
 void Game::damage(int target, float dmg, float poise, const Vec3& from, int flags, int attacker) {
@@ -366,7 +399,11 @@ void Game::damage(int target, float dmg, float poise, const Vec3& from, int flag
             a.air = 0;
             parryTime = 0;
             sound(SFX_PARRY, v.pos, 1.0f);
-            burst(chest + yawDir(v.yaw) * 0.6f, {1.0f, 0.8f, 0.35f}, 30, 7.0f, 0.1f, 0.45f, true, 8.0f);
+            const Vec3 meet = chest + yawDir(v.yaw) * 0.65f;
+            fxClang(meet, yawDir(v.yaw), 1.0f);
+            fxFlash(meet, {4.6f, 3.9f, 2.3f}, 1.65f, 0.18f, 0.7f);
+            fxRing(meet, {3.2f, 2.4f, 1.1f}, 2.0f, 0.30f, 0.7f);
+            fxSparks(meet, {0, 1, 0}, 1.8f, 26, 11.0f, {5.0f, 3.4f, 1.0f}, 0.045f);
             hitstop = 0.12f;
             showToast("Deviato!  Colpisci per il contrattacco");
             return;
@@ -376,7 +413,8 @@ void Game::damage(int target, float dmg, float poise, const Vec3& from, int flag
             staminaDelay = 0.8f;
             float chip = (flags & DF_MAGIC) ? dmg * 0.35f : dmg * 0.08f;
             sound(SFX_BLOCK, v.pos, 1.0f);
-            burst(chest + yawDir(v.yaw) * 0.5f, {1.0f, 0.75f, 0.4f}, 14, 5.0f, 0.09f, 0.35f, true, 9.0f);
+            fxClang(chest + yawDir(v.yaw) * 0.55f, yawDir(v.yaw), 0.45f);
+            if (stamina <= 0) fxRing(chest + yawDir(v.yaw) * 0.55f, {3.4f, 0.9f, 0.4f}, 1.7f, 0.28f, 0.7f);
             if (stamina <= 0) {
                 stamina = 0;
                 v.state = ST_STAGGER;
@@ -395,7 +433,9 @@ void Game::damage(int target, float dmg, float poise, const Vec3& from, int flag
             hurtFlash = 1.0f;
             v.flash = 0.12f;
             sound(SFX_HURT, v.pos, 1.0f);
-            burst(chest, {0.55f, 0.03f, 0.02f}, 16, 4.0f, 0.16f, 0.55f, false, 12.0f);
+            const Vec3 wound = hitKnown ? hitAt : chest + normalize(toSource) * 0.35f;
+            fxFlash(wound, {4.0f, 1.2f, 0.5f}, (flags & DF_HEAVY) ? 1.25f : 0.9f, 0.12f, 0.75f);
+            fxDrops(wound, away + Vec3(0, 0.55f, 0), 0.65f, (flags & DF_HEAVY) ? 26 : 16, 5.0f, {0.21f, 0.004f, 0.008f}, 0.058f);
             v.state = ST_HURT;
             v.t = 0;
             v.dur = (flags & DF_HEAVY) || dmg >= 30 ? 0.6f : 0.4f;
@@ -411,15 +451,15 @@ void Game::damage(int target, float dmg, float poise, const Vec3& from, int flag
             v.hp -= dmg * 0.15f;
             v.poise -= poise * 0.4f;
             sound(SFX_BLOCK, v.pos, 0.9f, 0.9f);
-            burst(chest + yawDir(v.yaw) * 0.5f, {1.0f, 0.75f, 0.4f}, 12, 5.0f, 0.09f, 0.35f, true, 9.0f);
+            fxClang(hitKnown ? hitAt + yawDir(v.yaw) * 0.15f : chest + yawDir(v.yaw) * 0.55f, yawDir(v.yaw), 0.4f);
             v.cooldown = minf(v.cooldown, 0.25f);
         } else {
             v.hp -= dmg;
             v.poise -= poise;
             v.flash = 0.12f;
             sound(dmg > 40 ? SFX_HIT_HEAVY : SFX_HIT, v.pos, 1.0f);
-            burst(chest, {0.45f, 0.02f, 0.03f}, 14, 4.5f, 0.17f, 0.55f, false, 12.0f);
-            burst(chest, {1.0f, 0.7f, 0.35f}, 6, 3.0f, 0.12f, 0.25f, true, 0);
+            fxHit(hitKnown ? hitAt : chest + normalize(toSource) * (d.radius * 0.9f), hitKnown ? hitDir : yawRight(yawOf(away)) + Vec3(0, 0.3f, 0),
+                  (flags & DF_HEAVY) || dmg > 40);
         }
         if (!d.boss) v.aggro = true;
         v.barTimer = 6.0f;
@@ -472,8 +512,20 @@ void Game::kill(int i) {
     }
     echoes += d.echoes;
     sound(SFX_ECHO, v.pos, 0.8f);
-    burst(v.pos + Vec3(0, v.height() * 0.5f, 0), {0.45f, 0.85f, 1.0f}, d.boss ? 160 : 30, d.boss ? 7.0f : 3.0f, 0.18f, d.boss ? 2.2f : 1.1f,
-          true, -1.0f);
+    const Vec3 heart = v.pos + Vec3(0, v.height() * 0.5f, 0);
+    burst(heart, {0.45f, 0.85f, 1.0f}, d.boss ? 160 : 30, d.boss ? 7.0f : 3.0f, 0.18f, d.boss ? 2.2f : 1.1f, true, -1.0f);
+    // L'ombra si scioglie in cenere scura e in scintille chiare che salgono.
+    fxFlash(heart, {1.4f, 3.1f, 4.4f}, d.boss ? 3.6f : 1.35f, d.boss ? 0.32f : 0.18f, 0.7f);
+    fxRing(heart, {0.9f, 2.3f, 3.4f}, d.boss ? 8.0f : 2.0f, d.boss ? 0.8f : 0.40f, 0.5f);
+    fxDust(v.pos, d.boss ? 30 : 12, d.boss ? 2.2f : 0.7f, d.boss ? 1.4f : 0.6f, {0.085f, 0.040f, 0.16f});
+    for (int n = 0; n < (d.boss ? 90 : 22) && particles.size() < 3400; n++) {
+        fxSparks(heart + Vec3(fxRng.range(-0.4f, 0.4f), fxRng.range(-0.6f, 0.6f), fxRng.range(-0.4f, 0.4f)) * (d.boss ? 2.5f : 1.0f), {0, 1, 0},
+                 0.5f, 1, d.boss ? 4.5f : 3.0f, {1.3f, 3.0f, 5.0f}, 0.05f);
+        Particle& q = particles.back();
+        q.gravity = -2.0f;
+        q.life = q.maxLife = fxRng.range(0.7f, d.boss ? 2.4f : 1.3f);
+        q.bounce = false;
+    }
     if (d.boss && v.arena >= 0) {
         bossDead[v.arena] = true;
         activeBoss = -1;
@@ -533,10 +585,10 @@ void Game::updateProjectiles(float dt) {
         s.pos += s.vel * dt;
         float g = world.ground(s.pos.x, s.pos.z);
         if (s.wave) s.pos.y = g + 0.6f;
-        if (rng.f() < 0.8f) {
+        if (fxRng.f() < 0.8f) {
             Particle q;
-            q.pos = s.pos + Vec3(rng.range(-0.1f, 0.1f), rng.range(-0.1f, 0.1f), rng.range(-0.1f, 0.1f)) * (s.radius * 4);
-            q.vel = {0, rng.range(0.1f, 0.8f), 0};
+            q.pos = s.pos + Vec3(fxRng.range(-0.1f, 0.1f), fxRng.range(-0.1f, 0.1f), fxRng.range(-0.1f, 0.1f)) * (s.radius * 4);
+            q.vel = {0, fxRng.range(0.1f, 0.8f), 0};
             q.life = q.maxLife = s.wave ? 0.45f : 0.3f;
             q.size = s.radius * (s.wave ? 1.0f : 1.3f);
             q.gravity = 0;
@@ -545,6 +597,8 @@ void Game::updateProjectiles(float dt) {
             q.alpha = 0.8f;
             q.additive = true;
             particles.push_back(q);
+            // La coda dell'incantesimo: fili accesi che restano nella scia.
+            fxSparks(q.pos, s.vel * -1.0f, 0.35f, 1, 3.0f, s.color * 3.0f, s.wave ? 0.09f : 0.055f);
         }
         bool gone = s.life <= 0 || (!s.wave && s.pos.y < g - 0.1f) || world.solidAt(s.pos, 0.1f, false);
         if (s.owner == 0) {   // l'onda del Vespro attraversa i nemici
@@ -570,6 +624,8 @@ void Game::updateProjectiles(float dt) {
         }
         if (gone) {
             burst(s.pos, s.color, 12, 3.0f, 0.14f, 0.4f, true, 0);
+            fxFlash(s.pos, s.color * 4.0f, 0.9f + s.radius, 0.15f, 0.6f);
+            fxSparks(s.pos, {0, 1, 0}, 1.8f, 12, 6.0f, s.color * 3.6f);
             projectiles.erase(projectiles.begin() + i);
         } else {
             i++;
@@ -585,6 +641,8 @@ void Game::updateHazards(float dt) {
         if (!h.done && h.age >= h.delay) {
             h.done = true;
             burst(h.pos + Vec3(0, 0.2f, 0), h.color, (int)(14 + h.radius * 8), 3.0f + h.radius, 0.35f, 0.6f, true, -3.0f);
+            fxSparks(h.pos + Vec3(0, 0.15f, 0), {0, 1, 0}, 0.9f, (int)(10 + h.radius * 6), 8.0f, h.color * 3.6f, 0.05f);
+            fxDust(h.pos, (int)(6 + h.radius * 3), h.radius * 0.8f, 0.6f, h.color * 0.16f);
             sound(SFX_FIRE, h.pos, 0.6f, 1.0f);
             if (p.alive() && distXZ(h.pos, p.pos) < h.radius + 0.25f) damage(0, h.damage, 30, h.pos, DF_MAGIC | DF_JUMPABLE, h.owner);
         }
@@ -614,6 +672,16 @@ void Game::updateParticles(float dt) {
         p.vel.y -= p.gravity * dt;
         p.vel *= maxf(0.0f, 1.0f - p.drag * dt);
         p.pos += p.vel * dt;
+        p.size += p.grow * dt;
+        p.rot += p.spin * dt;
+        if (p.bounce && p.vel.y < 0) {
+            const float floor = world.ground(p.pos.x, p.pos.z) + 0.02f;
+            if (p.pos.y < floor) {
+                p.pos.y = floor;
+                p.vel = {p.vel.x * 0.6f, -p.vel.y * 0.4f, p.vel.z * 0.6f};
+                p.spin *= 0.5f;
+            }
+        }
         if (p.life <= 0) {
             particles[i] = particles.back();
             particles.pop_back();
@@ -626,30 +694,30 @@ void Game::updateParticles(float dt) {
     int reg = regionAt(player().pos);
     for (int k = 0; k < 2; k++) {
         Particle q;
-        q.pos = player().pos + Vec3(rng.range(-18, 18), rng.range(0.2f, 7.0f), rng.range(-14, 24));
-        q.life = q.maxLife = rng.range(3.0f, 6.0f);
+        q.pos = player().pos + Vec3(fxRng.range(-18, 18), fxRng.range(0.2f, 7.0f), fxRng.range(-14, 24));
+        q.life = q.maxLife = fxRng.range(3.0f, 6.0f);
         q.gravity = 0;
         q.drag = 0;
         if (dawn > 0.3f) {
-            q.vel = {rng.range(-0.3f, 0.3f), rng.range(0.1f, 0.6f), rng.range(-0.3f, 0.3f)};
+            q.vel = {fxRng.range(-0.3f, 0.3f), fxRng.range(0.1f, 0.6f), fxRng.range(-0.3f, 0.3f)};
             q.size = 0.07f;
             q.color = {1.0f, 0.85f, 0.45f};
             q.alpha = 0.9f;
             q.additive = true;
         } else if (reg == 0) {
-            q.vel = {rng.range(0.1f, 0.7f), rng.range(-0.45f, -0.1f), rng.range(-0.3f, 0.3f)};
+            q.vel = {fxRng.range(0.1f, 0.7f), fxRng.range(-0.45f, -0.1f), fxRng.range(-0.3f, 0.3f)};
             q.size = 0.05f;
             q.color = {0.55f, 0.48f, 0.42f};
             q.alpha = 0.7f;
             q.additive = false;
         } else if (reg == 1) {
-            q.vel = {rng.range(-0.15f, 0.15f), rng.range(0.05f, 0.3f), rng.range(-0.15f, 0.15f)};
+            q.vel = {fxRng.range(-0.15f, 0.15f), fxRng.range(0.05f, 0.3f), fxRng.range(-0.15f, 0.15f)};
             q.size = 0.06f;
             q.color = {0.3f, 0.85f, 0.85f};
             q.alpha = 0.55f;
             q.additive = true;
         } else {
-            q.vel = {rng.range(-0.4f, 0.4f), rng.range(0.3f, 1.1f), rng.range(-0.4f, 0.4f)};
+            q.vel = {fxRng.range(-0.4f, 0.4f), fxRng.range(0.3f, 1.1f), fxRng.range(-0.4f, 0.4f)};
             q.size = 0.07f;
             q.color = {1.0f, 0.42f, 0.1f};
             q.alpha = 0.9f;
@@ -680,7 +748,8 @@ void Game::breakProps(const Vec3& from, const Vec3& to, float reach) {
             debris.push_back(d);
         }
         const Vec3 dust = prop.type == 0 ? Vec3(0.30f, 0.20f, 0.12f) : Vec3(0.45f, 0.24f, 0.15f);
-        burst(prop.pos + Vec3(0, 0.5f, 0), dust, 16, 3.0f, 0.22f, 0.6f, false, 6.0f);
+        fxDust(prop.pos + Vec3(0, 0.2f, 0), 9, 0.5f, 0.55f, dust);
+        fxChips(prop.pos + Vec3(0, 0.6f, 0), away, 12, dust);
         sound(SFX_BLOCK, prop.pos, 0.8f, prop.type == 0 ? 0.55f : 1.7f);
     }
 }

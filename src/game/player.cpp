@@ -196,6 +196,7 @@ bool Game::runBuffered(const Vec3& dir, float amount) {
             p.moveDir = dir;
             p.yaw = yawOf(dir);
             stamina = maxf(0.0f, stamina - 18.0f);
+            fxDust(p.pos - dir * 0.2f, 6, 0.3f, 0.30f, {0.58f, 0.50f, 0.39f});
         } else {
             p.state = ST_BACKSTEP;
             p.dur = 0.42f;
@@ -337,6 +338,8 @@ void Game::updatePlayer(const GameInput& in, float dt) {
                     if (!ready && charge >= kChargeNeeded) {
                         sound(SFX_CAST, p.pos, 0.7f, 1.7f);
                         burst(p.pos + Vec3(0, 1.4f, 0), {1.0f, 0.75f, 0.3f}, 20, 2.5f, 0.1f, 0.5f, true, -2.0f);
+                        fxFlash(p.pos + Vec3(0, 1.5f, 0), {4.0f, 2.7f, 1.0f}, 1.0f, 0.16f, 0.6f);
+                        fxRing(p.pos + Vec3(0, 1.1f, 0), {2.8f, 2.0f, 0.6f}, 1.7f, 0.28f, 0.5f);
                     }
                     break;
                 }
@@ -419,6 +422,7 @@ void Game::updatePlayer(const GameInput& in, float dt) {
             p.hp = minf(p.maxHp, p.hp + p.maxHp * 0.45f);
             sound(SFX_HEAL, p.pos, 1.0f);
             burst(p.pos + Vec3(0, 1.0f, 0), {0.45f, 1.0f, 0.65f}, 30, 2.0f, 0.12f, 0.9f, true, -3.0f);
+            fxRing(p.pos + Vec3(0, 1.0f, 0), {1.4f, 4.2f, 2.4f}, 2.2f, 0.45f, 0.5f);
         }
         if (p.t >= p.dur) { p.state = ST_IDLE; p.t = 0; }
         break;
@@ -472,7 +476,9 @@ void Game::plunge() {
     breakProps(at, at, k.radius);
     const Vec3 floor(at.x, world.ground(at.x, at.z) + actors[0].air + 0.1f, at.z);
     hazards.push_back({floor, k.radius, 0.0f, 0, 0, true, {0.75f, 0.6f, 0.35f}, 0});   // solo effetto visivo
-    burst(floor, {0.45f, 0.38f, 0.30f}, 36, 7.0f, 0.4f, 0.8f, false, 7.0f);
+    fxDust(floor, 22, k.radius * 0.55f, 0.6f, {0.55f, 0.47f, 0.36f});
+    fxChips(floor, {0, 1, 0}, 16, {0.30f, 0.25f, 0.20f});
+    fxFlash(floor + Vec3(0, 0.35f, 0), {4.6f, 3.4f, 1.5f}, 2.0f, 0.17f, 0.4f);
     sound(SFX_BOOM, floor, 0.9f, 1.2f);
     shake = maxf(shake, 0.5f);
     hitstop = maxf(hitstop, 0.07f);

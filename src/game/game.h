@@ -216,6 +216,18 @@ public:
     void damage(int target, float dmg, float poise, const Vec3& from, int flags, int attacker);
     void kill(int actor);
     void burst(const Vec3& pos, const Vec3& color, int count, float speed, float size, float life, bool additive, float gravity);
+    // I mattoni degli effetti (fx.cpp).
+    void fxSparks(const Vec3& at, const Vec3& dir, float spread, int count, float speed, const Vec3& color, float width = 0.04f);
+    void fxDrops(const Vec3& at, const Vec3& dir, float spread, int count, float speed, const Vec3& color, float width = 0.08f);
+    void fxFlash(const Vec3& at, const Vec3& color, float size, float life, float pull = 0.5f);
+    void fxSlash(const Vec3& at, const Vec3& dir, const Vec3& color, float len, float width, float life);
+    void fxRing(const Vec3& at, const Vec3& color, float size, float life, float pull = 0.5f);
+    void fxDust(const Vec3& at, int count, float radius, float size, const Vec3& color);
+    void fxChips(const Vec3& at, const Vec3& dir, int count, const Vec3& color);
+    void fxHit(const Vec3& at, const Vec3& dir, bool heavy);
+    void fxClang(const Vec3& at, const Vec3& dir, float strength);
+    Vec3 hitAt, hitDir;          // il punto di contatto e il verso della lama del colpo in corso
+    bool hitKnown = false;
     void sound(Sfx s, const Vec3& at, float volume = 1.0f, float pitch = 1.0f);
     bool invulnerable() const;
     void perfectDodge();

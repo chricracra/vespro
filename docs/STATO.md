@@ -21,8 +21,10 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
    `confronto_vicine`, `confronto_monumenti`, `dopo_viste_reale`).
 3. **Texture**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa3\` (`confronti_cartone`,
    `confronti_reale`, `prima_personaggi` e `dopo_personaggi`).
-4. Effetti. 5. Stile cartone (resta il predefinito, il realistico deve funzionare). La 4 si inizia
-   quando l'utente la chiede.
+4. **Effetti**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa4\` (`confronti`,
+   `confronti_reale`).
+5. Stile cartone (resta il predefinito, il realistico deve funzionare). Si inizia quando l'utente la
+   chiede.
 
 Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e
 `--chiusura` senza errori, foto prima e dopo, commit locale.
@@ -54,6 +56,21 @@ Della tappa 3, da sapere:
   I vecchi file restano nella cronologia pubblica di git.
 - Nel realistico i cambiamenti sono piccoli: mattoni veri e trama di lino sui vestiti.
 - Tempi a 2560×1440, punto peggiore (Borgo Stretto): 8,3 ms a cartone, 9,5 ms realistico.
+
+Della tappa 4, da sapere:
+
+- Dove stanno: `src/game/fx.cpp` (cosa schizza e quando), `src/game/scene_fx.cpp` (particelle,
+  fiamme, scie, lucciole, riflessi), lo shader delle particelle e l'acqua in `shaders.h`. Le forme sono
+  disegnate dallo shader, senza immagini scaricate.
+- Prima quasi non si vedevano perché l'anti-aliasing temporale le cancellava e nascevano dentro i
+  corpi: ora c'è la maschera `reactive` nel renderer e il punto di contatto del colpo è sulla
+  superficie. La casualità degli effetti (`fxRng`) è separata da quella del gioco.
+- Corretto un difetto vecchio: la lama contro un muro quasi mai faceva scintille.
+- Tempi a 2560×1440: Borgo Stretto 8,9 ms a cartone e 10,3 realistico (0,6–0,7 ms più della tappa 3);
+  mischia con effetti, ora misurata da `--tempi`, 7,4 ms di media (8,2 il peggiore) e 8,5 (9,3).
+- Restano semplici: i riflessi dei lumi sull'Arno sono disegnati, non calcolati sulla scena; la scia di
+  un fendente dall'alto, vista di fronte, è di taglio e quasi non si vede; le lucciole stanno solo su
+  prati e rive.
 
 ## Cosa resta
 
@@ -88,6 +105,7 @@ build\Vespro.exe --scene <cartella>       (titolo, introduzione, dialoghi, final
 build\Vespro.exe --ricordi <cartella>     (i quattro ricordi giocati e fotografati)
 build\Vespro.exe --citta <cartella> 45    (le posizioni delle foto sono in citta.log)
 build\Vespro.exe --personaggi <cartella>
+build\Vespro.exe --effetti <cartella>     (colpi, fuoco, Arno, lucciole; VESPRO_REALE=1 per il realistico)
 build\Vespro.exe --tempi <cartella>       (solo con altri giochi chiusi)
 build\Vespro.exe --monumenti <cartella>   (con viste.txt: righe "nome ex ey ez tx ty tz")
 ```

@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "fx.h"
 #include "../core/math.h"
 
 enum MeshId {
@@ -191,6 +192,9 @@ public:
     void veil(const Mat4& world, const Vec3& color, float alpha);
     void light(const Vec3& pos, const Vec3& color, float radius);
     void particle(const Vec3& pos, float size, const Vec3& color, float alpha, bool additive);
+    void sprite(const Sprite& s);
+    // Quadrilatero libero (la scia di una lama): p0,p1 alla base, p2,p3 in punta; u dal piu vecchio (0) al piu nuovo (1).
+    void ribbon(const Vec3 p[4], float u0, float u1, const Vec3& color, float alpha, int shape, float seed);
     void render(const PostFx& fx);
 
     // UI in coordinate pixel.
@@ -270,6 +274,7 @@ private:
         Vec3 p;
         float u, v;
         float c[4];
+        float d[4];   // forma, seme, eta (0..1), dato della forma
     };
     struct Glyph {
         float u0, v0, u1, v1, w, adv;
@@ -278,7 +283,7 @@ private:
     static constexpr int kMaxLights = 32;
     static constexpr int kMaxInstances = 160000;
     static constexpr int kMaxDynamicVerts = 60000;
-    static constexpr int kMaxParticles = 6000;
+    static constexpr int kMaxParticles = 9000;
     static constexpr int kMaxUiVerts = 60000;
     static constexpr int kBloomLevels = 6;
     static constexpr int kCascades = 3;
@@ -293,6 +298,7 @@ private:
 
     // Bersagli che dipendono dalla risoluzione.
     Target gAlbedo, gNormal, gEmissive, hdr, ldr, ssaoRaw, ssaoBlur, ssrT, shaftT, history[2];
+    Target reactive;   // dove le particelle si muovono: li l'anti-aliasing temporale crede al fotogramma nuovo
     Target bloom[kBloomLevels];
     ID3D11Texture2D* depthTex = nullptr;
     ID3D11DepthStencilView *depthDsv = nullptr, *depthReadDsv = nullptr;

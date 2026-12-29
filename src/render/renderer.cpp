@@ -470,10 +470,11 @@ bool Renderer::createShaders(const std::function<void(const char*, float)>& prog
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
     CHECK(dev->CreateInputLayout(scene, 12, jobs[0].blob->GetBufferPointer(), jobs[0].blob->GetBufferSize(), &ilGeo));
     CHECK(dev->CreateInputLayout(grassL, 5, jobs[5].blob->GetBufferPointer(), jobs[5].blob->GetBufferSize(), &ilGrass));
-    CHECK(dev->CreateInputLayout(partL, 3, jobs[21].blob->GetBufferPointer(), jobs[21].blob->GetBufferSize(), &ilPart));
+    CHECK(dev->CreateInputLayout(partL, 4, jobs[21].blob->GetBufferPointer(), jobs[21].blob->GetBufferSize(), &ilPart));
     for (Job& j : jobs) release(j.blob);
     return true;
 }
@@ -509,6 +510,7 @@ bool Renderer::createTargets() {
     if (!makeTarget(history[0], w, h, DXGI_FORMAT_R16G16B16A16_FLOAT)) return false;
     if (!makeTarget(history[1], w, h, DXGI_FORMAT_R16G16B16A16_FLOAT)) return false;
     if (!makeTarget(ldr, w, h, DXGI_FORMAT_R8G8B8A8_UNORM)) return false;
+    if (!makeTarget(reactive, w, h, DXGI_FORMAT_R8_UNORM)) return false;
     if (!makeTarget(ssaoRaw, w / 2, h / 2, DXGI_FORMAT_R8_UNORM)) return false;
     if (!makeTarget(ssaoBlur, w / 2, h / 2, DXGI_FORMAT_R8_UNORM)) return false;
     if (!makeTarget(ssrT, w / 2, h / 2, DXGI_FORMAT_R16G16B16A16_FLOAT)) return false;
@@ -546,7 +548,7 @@ void Renderer::releaseTargets() {
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     release(backRtv);
     auto rel = [](Target& t) { release(t.srv); release(t.rtv); release(t.tex); };
-    rel(gAlbedo); rel(gNormal); rel(gEmissive); rel(hdr); rel(ldr); rel(ssaoRaw); rel(ssaoBlur); rel(ssrT); rel(shaftT);
+    rel(gAlbedo); rel(gNormal); rel(gEmissive); rel(hdr); rel(ldr); rel(reactive); rel(ssaoRaw); rel(ssaoBlur); rel(ssrT); rel(shaftT);
     rel(history[0]); rel(history[1]);
     for (auto& b : bloom) rel(b);
     release(depthSrv);
@@ -928,17 +930,58 @@ void Renderer::light(const Vec3& pos, const Vec3& color, float radius) {
     lights.push_back({pos, color, radius});
 }
 void Renderer::particle(const Vec3& pos, float size, const Vec3& color, float alpha, bool additive) {
-    if ((int)particles.size() + 6 > kMaxParticles * 6) return;
-    Vec3 fwd = normalize(cam.target - cam.eye);
-    Vec3 right = normalize(cross({0, 1, 0}, fwd)) * (size * 0.5f);
-    Vec3 up = normalize(cross(fwd, right)) * (size * 0.5f);
-    float a = additive ? -alpha : alpha;
-    PVertex q[4] = {{pos - right + up, 0, 0, {color.x, color.y, color.z, a}},
-                    {pos + right + up, 1, 0, {color.x, color.y, color.z, a}},
-                    {pos + right - up, 1, 1, {color.x, color.y, color.z, a}},
-                    {pos - right - up, 0, 1, {color.x, color.y, color.z, a}}};
-    int order[6] = {0, 1, 2, 0, 2, 3};
-    for (int k : order) particles.push_back(q[k]);
+    Sprite s;
+    s.pos = pos;
+    s.width = s.height = size;
+    s.color = color;
+    s.alpha = alpha;
+    s.additive = additive;
+    sprite(s);
+}
+
+void Renderer::sprite(const Sprite& s) {
+    if ((int)particles.size() + 6 > kMaxParticles * 6 || s.alpha <= 0.001f) return;
+    const Vec3 fwd = normalize(cam.target - cam.eye);
+    Vec3 right = normalize(cross({0, 1, 0}, fwd));
+    Vec3 up = normalize(cross(fwd, right));
+    Vec3 centre = s.pos;
+    float w = s.width * 0.5f, h = s.height * 0.5f;
+    if (s.upright) {   // le fiamme stanno dritte nel mondo, girate verso chi guarda
+        up = {0, 1, 0};
+        centre = s.pos + up * h;
+    } else if (length(s.axis) > 1e-5f) {   // scia: la testa e in pos, la coda dietro
+        const Vec3 view = normalize(s.pos - cam.eye);
+        Vec3 along = s.axis - view * dot(s.axis, view);
+        const float shown = length(along) / length(s.axis);
+        if (shown > 0.05f) {
+            right = normalize(along);
+            up = normalize(cross(view, right));
+            w = maxf(s.width * shown, s.height) * 0.5f;   // vista di punta si accorcia, fino a un tondo
+        }
+        centre = s.pos - right * (w - h * 0.5f);
+    } else if (s.rot != 0) {
+        const float cs = std::cos(s.rot), sn = std::sin(s.rot);
+        const Vec3 r0 = right, u0 = up;
+        right = r0 * cs + u0 * sn;
+        up = u0 * cs - r0 * sn;
+    }
+    right = right * w;
+    up = up * h;
+    const float a = s.additive ? -s.alpha : s.alpha;
+    auto v = [&](const Vec3& p, float u, float vv) {
+        return PVertex{p, u, vv, {s.color.x, s.color.y, s.color.z, a}, {(float)s.shape, s.seed, s.age, s.extra}};
+    };
+    const PVertex q[4] = {v(centre - right + up, 0, 0), v(centre + right + up, 1, 0), v(centre + right - up, 1, 1), v(centre - right - up, 0, 1)};
+    for (int k : {0, 1, 2, 0, 2, 3}) particles.push_back(q[k]);
+}
+
+void Renderer::ribbon(const Vec3 p[4], float u0, float u1, const Vec3& color, float alpha, int shape, float seed) {
+    if ((int)particles.size() + 6 > kMaxParticles * 6 || alpha <= 0.001f) return;
+    auto v = [&](int i, float u, float vv) {
+        return PVertex{p[i], u, vv, {color.x, color.y, color.z, alpha}, {(float)shape, seed, 0.0f, 0.0f}};
+    };
+    const PVertex q[4] = {v(0, u0, 0), v(1, u1, 0), v(3, u1, 1), v(2, u0, 1)};
+    for (int k : {0, 1, 2, 0, 2, 3}) particles.push_back(q[k]);
 }
 
 void Renderer::drawMesh(const GpuMesh& m, UINT instances, UINT first) {
@@ -1399,7 +1442,22 @@ void Renderer::render(const PostFx& fx) {
     drawMesh(prims[MESH_BOX], veilCount, veilFirst);
     ctx->PSSetShader(psGlowSh, nullptr, 0);
     for (int i = 0; i < MESH_COUNT; i++) drawMesh(prims[i], glCount[i], glFirst[i]);
+    ctx->ClearRenderTargetView(reactive.rtv, zero);
     if (!particles.empty()) {
+        // Dal lontano al vicino: le forme piene (a cartone) si coprono nell'ordine giusto.
+        const size_t quads = particles.size() / 6;
+        static std::vector<std::pair<float, uint32_t>> order;
+        static std::vector<PVertex> sorted;
+        order.resize(quads);
+        sorted.resize(particles.size());
+        const Vec3 look = normalize(cam.target - cam.eye);
+        for (size_t i = 0; i < quads; i++)
+            order[i] = {dot((particles[i * 6].p + particles[i * 6 + 2].p) * 0.5f - cam.eye, look), (uint32_t)i};
+        std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < quads; i++) std::copy_n(&particles[order[i].second * 6], 6, &sorted[i * 6]);
+        particles.swap(sorted);
+        ID3D11RenderTargetView* targets[2] = {hdr.rtv, reactive.rtv};
+        ctx->OMSetRenderTargets(2, targets, depthReadDsv);
         upload_(ctx, vbParticles, particles.data(), particles.size() * sizeof(PVertex));
         ctx->OMSetBlendState(bsPremul, bf, 0xFFFFFFFF);
         ctx->IASetInputLayout(ilPart);
@@ -1416,9 +1474,9 @@ void Renderer::render(const PostFx& fx) {
 
     // ---- 8. Anti-aliasing temporale
     if (cfg.taa) {
-        ID3D11ShaderResourceView* a[4] = {hdr.srv, prev.srv, depthSrv, gNormal.srv};
+        ID3D11ShaderResourceView* a[5] = {hdr.srv, prev.srv, depthSrv, gNormal.srv, reactive.srv};
         float p[16] = {historyValid ? 1.0f : 0.0f};
-        fullscreen(psTaa, cur.rtv, cur.w, cur.h, a, 4, p, bsOpaque);
+        fullscreen(psTaa, cur.rtv, cur.w, cur.h, a, 5, p, bsOpaque);
     } else {
         ctx->CopyResource(cur.tex, hdr.tex);
     }

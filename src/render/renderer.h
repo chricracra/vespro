@@ -357,6 +357,7 @@ private:
         bool cutout;
         float rough, pale, grime, threshold = 0.45f, blur = 1.2f;
         ID3D11ShaderResourceView* painted = nullptr;   // i vestiti ridipinti, per il cartone
+        float drawn = 0;   // nel cartone hanno ritocchi loro: 1 gli occhi, 2 sopracciglia e ciglia, 3 la pelle
     };
     struct SkinGpu {
         ID3D11Buffer* vb = nullptr;

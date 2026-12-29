@@ -737,9 +737,13 @@ GOut shadeGeo(VSOut i, uniform bool cutout) {
 
     [branch] if (painted && toon && p0.y < 0.5 && A.x >= 0 && (m <= MAT_COURT_WALL || m == MAT_CLIFF || m == MAT_PLASTER ||
                  m == MAT_ROOF || m == MAT_MARBLE || m == MAT_STREET || m == MAT_ASPHALT || m == MAT_BRICK)) {
-        const float big = noise3(i.wp * 0.17), mid = noise3(i.wp * 0.61 + 7.3);
-        albedo *= 0.84 + 0.22 * big + 0.11 * mid;
-        albedo *= lerp(float3(1.06, 1.0, 0.92), float3(0.93, 0.99, 1.08), smoothstep(0.35, 0.65, noise3(i.wp * 0.11 + 3.1)));
+        // Campiture dipinte: chiazze larghe, calde o fredde, dal bordo a pennellata.
+        const float stroke = noise3(i.wp * float3(1.7, 5.5, 1.7)) - 0.5;
+        const float p = noise3(i.wp * 0.34 + 5.0) + stroke * 0.20, r = noise3(i.wp * 0.13 + 3.1) + stroke * 0.10;
+        albedo *= lerp(1.0, float3(1.15, 1.07, 0.92), smoothstep(0.585, 0.600, p)) * lerp(float3(0.84, 0.88, 1.05), 1.0, smoothstep(0.385, 0.400, p));
+        albedo *= lerp(float3(1.05, 0.97, 0.93), float3(0.93, 1.0, 1.08), smoothstep(0.47, 0.53, r));
+        // Al piede dei muri una fascia piu scura, stesa col pennello.
+        if (abs(Ng.y) < 0.35) albedo *= lerp(0.74, 1.0, smoothstep(0.50, 0.55, i.wp.y + stroke * 0.55));
     }
 
     if (toon) {   // colori pieni e puliti
@@ -773,7 +777,8 @@ GOut psLeaf(VSOut i) { return shadeGeo(i, true); }
 GOut psSkinTex(VSOut i) {
     const bool toon = gOptions.y > 0.5;
     float4 tex = gCharTex.Sample(sAniso, i.uv);
-    if (p1.y > 0) clip(tex.a - p1.y);
+    const bool brows = toon && p2.w > 1.5 && p2.w < 2.5;   // sopracciglia e ciglia: nel cartone sono un segno piu grosso
+    if (p1.y > 0) clip(tex.a - p1.y * (brows ? 0.8 : 1.0));
     if (toon) tex.rgb = gCharTex.SampleBias(sAniso, i.uv, p2.y).rgb;
     float3 N = normalize(i.n);
     float3 V = normalize(gCamPos.xyz - i.wp);
@@ -820,7 +825,21 @@ GOut psSkinTex(VSOut i) {
         tex.rgb *= lerp(1.0, lum(d) / max(lum(gMatC[MAT_CLOTH].rgb), 0.01), 1.0);
         tex.rgb *= paintedFolds(i.tp);
     }
+    float glint = 0;
+    if (toon && p2.w > 0.5 && p2.w < 1.5) {   // occhi: bianco pulito, iride grande con l'orlo scuro, pupilla e riflesso
+        const float2 c = i.uv.x > i.uv.y ? float2(0.7070, 0.2975) : float2(0.2890, 0.7100);   // i due centri nella texture
+        const float d = length(i.uv - c) / 0.136, w = max(fwidth(d), 0.02);
+        float3 hue = gCharTex.SampleLevel(sAniso, c + float2(0.07, 0.0), 3).rgb;
+        hue = lerp(lum(hue).xxx, hue, 0.50) * float3(0.85, 1.0, 1.05);   // il marrone della foto diventava rosso
+        float3 iris = lerp(hue * 0.7, hue * 2.1 + 0.012, smoothstep(-0.04, 0.08, i.uv.y - c.y));
+        iris = lerp(iris, float3(0.004, 0.003, 0.008), 1.0 - smoothstep(0.44 - w, 0.44 + w, d));
+        iris = lerp(iris, hue * 0.18, smoothstep(0.78 - w, 0.78 + w, d));
+        tex.rgb = lerp(iris, float3(0.60, 0.58, 0.57), smoothstep(1.0 - w, 1.0 + w, d));
+        glint = 1.0 - smoothstep(0.026, 0.032, length(i.uv - c - float2(-0.034, -0.030)));   // il riflesso in alto
+        tex.rgb = lerp(tex.rgb, 0.85, glint);
+    }
     float3 albedo = tex.rgb * i.col.rgb;
+    if (brows) albedo *= 0.70;
     if (p1.w > 1.0)   // capelli bianchi: la texture scura va anche schiarita, non solo sbiadita
         albedo = lerp(albedo, saturate(0.24 + 3.0 * dot(tex.rgb, float3(0.299, 0.587, 0.114))) * float3(0.84, 0.83, 0.81), p1.w - 1.0);
     else if (p1.w > 0) albedo = lerp(albedo, dot(albedo, float3(0.299, 0.587, 0.114)) * float3(0.90, 1.05, 0.93), p1.w);
@@ -829,14 +848,16 @@ GOut psSkinTex(VSOut i) {
         float stain = smoothstep(0.34, 0.66, n);
         albedo = lerp(albedo, albedo * (0.55 + 0.45 * stain) * lerp(float3(0.90, 0.80, 0.68), float3(1, 1, 1), stain), p2.x);
     }
-    if (toon) {
+    if (toon && !(p2.w > 0.5 && p2.w < 1.5)) {
         float grey = lum(albedo);
         albedo = saturate(grey + (albedo - grey) * 1.3);
     }
+    // L'interno delle orbite e rosso vivo nella texture: sotto gli occhi faceva due macchie.
+    if (toon && p2.w > 2.5 && i.uv.x < 0.16 && i.uv.y > 0.355 && i.uv.y < 0.46) albedo = lum(albedo) * float3(1.55, 0.95, 0.74);
     GOut o;
     o.albedo = float4(saturate(albedo), 1.0);
     o.normal = float4(octEncode(N), toon ? max(p1.x, 0.6) : p1.x, p0.y > 0.5 ? 0.51 : 0.0);
-    o.emissive = float4(albedo * i.prm.x, 1);
+    o.emissive = float4(albedo * i.prm.x + glint * 0.85, 1);
     if (i.prm.y < -1.5) spectral(o, saturate(albedo), N, V, -i.prm.y - 2);
     return o;
 }
@@ -977,60 +998,97 @@ float2 envBrdf(float rough, float ndv) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
-// ---- Stile a cartone: cielo disegnato, luce a fasce nette, ombre colorate, contorni a inchiostro.
+// ---- Stile a cartone: cielo dipinto, tre toni netti a pennellate, ombre blu e luci calde, contorni a inchiostro.
+float cloudField(float2 q) {
+    return noise3(float3(q, 1.0)) * 0.56 + noise3(float3(q * 2.2, 5.0)) * 0.28 + noise3(float3(q * 4.9, 9.0)) * 0.16;
+}
+// Il cielo a celle di azimut e altezza: torna lo scarto (radianti) dal punto della cella, h dice se li c'e una stella.
+float2 starAt(float3 dir, float2 grid, out float h) {
+    const float up = asin(clamp(dir.y, -1.0, 1.0));
+    const float2 q = float2(atan2(dir.z, dir.x), up) * grid, cell = floor(q);
+    h = hash3(float3(cell, grid.x));
+    const float2 shift = float2(hash3(float3(cell, 3.0)), hash3(float3(cell, 5.0))) - 0.5;
+    return (frac(q) - 0.5 - shift * 0.5) / grid * float2(cos(up), 1.0);
+}
 float3 toonSky(float3 dir) {
     float3 zenith = environment(float3(0, 1, 0), 0.85);
     float3 horizon = environment(normalize(float3(dir.x, 0.15, dir.z)), 0.75);
-    // Tinte da cartone: in alto blu, all'orizzonte il colore della luce di quell'ora (pesca all'alba, viola di sera).
-    zenith = lerp(zenith, lum(zenith) * float3(0.55, 0.80, 1.90), 0.55);
+    // In alto blu oltremare, all'orizzonte il colore della luce di quell'ora (pesca all'alba, viola di sera).
+    zenith = lerp(zenith, lum(zenith) * float3(0.46, 0.70, 2.25), 0.75) * 1.05;
     float3 hour = gFogColor.rgb * 2.0 + gSunColor.rgb * 0.02;
-    hour = max(lerp(lum(hour).xxx, hour, 1.6), 0);
-    horizon = lerp(horizon, hour * (lum(horizon) / max(lum(hour), 1e-3)), 0.65);
-    float3 c = lerp(horizon, zenith, smoothstep(0.0, 0.55, dir.y));
-    c = max(lerp(lum(c).xxx, c, 1.45), 0);
-    // Nuvole a sagome piene, in due toni.
-    float2 q = dir.xz / (max(dir.y, 0.0) + 0.22) * 1.5 + float2(gCamPos.w * 0.006, 0);
-    float n = noise3(float3(q, 1.0)) * 0.55 + noise3(float3(q * 2.3, 5.0)) * 0.30 + noise3(float3(q * 5.1, 9.0)) * 0.15;
-    float vis = smoothstep(0.02, 0.22, dir.y);
-    float body = smoothstep(0.570, 0.582, n) * vis, crest = smoothstep(0.650, 0.662, n) * vis;
-    c = lerp(c, c * 1.30 + horizon * 0.30, body);
-    c = lerp(c, c * 1.22 + gSunColor.rgb * 0.02, crest);
-    // Le stelle si spengono quando il sole e forte (alba, pomeriggio e sera calda del 2019).
+    hour = max(lerp(lum(hour).xxx, hour, 2.0), 0);
+    horizon = lerp(horizon, hour * (lum(horizon) / max(lum(hour), 1e-3)), 0.80) * 1.12;
+    float3 c = lerp(horizon, zenith, smoothstep(0.0, 0.46, dir.y));
+    c = max(lerp(lum(c).xxx, c, 1.35), 0);
     float night = saturate((2.8 - lum(gSunColor.rgb)) * 1.1);
+    const float3 L = gSunDir.xyz;
+    const float toL = saturate(dot(dir, L));
+    // Nuvole dipinte: sagome piene dal bordo sfrangiato, tre toni e un filo di luce dalla parte della luna o del sole.
+    float2 q = dir.xz / (max(dir.y, 0.0) + 0.22) * float2(1.0, 1.75) + float2(gCamPos.w * 0.006, 0);
+    q += (float2(noise3(float3(q * 6.0, 2.0)), noise3(float3(q * 6.0, 8.0))) - 0.5) * 0.045;
+    const float n = cloudField(q), lit = cloudField(q + normalize(L.xz + 1e-4) * 0.11);
+    const float vis = smoothstep(0.015, 0.16, dir.y);
+    const float body = smoothstep(0.580, 0.586, n) * vis, core = smoothstep(0.655, 0.661, n) * vis;
+    const float rim = body * (1.0 - smoothstep(0.570, 0.590, lit));
+    const float3 shade = lerp(c * 0.62, horizon * 0.55, 0.35), mid = c * 1.25 + horizon * 0.42;
+    c = lerp(c, shade, body);
+    c = lerp(c, mid, core);
+    c = lerp(c, mid * 1.45 + gSunColor.rgb * 0.05, rim);
     if (night > 0) {
-        float3 cell = floor(dir * 230.0);
-        float h = hash3(cell);
-        c += night * step(0.9972, h) * smoothstep(0.10, 0.35, dir.y) * (1 - body) * (0.45 + 0.25 * sin(gCamPos.w * 2.0 + h * 90.0));
-    }
+        // La luna: disco pieno con i mari dipinti e due aloni netti, dove sta la luce che fa le ombre.
+        const float ang = acos(min(dot(dir, L), 1.0));
+        const float disc = smoothstep(0.047, 0.045, ang), maria = step(0.54, noise3(dir * 46.0));
+        c += night * (1 - body) * (smoothstep(0.075, 0.072, ang) * 0.10 + smoothstep(0.125, 0.121, ang) * 0.06) * float3(0.75, 0.85, 1.2);
+        c = lerp(c, lerp(float3(2.3, 2.15, 1.65), float3(1.55, 1.55, 1.45), maria), disc * night * (1 - core));
+        // Stelle: tanti punti tondi e qualche scintilla a quattro punte che pulsa.
+        float h, g;
+        const float2 dot_ = starAt(dir, float2(150, 170), h), spark = starAt(dir, float2(38, 46), g);
+        const float seen = night * smoothstep(0.08, 0.30, dir.y) * (1 - body) * (1 - disc);
+        c += seen * step(0.9940, h) * smoothstep(0.0022, 0.0013, length(dot_)) * (0.65 + 0.35 * sin(gCamPos.w * 2.0 + h * 900.0));
+        const float arm = 0.0062 * (0.80 + 0.20 * sin(gCamPos.w * 3.1 + g * 700.0));
+        c += seen * step(0.9940, g) * smoothstep(1.10, 0.90, (sqrt(abs(spark.x)) + sqrt(abs(spark.y))) / sqrt(arm)) * float3(1.7, 1.6, 1.3);
+    } else
+        c += gSunColor.rgb * 0.05 * pow(toL, 64.0);
     float thick = saturate(gSunColor.w * 80.0);
     return lerp(c, gFogColor.rgb, saturate(1 - dir.y * 7.0) * 0.85 * thick);
 }
 
-// La luce diffusa sommata va a gradini (in scala di stop), una volta sola: niente anelli sovrapposti.
-float3 toonBand(float3 light) {
-    float l = max(lum(light), 1e-4);
-    float x = log2(l) * 1.35;
-    float q = (floor(x) + smoothstep(0.40, 0.60, frac(x))) / 1.35;
-    return light * (exp2(q) / l);
+// Il tremolio del pennello: rumore stirato lungo la superficie, -0,5..0,5 circa. Serve a sfrangiare i bordi dei toni.
+float brushNoise(float3 wp, float3 N) {
+    const float3 q = abs(N.y) > 0.6 ? float3(dot(wp.xz, float2(0.8, 0.6)) * 1.5, wp.y, dot(wp.xz, float2(-0.6, 0.8)) * 5.5)
+                                    : float3((wp.x + wp.z) * 1.6, wp.y * 6.0, (wp.x - wp.z) * 1.6);
+    return (noise3(q) - 0.5) * 0.75 + (noise3(q * 2.9) - 0.5) * 0.35;
 }
 
+// I contorni. x = inchiostro (sagome spesse, spigoli rientranti sottili), y = filo di luce sugli spigoli sporgenti.
 // 1/z e lineare sullo schermo per le superfici piane: la differenza seconda scatta solo sui bordi veri.
-float inkEdge(float2 uv, float d, float3 N, bool moving) {
-    float2 px = gScreen.zw * max(gScreen.y / 1440.0, 0.6) * (moving ? 2.2 : 1.4);
-    float2 off[4] = { float2(-px.x, 0), float2(px.x, 0), float2(0, -px.y), float2(0, px.y) };
-    float wc = (d - gProj._33) / gProj._43;
-    float w[4];
-    float crease = 0;
-    [unroll] for (int k = 0; k < 4; k++) {
-        float nd = gDepth.SampleLevel(sPoint, uv + off[k], 0);
-        w[k] = (nd - gProj._33) / gProj._43;
-        float4 g = gG1.SampleLevel(sPoint, uv + off[k], 0);
-        if (abs(w[k] - wc) < wc * 0.03 && abs(g.w - kNoLine) > 0.002)
-            crease = max(crease, 1 - dot(N, octDecode(g.xy)));
+float2 inkEdge(float2 uv, float d, float3 wp, float3 N, bool moving) {
+    const float wc = (d - gProj._33) / gProj._43, dist = 1.0 / wc;
+    const float2 px = gScreen.zw * max(gScreen.y / 1440.0, 0.6);
+    // Il tratto e piu grosso da vicino, si assottiglia lontano e respira come a mano libera (fermo sul mondo).
+    const float k = clamp(13.0 / dist, 0.45, 1.25), hand = 0.72 + 0.60 * noise3(wp * 2.1);
+    const float2 wide = px * (moving ? 3.7 : 2.8) * max(k * hand, 0.42);
+    const float2 ring[8] = { float2(-1, 0), float2(1, 0), float2(0, -1), float2(0, 1),
+                             float2(-0.71, -0.71), float2(0.71, 0.71), float2(0.71, -0.71), float2(-0.71, 0.71) };
+    float w[8];
+    [unroll] for (int i = 0; i < 8; i++) w[i] = (gDepth.SampleLevel(sPoint, uv + ring[i] * wide, 0) - gProj._33) / gProj._43;
+    float step2 = max(max(2 * wc - w[0] - w[1], 2 * wc - w[2] - w[3]), max(2 * wc - w[4] - w[5], 2 * wc - w[6] - w[7])) / wc;
+    const float gate = 0.017 + dist * 0.00018;
+    const float outline = smoothstep(gate, gate * 2.0, step2) * saturate((240.0 - dist) / 130.0);
+    // Gli spigoli: campioni vicini sulla stessa superficie con un'altra normale.
+    float inner = 0, light = 0;
+    const float2 thin = px * clamp(k, 0.6, 1.2) * 1.5;
+    [unroll] for (int j = 0; j < 4; j++) {
+        const float2 at = uv + ring[j] * thin;
+        const float nd = gDepth.SampleLevel(sPoint, at, 0), wn = (nd - gProj._33) / gProj._43;
+        const float4 g = gG1.SampleLevel(sPoint, at, 0);
+        if (abs(wn - wc) > wc * 0.03 || abs(g.w - kNoLine) < 0.002) continue;
+        const float bend = smoothstep(0.20, 0.42, 1 - dot(N, octDecode(g.xy)));
+        if (dot(worldFromDepth(at, nd) - wp, N) < -0.0009 * dist) light = max(light, bend);   // lo spigolo sporge
+        else inner = max(inner, bend);
     }
-    float step2 = max(2 * wc - w[0] - w[1], 2 * wc - w[2] - w[3]) / wc;   // positiva solo sull'oggetto davanti
-    float edge = max(smoothstep(0.018, 0.040, step2), smoothstep(0.22, 0.45, crease) * 0.8);
-    return edge * saturate((95.0 - 1.0 / wc) / 55.0);
+    const float near = saturate((65.0 - dist) / 30.0);
+    return float2(max(outline, inner * 0.85 * near), light * near * (1 - outline));
 }
 
 float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
@@ -1042,14 +1100,21 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
     float metal = noLine ? 0.0 : saturate((g1.w - (moving ? 0.51 : 0.0)) / 0.49);
     float rough = max(g1.z, 0.04);
     float ndv = saturate(dot(N, Vd)) + 1e-4;
-    float ao = lerp(1.0, g0.a * gAoTex.SampleLevel(sLin, uv, 0), 0.6);
+    // L'occlusione non sfuma: e un tono in piu, netto, negli angoli.
+    float ao = 0.66 + 0.34 * smoothstep(0.52, 0.62, g0.a * gAoTex.SampleLevel(sLin, uv, 0));
     float3 base = g0.rgb;
+    const float brush = moving ? 0.0 : brushNoise(wp, N) * saturate(1.6 - length(gCamPos.xyz - wp) / 45.0);
 
-    // Ambiente quasi piatto e appena violaceo: le ombre restano leggibili e colorate.
-    float3 amb = lerp(irradiance(N), irradiance(float3(0, 1, 0)), 0.65) * gAmbient.x * float3(0.92, 0.90, 1.22) * 1.3;
-    float shadow = smoothstep(0.30, 0.70, shadowSoft(wp, N, 0.0));   // rotazione fissa: il taglio netto trasformerebbe il rumore in puntini
-    float3 light = amb * ao;
-    light += gSunColor.rgb * smoothstep(0.02, 0.14, dot(N, gSunDir.xyz)) * shadow * 0.75;
+    // Ombra: una tinta sola, blu-viola piena. Luce: calda. Il contrasto e di colore prima che di chiaro.
+    const float night = saturate((2.8 - lum(gSunColor.rgb)) * 1.1);   // di giorno le ombre sono azzurre, non oltremare
+    float3 amb = lum(lerp(irradiance(N), irradiance(float3(0, 1, 0)), 0.75)) * gAmbient.x * lerp(float3(0.88, 0.93, 1.38), float3(0.70, 0.78, 1.85), night) * 1.12;
+    float shadow = smoothstep(0.44, 0.56, shadowSoft(wp, N, 0.0) + brush * 0.45);   // rotazione fissa: niente puntini
+    // Il sole (o la luna) a due gradini: di striscio e di fronte.
+    const float ndl = dot(N, gSunDir.xyz) + brush * 0.16;
+    const float sunStep = moving ? 0.90 * smoothstep(0.07, 0.11, ndl) : 0.58 * smoothstep(0.02, 0.05, ndl) + 0.42 * smoothstep(0.40, 0.43, ndl);
+    float3 light = amb * ao + gSunColor.rgb * float3(1.07, 1.0, 0.88) * sunStep * shadow * 0.80;
+    // I lampioni: pozze calde a tre cerchi dal bordo dipinto.
+    float3 lamps = 0;
     int count = (int)gFlags.x;
     [loop] for (int k = 0; k < count; k++) {
         float3 L = gLightPos[k].xyz - wp;
@@ -1057,12 +1122,21 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
         float att = saturate(1 - dist / gLightPos[k].w);
         if (att <= 0) continue;
         L /= max(dist, 0.001);
-        light += gLightCol[k].rgb * att * att * 1.3 * (0.12 + 0.75 * smoothstep(-0.05, 0.25, dot(N, L)));
+        lamps += gLightCol[k].rgb * att * att * 1.3 * (0.12 + 0.75 * smoothstep(-0.05, 0.25, dot(N, L)));
     }
-    // Piu lampade addosso non devono bruciare i colori: sopra una certa luce si comprime.
+    const float power = lum(lamps);
+    if (power > 1e-4) {
+        // Il bordo delle pozze e irregolare anche da lontano: chiazze larghe ferme sul mondo.
+        const float p = power * (moving ? 1.0 : 1.0 + 1.1 * (noise3(wp * 0.85) - 0.5) + 0.55 * brush);
+        const float level = 0.16 * smoothstep(0.060, 0.105, p) + 0.48 * smoothstep(0.34, 0.37, p) + 0.55 * smoothstep(0.95, 0.99, p);
+        const float3 tone = max(lerp(power.xxx, lamps, 1.15), 0) / power;
+        light += tone * level;
+    }
+    // Piu luci addosso non devono bruciare i colori: sopra una certa luce si comprime.
     float total = lum(light);
-    if (total > 1.6) light *= (1.6 + (total - 1.6) * 0.3) / total;
-    light = toonBand(max(light, float3(0.085, 0.080, 0.125)));   // neanche l'angolo piu buio diventa nero
+    if (total > 1.7) light *= (1.7 + (total - 1.7) * 0.3) / total;
+    if (moving) light = lerp(light, lum(light).xxx, 0.24);   // sui volti e sui vestiti i colori restano i loro
+    light = max(light, float3(0.070, 0.070, 0.165));   // neanche l'angolo piu buio diventa nero
 
     float3 c = base * light;
     // Metalli alla maniera dei cartoni: tre toni netti secondo dove specchiano (terra, cielo, riflesso alto).
@@ -1075,7 +1149,12 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
     float gloss = saturate(1 - rough * 1.7);
     if (gloss > 0) {
         float s = pow(saturate(dot(N, normalize(Vd + gSunDir.xyz))), lerp(16.0, 300.0, gloss));
-        c += gSunColor.rgb * smoothstep(0.45, 0.55, s) * shadow * gloss * lerp(float3(0.35, 0.35, 0.35), base, metal);
+        float glint = smoothstep(0.45, 0.55, s);
+        if (rough < 0.2) {   // sull'acqua il riflesso della luna o del sole e una fila di tratti orizzontali
+            const float2 to = normalize(gSunDir.xz + 1e-4);
+            glint *= smoothstep(0.50, 0.56, noise3(float3(dot(wp.xz, to) * 2.4, gCamPos.w * 0.8, dot(wp.xz, float2(-to.y, to.x)) * 0.45)));
+        }
+        c += gSunColor.rgb * glint * shadow * gloss * lerp(float3(0.35, 0.35, 0.35), base, metal);
     }
     // Acqua e vetri continuano a specchiare.
     if (rough < 0.2) {
@@ -1087,9 +1166,13 @@ float3 toonLit(float2 uv, float2 pixel, float d, float3 wp, float3 Vd) {
         c = lerp(c, env, saturate(0.08 + 0.92 * pow(1 - ndv, 4)) * (1 - rough * 4));
     }
     // Luce di taglio sul bordo di persone e oggetti: li stacca dallo sfondo.
-    if (moving) c += smoothstep(0.58, 0.68, 1 - ndv) * saturate(N.y + 0.6) * (amb * 0.7 + gSunColor.rgb * 0.18) * lerp(base, 1.0, 0.25);
+    if (moving) c += smoothstep(0.56, 0.60, 1 - ndv) * saturate(N.y + 0.6) * (amb * 0.9 + gSunColor.rgb * 0.22) * lerp(base, 1.0, 0.30);
     c += emissive;
-    if (!noLine) c = lerp(c, c * float3(0.09, 0.07, 0.14), inkEdge(uv, d, N, moving));
+    if (!noLine) {
+        const float2 line_ = inkEdge(uv, d, wp, N, moving);
+        c = lerp(c, c * 1.55 + base * 0.10, line_.y * (moving ? 0.30 : 0.75));
+        c = lerp(c, c * 0.04 + float3(0.006, 0.003, 0.016), line_.x);
+    }
     return c;
 }
 
@@ -1414,6 +1497,13 @@ float4 psComposite(V i) : SV_Target {
     c = pow(c, 1.0 / 2.2);
     float l = dot(c, float3(0.299, 0.587, 0.114));
     c = max(lerp(float3(l, l, l), c, p1.w * p2.w * (toon ? 1.04 : 1.0)), 0);
+    if (toon) {   // la stampa del cartone: ombre verso il blu, luci verso il caldo, colori pieni, un filo di contrasto
+        const float k = dot(c, float3(0.299, 0.587, 0.114));
+        c = lerp(c, c * float3(0.88, 0.90, 1.20) + float3(0.0, 0.002, 0.018), 1.0 - smoothstep(0.06, 0.42, k));
+        c = lerp(c, c * float3(1.04, 1.01, 0.94), smoothstep(0.45, 0.88, k));
+        c = saturate(lerp(dot(c, float3(0.299, 0.587, 0.114)).xxx, c, 1.12));
+        c = lerp(c, c * c * (3.0 - 2.0 * c), 0.28);
+    }
     float2 q = i.uv * 2 - 1;
     float r = dot(q, q);
     c *= 1 - p0.z * (toon ? 0.35 : 1.0) * saturate(r * 0.34 - 0.06);

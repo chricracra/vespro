@@ -852,7 +852,10 @@ int Renderer::addSkinned(const SkinnedMesh& mesh) {
     if (mesh.parts.empty()) g.parts.push_back({0, (UINT)mesh.i.size(), nullptr, nullptr, false, 0.8f, 0, 0});
     for (const SkinPart& p : mesh.parts)
         g.parts.push_back({p.first, p.count, charTexture(p.texture), charTexture(p.normal), p.cutout, p.rough, p.pale, p.grime, p.threshold, p.blur,
-                           p.texture.find(L"\\clothes\\") != std::wstring::npos ? paintedTexture(p.texture) : nullptr});
+                           p.texture.find(L"\\clothes\\") != std::wstring::npos ? paintedTexture(p.texture) : nullptr,
+                           p.texture.find(L"\\eyes\\") != std::wstring::npos ? 1.0f
+                           : p.texture.find(L"\\eyebrows\\") != std::wstring::npos || p.texture.find(L"\\eyelashes\\") != std::wstring::npos ? 2.0f
+                           : p.texture.find(L"\\skins\\") != std::wstring::npos ? 3.0f : 0.0f});
     skins.push_back(g);
     return (int)skins.size() - 1;
 }
@@ -895,6 +898,7 @@ void Renderer::drawSkins(bool shadow) {
                 const bool repaint = p.painted && cfg.cartoon;
                 pass[9] = repaint ? 0.0f : p.blur;
                 pass[10] = p.painted ? 1.0f : 0.0f;   // e un vestito: ha la sua trama
+                pass[11] = p.drawn;
                 upload_(ctx, cbPass, pass, sizeof(pass));
                 ID3D11ShaderResourceView* srvs[2] = {repaint ? p.painted : p.texture, p.normal};
                 ctx->PSSetShaderResources(2, 2, srvs);

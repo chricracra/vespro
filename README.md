@@ -95,8 +95,9 @@ Salvataggi, opzioni e log: `%LOCALAPPDATA%\Vespro\` (la città salva in `save_ci
 
 ## Grafica
 
-Lo stile predefinito è **a cartone**: colori pieni, luce a fasce, contorni a inchiostro e cielo
-disegnato. In **Opzioni → Stile grafico** si torna a **Realistico**.
+Lo stile predefinito è **a cartone**, dipinto: tre toni netti dal bordo a pennellata, ombre blu e luci
+calde, contorni a inchiostro più grossi sulle sagome, texture disegnate, occhi con il riflesso e un cielo
+con nuvole, luna e stelle. In **Opzioni → Stile grafico** si torna a **Realistico**.
 
 In **Opzioni** si sceglie la qualità (Bassa / Media / Alta / Ultra), la risoluzione 3D (50–150 %),
 V-Sync e schermo intero. In **Opzioni → Effetti grafici** ogni effetto si accende e spegne da solo:
@@ -127,7 +128,7 @@ sui prati e lungo le rive.
 dialoghi e nelle scene iniziali. I testi per generarli sono in
 [`docs\PROMPT_IMMAGINI.md`](docs/PROMPT_IMMAGINI.md).
 
-**Prestazioni:** su una RTX 3070 a 2560×1440 un fotogramma richiede da 6,3 a 8,9 ms in stile cartone e
+**Prestazioni:** su una RTX 3070 a 2560×1440 un fotogramma richiede da 6,3 a 9,2 ms in stile cartone e
 fino a 10,3 ms in realistico (misurato con `--tempi`; per 60 fotogrammi al secondo ne bastano 16,7). La
 geometria della città occupa circa 1,6 GB di memoria video.
 

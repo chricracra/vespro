@@ -1,16 +1,14 @@
-﻿# Prepara le texture dipinte dello stile a cartone (assets\textures_dipinte). I risultati stanno nella repository:
-# lo script serve solo a rifarle. Alcune partono dal pacchetto CC0 "aiboom anime cel" (generato con un'AI), le altre
-# sono disegnate da zero qui sotto.
-#   -Cache <cartella>   dove tenere gli archivi scaricati (predefinita: la cartella temporanea di Windows)
-#   -Solo a,b           rifa solo le texture indicate
-param([string]$Cache, [string]$Solo)
+﻿# Disegna le texture dipinte dello stile a cartone (assets\textures_dipinte). I risultati stanno nella repository:
+# lo script serve solo a rifarle. Sono tutte disegnate da zero qui sotto, senza immagini di partenza: dalle foto
+# di assets\textures prende soltanto la luminosita media, su cui sono tarate le tinte dei palazzi.
+#   -Solo a,b   rifa solo le texture indicate
+param([string]$Solo)
 $only = @($Solo -split ',' | Where-Object { $_ })
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $photos = Join-Path $root 'assets\textures'
 $out = Join-Path $root 'assets\textures_dipinte'
-if (-not $Cache) { $Cache = Join-Path ([IO.Path]::GetTempPath()) 'vespro-dipinte' }
-Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.Drawing
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -27,7 +25,6 @@ public static class Paint {
         public float[] R = new float[N * N], G = new float[N * N], B = new float[N * N];   // colore sRGB 0..1
         public float[] H = new float[N * N], Rough = new float[N * N];
         public float[] M = new float[N * N];                                               // pennellate (moltiplicatore)
-        public float[] Nx, Ny;                                                             // normali gia pronte (pacchetto)
         public Tex() { for (int i = 0; i < N * N; i++) { M[i] = 1; H[i] = 0.5f; Rough[i] = 0.85f; } }
     }
     public struct Col {
@@ -248,30 +245,6 @@ public static class Paint {
         for (int i = 0; i < N * N; i++) t.Rough[i] = L.Edge[i] < 4 ? 0.9f : 0.45f;
         return t;
     }
-    public static Tex Lastroni() {
-        var t = new Tex();
-        Brush(t, 11, 5200, 40, 190, 10, 34, -0.55f, 0.45f, 0.11f);
-        Speckle(t, 12, 5000, 3, 11, 0.22f);
-        var L = Courses(13, 4, 0.14f, 1.1f, 2.1f, 9.0f, 34);
-        var ink = new Col(56, 47, 42);
-        Stones(t, L, 14, new[] { new Col(156, 146, 132), new Col(140, 134, 126), new Col(172, 158, 138), new Col(128, 126, 126), new Col(162, 144, 126) },
-               ink, 9, 30, 0.10f, 0.03f);
-        CrackStones(t, L, 15, 0.45f, ink, new Col(206, 196, 178), 6);
-        Moss(t, L, 16, new Col(88, 92, 58), 9, 0.65f);
-        return t;
-    }
-    public static Tex Selciato() {
-        var t = new Tex();
-        Brush(t, 21, 5200, 30, 150, 8, 28, 0.6f, 0.6f, 0.12f);
-        Speckle(t, 22, 7000, 3, 10, 0.25f);
-        var L = Courses(23, 6, 0.18f, 0.9f, 1.8f, 13.0f, 46);
-        var ink = new Col(46, 42, 42);
-        Stones(t, L, 24, new[] { new Col(120, 122, 128), new Col(136, 134, 132), new Col(106, 110, 120), new Col(146, 138, 128), new Col(126, 120, 118) },
-               ink, 10, 34, 0.13f, 0.035f);
-        CrackStones(t, L, 25, 0.22f, ink, new Col(184, 182, 176), 5);
-        Moss(t, L, 26, new Col(78, 84, 56), 10, 0.69f);
-        return t;
-    }
     public static Tex Coppi() {
         var t = new Tex();
         const int columns = 8, rows = 4;
@@ -365,7 +338,7 @@ public static class Paint {
     public static Tex Terra() {
         var t = new Tex();
         Brush(t, 51, 6500, 30, 150, 10, 40, 0.2f, 1.6f, 0.14f);
-        Speckle(t, 52, 9000, 3, 12, 0.30f);
+        Speckle(t, 52, 1800, 8, 22, 0.26f);
         Parallel.For(0, N * N, i => {
             float u = (float)(i % N) / N, v = (float)(i / N) / N;
             float n = Fbm(u, v, 6, 4, 53);
@@ -456,25 +429,18 @@ public static class Paint {
     }
     public static Tex Acciaio() {
         var t = new Tex();
-        Brush(t, 91, 1400, 260, 700, 90, 240, -0.9f, 0.35f, 0.045f);
-        Brush(t, 92, 1500, 90, 300, 8, 22, -0.9f, 0.10f, 0.07f);
+        Brush(t, 91, 130, 900, 1900, 90, 240, -0.9f, 0.07f, 0.20f);
         Parallel.For(0, N * N, i => {
-            float u = (float)(i % N) / N, v = (float)(i / N) / N;
-            float d1, d2, cx, cy; int id;
-            Cells(u + (Fbm(u, v, 10, 3, 93) - 0.5f) * 0.05f, v + (Fbm(u, v, 10, 3, 94) - 0.5f) * 0.05f, 11, 95, out d1, out d2, out id, out cx, out cy);
-            float dent = 1 + (-cy - cx * 0.5f) * 0.11f + (Hash(id, 1, 96) - 0.5f) * 0.05f;
-            float patina = Smooth(0.60f, 0.72f, Fbm(u, v, 5, 5, 97));
-            Set(t, i, new Col(160, 160, 164), dent * t.M[i]);
-            Mix(t, i, new Col(100, 82, 68), patina * 0.55f);
-            t.H[i] = 0.5f + 0.25f * Sat(d1);
-            t.Rough[i] = 0.5f + 0.4f * patina;
+            Set(t, i, new Col(160, 160, 165), Flat(t.M[i], 0.07f));
+            t.H[i] = 0.5f;
+            t.Rough[i] = 0.48f;
         });
         var r = new Random(98);
-        for (int k = 0; k < 200; k++) {
-            float x = (float)r.NextDouble() * N, y = (float)r.NextDouble() * N, a = (float)r.NextDouble() * 6.28f, l = 26 + (float)(r.NextDouble() * r.NextDouble()) * 220;
+        for (int k = 0; k < 16; k++) {
+            float x = (float)r.NextDouble() * N, y = (float)r.NextDouble() * N, a = -0.9f + (float)(r.NextDouble() - 0.5) * 1.6f, l = 60 + (float)r.NextDouble() * 180;
             float x1 = x + (float)Math.Cos(a) * l, y1 = y + (float)Math.Sin(a) * l;
-            Line(t, x, y + 4, x1, y1 + 4, 4.5f, new Col(52, 48, 46), 0.55f, 0.04f);
-            Line(t, x, y, x1, y1, 3.5f, new Col(240, 240, 236), 0.8f, 0);
+            Line(t, x, y + 6, x1, y1 + 6, 6, new Col(74, 70, 84), 0.6f, 0);
+            Line(t, x, y, x1, y1, 5, new Col(232, 234, 240), 0.85f, 0);
         }
         return t;
     }
@@ -498,15 +464,15 @@ public static class Paint {
         return t;
     }
     public static Tex Lana() {
-        var t = Weave(101, 32, 0.24f, 0.07f, new Col(150, 150, 150));
+        var t = Weave(101, 32, 0.09f, 0.10f, new Col(150, 150, 150));
         var r = new Random(105);
-        for (int k = 0; k < 5200; k++) {                         // peluria
+        for (int k = 0; k < 900; k++) {                          // peluria
             float x = (float)r.NextDouble() * N, y = (float)r.NextDouble() * N, a = (float)r.NextDouble() * 6.28f, d = (float)(r.NextDouble() - 0.42);
             Stroke(x, y, 24, 3.5f, a, (i, c, s) => { float f = 1 + d * 0.55f * c; t.R[i] *= f; t.G[i] *= f; t.B[i] *= f; });
         }
         return t;
     }
-    public static Tex Stoffa() { return Weave(111, 16, 0.17f, 0.06f, new Col(160, 160, 160)); }
+    public static Tex Stoffa() { return Weave(111, 16, 0.06f, 0.09f, new Col(160, 160, 160)); }
     public static Tex Cuoio() {
         var t = new Tex();
         Brush(t, 121, 1200, 120, 420, 50, 150, 0.7f, 1.6f, 0.07f);
@@ -515,7 +481,7 @@ public static class Paint {
             float d1, d2, cx, cy; int id;
             Cells(u + (Fbm(u, v, 40, 2, 122) - 0.5f) * 0.02f, v + (Fbm(u, v, 40, 2, 123) - 0.5f) * 0.02f, 46, 124, out d1, out d2, out id, out cx, out cy);
             float edge = d2 - d1;
-            float k = 0.95f + 0.16f * Smooth(0.0f, 0.35f, edge) - 0.10f * cy + (Hash(id, 2, 125) - 0.5f) * 0.12f;
+            float k = 0.98f + 0.07f * Smooth(0.0f, 0.35f, edge) - 0.04f * cy + (Hash(id, 2, 125) - 0.5f) * 0.05f;
             float wear = Smooth(0.58f, 0.80f, Fbm(u, v, 5, 5, 126)) * 0.55f;
             Set(t, i, new Col(132, 120, 108), k * t.M[i] * (1 + 0.38f * wear));
             t.H[i] = 0.3f + 0.4f * Smooth(0.0f, 0.35f, edge);
@@ -528,21 +494,191 @@ public static class Paint {
     }
     public static Tex Asfalto() {
         var t = new Tex();
-        Brush(t, 131, 2600, 60, 260, 16, 60, 0.2f, 1.6f, 0.09f);
-        Speckle(t, 132, 26000, 3, 10, 0.55f);
+        Brush(t, 131, 700, 180, 620, 60, 170, 0.2f, 1.6f, 0.15f);
+        Speckle(t, 132, 500, 10, 22, 0.34f);
         Parallel.For(0, N * N, i => {
             float u = (float)(i % N) / N, v = (float)(i / N) / N;
             float n = Fbm(u, v, 7, 4, 133);
-            Set(t, i, new Col(100, 100, 106), (0.86f + 0.28f * n) * t.M[i]);
+            Set(t, i, new Col(102, 100, 110), (0.96f + 0.08f * n) * Flat(t.M[i], 0.075f));
             t.H[i] = 0.4f + 0.2f * n;
         });
         var r = new Random(134);
-        for (int k = 0; k < 7; k++)
-            Crack(t, r, (float)r.NextDouble() * N, (float)r.NextDouble() * N, (float)r.NextDouble() * 6.28f, 14, 44, 7, new Col(40, 40, 44), new Col(140, 140, 146));
+        for (int k = 0; k < 9; k++)
+            Crack(t, r, (float)r.NextDouble() * N, (float)r.NextDouble() * N, (float)r.NextDouble() * 6.28f, 14, 44, 9, new Col(36, 34, 46), new Col(154, 150, 160));
         return t;
     }
 
-    // ---------------------------------------------------------------- dal pacchetto
+    // ---------------------------------------------------------------- la pittura a campiture dello stile a cartone
+    // Le pennellate di M ridotte a tre toni netti: chiaro, medio, scuro.
+    static float Flat(float m, float step) { return 1 + step * (Smooth(1.025f, 1.040f, m) - Smooth(0.975f, 0.960f, m)); }
+    static readonly Col Glow = new Col(255, 232, 184), Dusk = new Col(58, 36, 84);
+    // Pietre in corsi: tinte ben diverse, un filo di luce calda sopra e a sinistra, ombra viola sotto e a destra,
+    // fughe larghe e irregolari, inchiostro attorno a ogni pietra.
+    static void Painted(Tex t, Layout L, int seed, Col[] palette, Col joint, float jointW, float band, float spread, float step) {
+        var r = new Random(seed);
+        var baseCol = new Col[L.Count];
+        var tone = new float[L.Count];
+        for (int k = 0; k < L.Count; k++) { baseCol[k] = palette[r.Next(palette.Length)]; tone[k] = 1 + (float)(r.NextDouble() * 2 - 1) * spread; }
+        Parallel.For(0, N * N, i => {
+            float u = (float)(i % N) / N, v = (float)(i / N) / N, d = L.Edge[i];
+            float jw = jointW * (0.60f + 0.80f * Value(u, v, 40, 40, seed + 3));
+            if (d < jw) { Set(t, i, joint, 0.9f + 0.2f * Value(u, v, 90, 90, seed + 4)); t.H[i] = 0.1f; t.Rough[i] = 0.95f; return; }
+            Set(t, i, baseCol[L.Id[i]], tone[L.Id[i]] * Flat(t.M[i], step));
+            float bw = band * (0.45f + 1.1f * Value(u, v, 26, 26, seed + 5));
+            if (d < jw + bw) { if (L.Side[i] < 2) Mix(t, i, Glow, 0.34f); else Mix(t, i, Dusk, 0.38f); }
+            if (d < jw + 5) Mix(t, i, joint, 0.62f);
+            t.H[i] = 0.42f + 0.45f * Smooth(jw, jw + band * 1.8f, d);
+            t.Rough[i] = 0.85f;
+        });
+    }
+    // Scheggiature agli angoli: piccoli morsi del colore della fuga.
+    static void Chips(Tex t, Layout L, int seed, float share, Col joint) {
+        var r = new Random(seed);
+        foreach (var b in L.Boxes) {
+            if (r.NextDouble() > share) continue;
+            float x = r.NextDouble() < 0.5 ? b[0] + 20 : b[2] - 20, y = r.NextDouble() < 0.5 ? b[1] + 20 : b[3] - 20;
+            Stroke(x, y, 50 + (float)r.NextDouble() * 60, 16 + (float)r.NextDouble() * 22, (float)r.NextDouble() * 3.14f,
+                   (i, c, s) => { Mix(t, i, joint, c); t.H[i] -= 0.25f * c; });
+        }
+    }
+    public static Tex Conci() {
+        var t = new Tex();
+        Brush(t, 201, 1500, 80, 300, 30, 90, -0.6f, 0.35f, 0.16f);
+        var L = Courses(202, 7, 0.16f, 1.15f, 2.2f, 7.0f, 30);
+        var joint = new Col(70, 48, 52);
+        Painted(t, L, 203, new[] { new Col(198, 162, 112), new Col(176, 140, 100), new Col(214, 184, 134), new Col(158, 128, 112), new Col(190, 142, 108) },
+                joint, 14, 17, 0.07f, 0.09f);
+        Chips(t, L, 204, 0.45f, joint);
+        CrackStones(t, L, 205, 0.16f, joint, new Col(232, 208, 166), 6);
+        Moss(t, L, 206, new Col(104, 116, 58), 14, 0.70f);
+        return t;
+    }
+    public static Tex Mattoni() {
+        var t = new Tex();
+        Brush(t, 211, 2600, 50, 170, 16, 44, -0.4f, 0.3f, 0.15f);
+        var L = Courses(212, 12, 0.04f, 2.0f, 2.5f, 4.0f, 18);
+        var joint = new Col(198, 176, 152);
+        Painted(t, L, 213, new[] { new Col(172, 96, 72), new Col(188, 116, 84), new Col(154, 84, 72), new Col(198, 136, 100), new Col(138, 78, 80), new Col(176, 108, 78) },
+                joint, 8, 8, 0.08f, 0.10f);
+        Chips(t, L, 214, 0.20f, joint);
+        return t;
+    }
+    public static Tex Lastroni() {
+        var t = new Tex();
+        Brush(t, 11, 1600, 80, 320, 30, 100, -0.55f, 0.40f, 0.16f);
+        var L = Courses(13, 4, 0.14f, 1.1f, 2.1f, 9.0f, 40);
+        var joint = new Col(56, 42, 52);
+        Painted(t, L, 14, new[] { new Col(178, 162, 136), new Col(148, 142, 136), new Col(194, 174, 140), new Col(160, 150, 146), new Col(136, 138, 144) },
+                joint, 13, 22, 0.06f, 0.08f);
+        Chips(t, L, 17, 0.55f, joint);
+        CrackStones(t, L, 15, 0.30f, joint, new Col(226, 212, 186), 7);
+        Moss(t, L, 16, new Col(98, 108, 58), 13, 0.68f);
+        return t;
+    }
+    public static Tex Selciato() {
+        var t = new Tex();
+        Brush(t, 21, 2200, 60, 220, 22, 70, 0.6f, 0.45f, 0.16f);
+        var L = Courses(23, 6, 0.18f, 0.9f, 1.8f, 13.0f, 58);
+        var joint = new Col(42, 32, 46);
+        Painted(t, L, 24, new[] { new Col(124, 128, 140), new Col(150, 142, 130), new Col(108, 114, 130), new Col(164, 148, 126), new Col(132, 124, 130) },
+                joint, 14, 20, 0.08f, 0.10f);
+        CrackStones(t, L, 25, 0.14f, joint, new Col(196, 192, 196), 6);
+        Moss(t, L, 26, new Col(88, 100, 60), 14, 0.71f);
+        return t;
+    }
+    public static Tex Ciottoli() {
+        var t = new Tex();
+        Brush(t, 221, 2400, 40, 150, 18, 48, -0.7f, 0.6f, 0.16f);
+        var palette = new[] { new Col(130, 136, 148), new Col(160, 150, 136), new Col(180, 156, 122), new Col(142, 128, 136), new Col(110, 118, 132) };
+        var joint = new Col(56, 40, 46);
+        const int n = 8;
+        Parallel.For(0, N * N, i => {
+            float u = (float)(i % N) / N, v = (float)(i / N) / N;
+            float wu = u + (Fbm(u, v, 14, 3, 222) - 0.5f) * 0.045f, wv = v + (Fbm(u, v, 14, 3, 227) - 0.5f) * 0.045f;
+            float d1, d2, cx, cy; int id;
+            Cells(wu, wv, n, 223, out d1, out d2, out id, out cx, out cy);
+            float edge = Math.Min((d2 - d1) * 0.5f, 0.68f - d1) * N / n;
+            if (edge < 10) {
+                Set(t, i, joint, 0.85f + 0.3f * Value(u, v, 90, 90, 228));
+                float m = Smooth(0.66f, 0.72f, Fbm(u, v, 9, 4, 229));
+                if (m > 0) Mix(t, i, new Col(100, 112, 58), m);
+                t.H[i] = 0.1f; t.Rough[i] = 0.95f;
+                return;
+            }
+            Set(t, i, palette[(int)(Hash(id, 4, 225) * palette.Length) % palette.Length], (0.90f + 0.20f * Hash(id, 3, 224)) * Flat(t.M[i], 0.09f));
+            float slope = cy * 0.9f + cx * 0.45f;                  // negativo in alto a sinistra: li batte la luce
+            if (slope < -0.17f && edge < 40) Mix(t, i, Glow, 0.36f);
+            if (slope > 0.10f && edge < 52) Mix(t, i, Dusk, 0.38f);
+            if (edge < 15) Mix(t, i, joint, 0.62f);
+            t.H[i] = 0.35f + 0.5f * Smooth(10, 70, edge);
+            t.Rough[i] = 0.80f;
+        });
+        return t;
+    }
+    // Assi verticali: tinte diverse, fessure a inchiostro, venature lunghe disegnate, qualche nodo e i chiodi.
+    public static Tex Assi() {
+        var t = new Tex();
+        Brush(t, 231, 1100, 260, 800, 18, 52, 1.5708f, 0.02f, 0.18f);
+        const int planks = 7;
+        float W = (float)N / planks;
+        var palette = new[] { new Col(132, 82, 48), new Col(154, 98, 56), new Col(114, 68, 46), new Col(168, 112, 64), new Col(140, 84, 60) };
+        var ink = new Col(44, 24, 28);
+        Parallel.For(0, N * N, i => {
+            int x = i % N, y = i / N;
+            float u = (float)x / N, v = (float)y / N;
+            float xx = x + (Value(u, v, 3, 5, 232) - 0.5f) * 16;
+            int plank = Mod((int)Math.Floor(xx / W), planks);
+            float fx = xx - (float)Math.Floor(xx / W) * W, edge = Math.Min(fx, W - fx);
+            float yy = y - Hash(plank, 1, 233) * N;
+            if (yy < 0) yy += N;
+            float end = Math.Min(yy, N - yy);
+            t.Rough[i] = 0.8f;
+            if (edge < 6 || end < 5) { Set(t, i, ink, 1); t.H[i] = 0.12f; return; }
+            Set(t, i, palette[(int)(Hash(plank, 2, 234) * palette.Length) % palette.Length], (0.92f + 0.16f * Hash(plank, 3, 235)) * Flat(t.M[i], 0.10f));
+            float s = fx / W * 3.0f + (Value(u, v, 4, 3, 236 + plank) - 0.5f) * 1.7f, f = s - (float)Math.Floor(s);
+            if (Math.Abs(f - 0.5f) < 0.045f && Value(u, v, 7, 6, 250 + plank) > 0.40f) Mix(t, i, ink, 0.42f);
+            if (fx < 20) Mix(t, i, Glow, 0.24f);
+            if (fx > W - 24 || end < 18) Mix(t, i, Dusk, 0.36f);
+            if (edge < 10) Mix(t, i, ink, 0.6f);
+            t.H[i] = 0.45f + 0.35f * Smooth(6, 30, edge);
+        });
+        var r = new Random(237);
+        for (int p = 0; p < planks; p++) {
+            float top = Hash(p, 1, 233) * N;
+            for (int k = -1; k <= 1; k += 2)                        // i chiodi ai due capi
+                foreach (var at in new[] { 0.28f, 0.72f }) {
+                    float x = (p + at) * W, y = top + k * 46;
+                    Stroke(x, y, 20, 19, 0, (i, c, s) => { Mix(t, i, ink, c); });
+                    Stroke(x - 3, y - 4, 8, 6, 0.7f, (i, c, s) => { Mix(t, i, Glow, c * 0.7f); });
+                }
+            if (r.NextDouble() < 0.6) {                             // un nodo
+                float x = (p + 0.3f + 0.4f * (float)r.NextDouble()) * W, y = (float)r.NextDouble() * N;
+                Stroke(x, y, 130, 56, 1.5708f, (i, c, s) => { Mix(t, i, ink, c * 0.45f); });
+                Stroke(x, y, 66, 28, 1.5708f, (i, c, s) => { Mix(t, i, ink, c * 0.85f); });
+            }
+        }
+        return t;
+    }
+    // L'intonaco si ricolora con la tinta del palazzo: solo chiari e scuri, a grandi pennellate, e poche crepe.
+    public static Tex Intonaco() {
+        var t = new Tex();
+        var fine = new Tex();
+        Brush(t, 241, 800, 220, 640, 70, 180, -0.5f, 0.35f, 0.14f);
+        Brush(fine, 242, 1500, 60, 230, 18, 60, -0.5f, 0.45f, 0.13f);
+        Parallel.For(0, N * N, i => {
+            float k = Flat(t.M[i], 0.058f) * Flat(fine.M[i], 0.030f);
+            Set(t, i, new Col(188, 188, 188), k);
+            t.H[i] = 0.5f + (k - 1) * 0.5f;
+            t.Rough[i] = 0.9f;
+        });
+        var r = new Random(243);
+        for (int k = 0; k < 9; k++)
+            Crack(t, r, (float)r.NextDouble() * N, (float)r.NextDouble() * N, 1.57f + (float)(r.NextDouble() - 0.5) * 2.2f, 7, 34, 6,
+                  new Col(96, 96, 96), new Col(232, 232, 232));
+        return t;
+    }
+
+    // ---------------------------------------------------------------- lettura
     static byte[] Pixels(string path) {
         using (var src = new Bitmap(path))
         using (var bmp = new Bitmap(N, N, PixelFormat.Format32bppArgb)) {
@@ -557,43 +693,6 @@ public static class Paint {
             bmp.UnlockBits(d);
             return px;
         }
-    }
-    // Sposta il colore; la luminosita la rimette a posto Save.
-    public static void Tint(Tex t, float r, float g, float b) {
-        for (int i = 0; i < t.R.Length; i++) { t.R[i] = Sat(t.R[i] * r); t.G[i] = Sat(t.G[i] * g); t.B[i] = Sat(t.B[i] * b); }
-    }
-
-    // 'contrast' allarga o stringe le differenze di chiaro; 'saturate' quelle di colore.
-    public static Tex Pack(string stem, float contrast, float saturate) {
-        var t = new Tex();
-        var a = Pixels(stem + "_albedo.png");
-        var n = Pixels(stem + "_normal.png");
-        var rough = Pixels(stem + "_roughness.png");
-        t.Nx = new float[N * N]; t.Ny = new float[N * N];
-        var lum = new float[N * N];
-        double mean = 0;
-        for (int i = 0; i < N * N; i++) { lum[i] = (0.11f * a[i * 4] + 0.59f * a[i * 4 + 1] + 0.30f * a[i * 4 + 2]) / 255f; mean += lum[i]; }
-        float middle = (float)(mean / (N * N));
-        Parallel.For(0, N * N, i => {
-            float l = lum[i];
-            float target = Math.Max(0.02f, middle + (l - middle) * contrast);
-            float k = target / Math.Max(l, 0.02f);
-            float r = a[i * 4 + 2] / 255f, g = a[i * 4 + 1] / 255f, b = a[i * 4] / 255f;
-            t.R[i] = Sat((l + (r - l) * saturate) * k);
-            t.G[i] = Sat((l + (g - l) * saturate) * k);
-            t.B[i] = Sat((l + (b - l) * saturate) * k);
-            // Le mappe del pacchetto sono OpenGL: il verde va capovolto.
-            t.Nx[i] = n[i * 4 + 2] / 255f * 2 - 1;
-            t.Ny[i] = -(n[i * 4 + 1] / 255f * 2 - 1);
-            t.Rough[i] = rough[i * 4 + 2] / 255f;
-        });
-        var smooth = Blur(lum, 3);
-        var sorted = new float[N * N / 61];
-        for (int i = 0; i < sorted.Length; i++) sorted[i] = smooth[i * 61];
-        Array.Sort(sorted);
-        float lo = sorted[sorted.Length / 12], hi = sorted[sorted.Length * 9 / 10];
-        for (int i = 0; i < N * N; i++) t.H[i] = 0.1f + 0.8f * Sat((smooth[i] - lo) / Math.Max(hi - lo, 0.01f));
-        return t;
     }
     // Media mobile quadrata che si ripete ai bordi.
     static float[] Blur(float[] src, int radius) {
@@ -671,15 +770,11 @@ public static class Paint {
         var arm = new byte[N * N * 4];
         Parallel.For(0, N * N, i => {
             int x = i % N, y = i / N;
-            float nx, ny;
-            if (t.Nx != null) { nx = t.Nx[i]; ny = t.Ny[i]; }
-            else {
-                float gx = t.H[y * N + Mod(x + 2, N)] - t.H[y * N + Mod(x - 2, N)];
-                float gy = t.H[Mod(y + 2, N) * N + x] - t.H[Mod(y - 2, N) * N + x];
-                nx = -gx * relief; ny = -gy * relief;
-                float len = (float)Math.Sqrt(nx * nx + ny * ny + 1);
-                nx /= len; ny /= len;
-            }
+            float gx = t.H[y * N + Mod(x + 2, N)] - t.H[y * N + Mod(x - 2, N)];
+            float gy = t.H[Mod(y + 2, N) * N + x] - t.H[Mod(y - 2, N) * N + x];
+            float nx = -gx * relief, ny = -gy * relief;
+            float len = (float)Math.Sqrt(nx * nx + ny * ny + 1);
+            nx /= len; ny /= len;
             float nz = (float)Math.Sqrt(Math.Max(0, 1 - nx * nx - ny * ny));
             normal[i * 4] = Byte(nz * 0.5f + 0.5f); normal[i * 4 + 1] = Byte(ny * 0.5f + 0.5f); normal[i * 4 + 2] = Byte(nx * 0.5f + 0.5f); normal[i * 4 + 3] = 255;
             byte h = Byte(t.H[i]);
@@ -694,54 +789,24 @@ public static class Paint {
 }
 '@
 
-# ---------------------------------------------------------------- il pacchetto
-$release = 'https://github.com/tenlyra-ai/aiboom-anime-cel-textures-2k-cc0/releases/download/v1.0.0'
-$groups = @{
-    '02' = @{ file = 'aiboom-anime-cel-2k-02_Shrine_Stone_Cobble-v1.0.0.zip'; sha = '37620c9cc6803693e90436ad1e5a59f7444d58d2858eca34c40df7ef67fc3c47' }
-    '03' = @{ file = 'aiboom-anime-cel-2k-03_Tatami_Temple_Wood-v1.0.0.zip'; sha = '061e06ce0643be5da3037b11e57379d162f83f90c971f794229ce4532148e5ec' }
-    '05' = @{ file = 'aiboom-anime-cel-2k-05_Roof_Tiles_Plaster-v1.0.0.zip'; sha = 'c77134a8a76ab387fc1ba82008abbc2c7a678021aff832a4762f8793a65997a5' }
-    '08' = @{ file = 'aiboom-anime-cel-2k-08_Town_Market_Runes-v1.0.0.zip'; sha = '800a468b4f2b63b35d8c0c93628a7cb7630f2e6f147b3252d65169bb16a11bdf' }
-}
-function Get-PackStem([string]$group, [string]$name) {
-    $info = $groups[$group]
-    $dir = Join-Path $Cache "g$group"
-    New-Item -ItemType Directory -Force $dir | Out-Null
-    $zip = Join-Path $dir 'gruppo.zip'
-    if (-not (Test-Path $zip) -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $info.sha) {
-        Write-Host "scarico $($info.file)..."
-        Invoke-WebRequest "$release/$($info.file)" -UserAgent 'asset-fetch/1.0' -OutFile $zip -TimeoutSec 1800 -UseBasicParsing
-        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $info.sha) { throw "SHA256 errato: $($info.file)" }
-    }
-    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-    try {
-        foreach ($map in 'albedo', 'normal', 'roughness') {
-            $wanted = "${name}_$map.png"   # solo i nomi attesi, in una cartella decisa qui
-            $entry = $archive.Entries | Where-Object Name -eq $wanted | Select-Object -First 1
-            if (-not $entry) { throw "manca $wanted nel pacchetto" }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dir $wanted), $true)
-        }
-    } finally { $archive.Dispose() }
-    return (Join-Path $dir $name)
-}
-
 # ---------------------------------------------------------------- cosa fare
 # photo = di quale foto prendere la luminosita (nessuna: la tinta la decide il gioco); relief/cavity = rilievo e fughe
 $list = [ordered]@{
     terra     = @{ make = { [Paint]::Terra() };     photo = 'soil';    gain = 1.0; relief = 3.0; cavity = 1.0 }
-    acciaio   = @{ make = { [Paint]::Acciaio() };   photo = '';        gain = 1.0; relief = 1.4; cavity = 0.4 }
+    acciaio   = @{ make = { [Paint]::Acciaio() };   photo = '';        target = 0.314; relief = 1.4; cavity = 0.4 }
     roccia    = @{ make = { [Paint]::Roccia() };    photo = 'rock';    gain = 1.0; relief = 4.5; cavity = 1.2 }
     lana      = @{ make = { [Paint]::Lana() };      photo = '';        gain = 1.0; relief = 1.5; cavity = 0.4 }
     lastroni  = @{ make = { [Paint]::Lastroni() };  photo = 'abbeyf';  gain = 1.05; relief = 3.5; cavity = 1.2 }
-    mattoni   = @{ pack = '08'; name = 'warm_bakery_cottage_brick'; contrast = 1.05; saturate = 0.86; target = 0.17; cavity = 0.9 }
-    ciottoli  = @{ pack = '02'; name = 'village_cobblestone_lane';  contrast = 1.1; saturate = 0.80; photo = 'courtf'; gain = 1.0; cavity = 1.1 }
-    conci     = @{ pack = '02'; name = 'ancient_temple_stone_blocks'; contrast = 1.25; saturate = 0.85; photo = 'ruin'; gain = 1.12; cavity = 1.1; tint = @(1.14, 1.0, 0.77) }
+    mattoni   = @{ make = { [Paint]::Mattoni() };   photo = '';        target = 0.17;  relief = 3.0; cavity = 0.9 }
+    ciottoli  = @{ make = { [Paint]::Ciottoli() };  photo = 'courtf';  gain = 1.0; relief = 4.0; cavity = 1.1 }
+    conci     = @{ make = { [Paint]::Conci() };     photo = 'ruin';    gain = 1.12; relief = 3.5; cavity = 1.1 }
     corteccia = @{ make = { [Paint]::Corteccia() }; photo = 'bark';    gain = 1.0; relief = 3.5; cavity = 1.1 }
-    assi      = @{ pack = '03'; name = 'aged_cedar_shrine_boarding'; contrast = 1.25; saturate = 0.95; photo = 'wood'; gain = 1.0; cavity = 0.9 }
+    assi      = @{ make = { [Paint]::Assi() };      photo = 'wood';    gain = 1.0; relief = 3.0; cavity = 0.9 }
     metallo   = @{ make = { [Paint]::Metallo() };   photo = '';        gain = 1.0; relief = 1.2; cavity = 0.3 }
     stoffa    = @{ make = { [Paint]::Stoffa() };    photo = '';        gain = 1.0; relief = 1.0; cavity = 0.3 }
     cuoio     = @{ make = { [Paint]::Cuoio() };     photo = '';        gain = 1.0; relief = 1.6; cavity = 0.5 }
     prato     = @{ make = { [Paint]::Prato() };     photo = 'soil';    gain = 1.35; relief = 2.0; cavity = 0.8 }
-    intonaco  = @{ pack = '05'; name = 'aged_ochre_cottage_stucco'; contrast = 1.7; saturate = 1.0; photo = ''; gain = 1.0; cavity = 0.3 }
+    intonaco  = @{ make = { [Paint]::Intonaco() };  photo = '';        target = 0.505; relief = 1.2; cavity = 0.3 }
     coppi     = @{ make = { [Paint]::Coppi() };     photo = 'roof';    gain = 1.1; relief = 4.0; cavity = 1.2 }
     marmo     = @{ make = { [Paint]::Marmo() };     photo = '';        gain = 1.0; relief = 2.0; cavity = 0.6 }
     selciato  = @{ make = { [Paint]::Selciato() };  photo = 'street';  gain = 1.05; relief = 3.5; cavity = 1.2 }
@@ -751,12 +816,10 @@ foreach ($key in $list.Keys) {
     if ($only.Count -and $only -notcontains $key) { continue }
     $item = $list[$key]
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    if ($item.pack) { $tex = [Paint]::Pack((Get-PackStem $item.pack $item.name), $item.contrast, $item.saturate); $relief = 0 }
-    else { $tex = & $item.make; $relief = $item.relief }
-    if ($item.tint) { [Paint]::Tint($tex, $item.tint[0], $item.tint[1], $item.tint[2]) }
+    $tex = & $item.make
     $target = [double]$item.target
     if ($item.photo) { $target = [Paint]::PhotoMean((Join-Path $photos "$($item.photo)\diff.jpg")) * $item.gain }
-    [Paint]::Save($tex, (Join-Path $out $key), $target, $relief, $item.cavity)
+    [Paint]::Save($tex, (Join-Path $out $key), $target, $item.relief, $item.cavity)
     Write-Host ("{0,-10} {1,6:N1} s" -f $key, $clock.Elapsed.TotalSeconds)
 }
 Write-Host 'Fatto.'

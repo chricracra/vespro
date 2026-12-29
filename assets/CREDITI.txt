@@ -29,11 +29,10 @@ sky/citadel.hdr : https://polyhaven.com/a/qwantani_sunset_puresky
 sky/dawn.hdr : https://polyhaven.com/a/qwantani_sunrise_puresky
 
 Texture dipinte del cartone (cartella textures_dipinte), rifatte con tools/dipingi-texture.ps1:
-  - conci, ciottoli, mattoni, assi, intonaco: dal pacchetto 'AI Boom anime cel textures 2K' (immagini generate con
-    un'AI, aiboom.ai), licenza CC0 1.0; colori e luminosita ritoccati, normali capovolte, altezze ricavate.
-    https://github.com/tenlyra-ai/aiboom-anime-cel-textures-2k-cc0
-  - tutte le altre (coppi, marmo, lastroni, selciato, prato, terra, roccia, corteccia, metallo, acciaio, lana,
-    stoffa, cuoio, asfalto): disegnate dallo script, parte del progetto.
+  - tutte disegnate dallo script, parte del progetto (GPL-3.0): conci, ciottoli, mattoni, assi, intonaco,
+    coppi, marmo, lastroni, selciato, prato, terra, roccia, corteccia, metallo, acciaio, lana, stoffa, cuoio,
+    asfalto. Fino al 29 dicembre 2026 le prime cinque venivano dal pacchetto CC0 'AI Boom anime cel textures 2K'
+    (generato con un'AI), oggi non piu usato.
 
 Corpi, vestiti, capelli, occhi e pelle (cartella chars) da MakeHuman - licenza CC0 1.0 (vedi chars/LICENSE.ASSETS.md).
   https://github.com/makehumancommunity/mpfb2  (corpo base, forme, pesi dello scheletro)

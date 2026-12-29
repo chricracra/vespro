@@ -23,8 +23,8 @@ Dopo la prova a mano dell'utente sono stati affrontati i cinque difetti segnalat
    `confronti_reale`, `prima_personaggi` e `dopo_personaggi`).
 4. **Effetti**: consegnata e pubblicata il 29 dicembre. Foto in `foto\tappa4\` (`confronti`,
    `confronti_reale`).
-5. Stile cartone (resta il predefinito, il realistico deve funzionare). Si inizia quando l'utente la
-   chiede.
+5. **Stile cartone**: consegnata il 29 dicembre, commit solo locale. Foto in `foto\tappa5\`
+   (`confronti`, una cartella per serie).
 
 Limite: 60 fps stabili a 2560×1440 (`--tempi`, a giochi chiusi). A ogni tappa `--test` e
 `--chiusura` senza errori, foto prima e dopo, commit locale.
@@ -48,8 +48,8 @@ Della tappa 3, da sapere:
 - Due serie di texture, 19 strati da 2048: foto (`assets\textures`, realistico) e dipinta
   (`assets\textures_dipinte`, cartone; tabella `kPaint` in `renderer.cpp`). In memoria sta solo quella
   in uso; il cambio di stile dal menu la ricarica in meno di un secondo.
-- La serie dipinta si rifà con `tools\dipingi-texture.ps1 -Cache <cartella vuota>` (scarica il
-  pacchetto CC0, generato con un'AI, e disegna il resto); `-Solo "conci,acciaio"` per pochi strati.
+- La serie dipinta si rifà con `tools\dipingi-texture.ps1` (tutta disegnata dallo script, niente da
+  scaricare); `-Solo "conci,acciaio"` per pochi strati.
 - I vestiti di MakeHuman nel cartone sono ridipinti sulla scheda all'avvio (`psPaint`); l'armatura ha
   bande di luce disegnate in `shaders.h`.
 - Tolte le scarpe `shoes05` e `shoes06` (imitavano marchi veri) e coperto il logo di MakeHuman.
@@ -71,6 +71,20 @@ Della tappa 4, da sapere:
 - Restano semplici: i riflessi dei lumi sull'Arno sono disegnati, non calcolati sulla scena; la scia di
   un fendente dall'alto, vista di fronte, è di taglio e quasi non si vede; le lucciole stanno solo su
   prati e rive.
+
+Della tappa 5, da sapere:
+
+- Tutto il cartone sta nei rami `toon` di `shaders.h` (`toonSky`, `toonLit`, `inkEdge`, la stampa in
+  `psComposite`, occhi e pelle in `psSkinTex`) e nella serie dipinta: il realistico non cambia (15 viste
+  uguali a prima, al più 1 livello su 255).
+- Occhi, sopracciglia e pelle si riconoscono dal percorso della texture (`SkinPartGpu::drawn`). I centri
+  delle iridi e il riquadro delle orbite sono coordinate della texture di MakeHuman.
+- Le texture tengono la luminosità media di prima, su cui sono tarate le tinte dei palazzi.
+- Tempi a 2560×1440: Borgo Stretto 9,2 ms a cartone e 10,3 realistico. In quattro misure di fila fatte
+  dopo aver scritto centinaia di foto il ricordo dei fuochi ha avuto un fotogramma da 12–20 ms; nelle
+  otto successive mai oltre 6,7. Causa non accertata (forse attività di sfondo di Windows).
+- Restano semplici: i volti da vicino hanno ancora la forma di prima (cambiano luce, occhi e segni); i
+  vestiti di MakeHuman hanno la ridipintura della tappa 3.
 
 ## Cosa resta
 

@@ -563,6 +563,186 @@ void cask(Shape& s) {
     s.part(MESH_BARREL, {0, 0.44f, 0}, {0.62f, 0.88f, 0.62f}, kMdWood * 1.5f, MAT_WOOD);
     for (float y : {0.16f, 0.72f}) s.part(MESH_CYL, {0, y, 0}, {0.60f, 0.045f, 0.60f}, kMdIron, MAT_METAL);
 }
+// ---------------------------------------------------------------- Gli ornamenti delle case
+
+// Bifora medievale per un vano 1,1 x 1,7: colonnina al centro e due archetti a sesto acuto.
+void bifora(Shape& s) {
+    for (float x : {-0.60f, 0.60f}) s.box({x, 0.85f, 0.012f}, {0.11f, 1.72f, 0.08f}, kMdMarble, MAT_MARBLE);
+    s.box({0, -0.055f, 0.06f}, {1.40f, 0.10f, 0.20f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 1.76f, 0.02f}, {1.32f, 0.11f, 0.09f}, kMdMarble, MAT_MARBLE);
+    for (float half : {-0.275f, 0.275f})   // il pieno sopra ogni archetto
+        for (int k = 0; k < 8; k++) {
+            const float x = -0.275f + 0.06875f * (k + 0.5f), y = 1.12f + 0.40f * std::pow(1.0f - std::fabs(x) / 0.275f, 0.62f);
+            s.box({half + x, (y + 1.71f) * 0.5f, -0.02f}, {0.071f, 1.71f - y, 0.07f}, kMdMarble, MAT_MARBLE);
+        }
+    s.part(MESH_CYL, {0, 0.58f, -0.02f}, {0.085f, 1.10f, 0.085f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 0.05f, -0.02f}, {0.14f, 0.08f, 0.12f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 1.16f, -0.02f}, {0.17f, 0.09f, 0.13f}, kMdMarble, MAT_MARBLE);
+    s.ball({0, 1.60f, 0.035f}, {0.20f, 0.20f, 0.05f}, kMdStone * 0.75f, MAT_MARBLE);   // il tondo nel mezzo
+    for (float x : {-0.522f, -0.04f, 0.04f, 0.522f}) s.box({x, 0.60f, -0.14f}, {0.04f, 1.20f, 0.04f}, kMdWood, MAT_WOOD);
+    for (float y : {0.035f, 0.66f}) s.box({0, y, -0.145f}, {1.08f, 0.04f, 0.035f}, kMdWood, MAT_WOOD);
+}
+
+// Arco di scarico a sesto acuto, di mattoni alternati: luce 1,4, freccia 0,85, imposta a y = 0.
+void brickArch(Shape& s) {
+    const float a = 0.70f, rise = 0.82f, c = (rise * rise - a * a) / (2 * a), r = a + c, end = std::atan2(rise, c);
+    const int parts = 9;
+    for (float side : {-1.0f, 1.0f})
+        for (int i = 0; i < parts; i++) {
+            const float t = end * (i + 0.5f) / parts;
+            const Vec3 p(side * (-c + r * std::cos(t)), r * std::sin(t), 0.028f);
+            const float dx = -side * std::sin(t), dy = std::cos(t);
+            const Vec3 tint = (i & 1) ? Vec3(0.66f, 0.30f, 0.20f) : Vec3(0.80f, 0.42f, 0.28f);
+            s.box(p, {r * end / parts * 0.93f, 0.17f, 0.06f}, tint, MAT_PLASTER, 0, 0, std::atan2(dy, dx));
+            s.box({side * (-c + (r + 0.12f) * std::cos(t)), (r + 0.12f) * std::sin(t), 0.035f}, {(r + 0.12f) * end / parts * 1.04f, 0.045f, 0.07f},
+                  kMdStone, MAT_MARBLE, 0, 0, std::atan2(dy, dx));
+        }
+}
+
+// Timpano triangolare sopra una finestra larga 1,1 (y = 0: il bordo alto del vano).
+void pedimentTri(Shape& s) {
+    s.box({0, 0.20f, 0.075f}, {1.56f, 0.08f, 0.19f}, kMdMarble, MAT_MARBLE);
+    for (float side : {-1.0f, 1.0f})
+        s.box({side * 0.38f, 0.40f, 0.075f}, {0.86f, 0.075f, 0.17f}, kMdMarble, MAT_MARBLE, 0, 0, -side * 0.45f);
+    for (int k = 0; k < 4; k++) s.box({0, 0.265f + 0.06f * k, 0.02f}, {1.16f - 0.29f * k, 0.062f, 0.06f}, kMdMarble * 0.82f, MAT_MARBLE);
+    for (float x : {-0.66f, 0.66f}) s.box({x, 0.08f, 0.055f}, {0.11f, 0.20f, 0.14f}, kMdMarble, MAT_MARBLE);
+}
+
+void pedimentArc(Shape& s) {
+    s.box({0, 0.20f, 0.075f}, {1.56f, 0.08f, 0.19f}, kMdMarble, MAT_MARBLE);
+    const float rx = 0.74f, ry = 0.36f;
+    for (int i = 0; i < 10; i++) {
+        const float a0 = PI * i / 10, a1 = PI * (i + 1) / 10;
+        const float x0 = std::cos(a0) * rx, y0 = std::sin(a0) * ry, x1 = std::cos(a1) * rx, y1 = std::sin(a1) * ry;
+        s.box({(x0 + x1) * 0.5f, 0.22f + (y0 + y1) * 0.5f, 0.075f},
+              {std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) + 0.02f, 0.075f, 0.17f}, kMdMarble, MAT_MARBLE, 0, 0, std::atan2(y1 - y0, x1 - x0));
+        s.box({(x0 + x1) * 0.5f, 0.22f + (y0 + y1) * 0.25f, 0.02f}, {std::fabs(x1 - x0) + 0.01f, maxf(0.01f, (y0 + y1) * 0.5f), 0.05f},
+              kMdMarble * 0.82f, MAT_MARBLE);
+    }
+    for (float x : {-0.66f, 0.66f}) s.box({x, 0.08f, 0.055f}, {0.11f, 0.20f, 0.14f}, kMdMarble, MAT_MARBLE);
+}
+
+void lintel(Shape& s) {   // il cappello piatto sopra le finestre signorili
+    s.box({0, 0.17f, 0.045f}, {1.30f, 0.16f, 0.09f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 0.29f, 0.085f}, {1.52f, 0.07f, 0.19f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 0.18f, 0.095f}, {0.16f, 0.21f, 0.06f}, kMdMarble * 0.86f, MAT_MARBLE);   // la chiave
+}
+
+// Bugne d'angolo, per tre metri d'altezza.
+void quoin(Shape& s) {
+    for (int k = 0; k < 9; k++)
+        s.box({0, 0.165f + 0.333f * k, 0.032f}, {(k & 1) ? 0.36f : 0.54f, 0.295f, 0.075f}, kMdStone * s.rng.range(0.94f, 1.12f), MAT_MARBLE);
+}
+
+// Lesena di pietra delle case-torri, alta 1 (la copia la allunga).
+void pier(Shape& s) {
+    s.box({0, 0.5f, 0.055f}, {0.44f, 1.0f, 0.13f}, {1, 1, 1}, MAT_RUIN);
+}
+
+void bracket(Shape& s) {   // mensola sotto il cornicione (y = 0: il suo filo alto)
+    s.box({0, -0.07f, 0.17f}, {0.15f, 0.14f, 0.34f}, kMdMarble, MAT_MARBLE);
+    s.box({0, -0.20f, 0.10f}, {0.13f, 0.14f, 0.20f}, kMdMarble * 0.9f, MAT_MARBLE);
+    s.ball({0, -0.28f, 0.07f}, {0.12f, 0.14f, 0.13f}, kMdMarble * 0.85f, MAT_MARBLE);
+}
+
+void dentils(Shape& s) {   // un metro e venti di dentelli
+    for (int k = 0; k < 6; k++) s.box({-0.5f + 0.2f * k, -0.06f, 0.11f}, {0.11f, 0.13f, 0.13f}, kMdMarble, MAT_MARBLE);
+    s.box({0, -0.155f, 0.05f}, {1.2f, 0.06f, 0.08f}, kMdMarble, MAT_MARBLE);
+}
+
+void rafters(Shape& s) {   // la gronda profonda di legno: un metro e venti di travetti
+    for (int k = 0; k < 4; k++) {
+        const float x = -0.45f + 0.3f * k;
+        s.box({x, -0.09f, 0.27f}, {0.11f, 0.14f, 0.66f}, kMdWood * 0.95f, MAT_WOOD);
+        s.box({x, -0.22f, 0.09f}, {0.10f, 0.13f, 0.24f}, kMdWood * 0.8f, MAT_WOOD);
+    }
+    s.box({0, 0.0f, 0.30f}, {1.22f, 0.04f, 0.72f}, kMdWood * 0.65f, MAT_WOOD);
+}
+
+void stemma(Shape& s) {   // uno scudo di pietra con la croce, centrato
+    s.box({0, 0.12f, 0.045f}, {0.62f, 0.50f, 0.08f}, kMdMarble, MAT_MARBLE);
+    s.box({0, -0.13f, 0.045f}, {0.44f, 0.44f, 0.075f}, kMdMarble, MAT_MARBLE, 0, 0, PI * 0.25f);
+    s.box({0, 0.04f, 0.092f}, {0.11f, 0.60f, 0.02f}, {0.62f, 0.08f, 0.07f}, MAT_GLOSS);
+    s.box({0, 0.12f, 0.093f}, {0.50f, 0.11f, 0.02f}, {0.62f, 0.08f, 0.07f}, MAT_GLOSS);
+    s.box({0, 0.41f, 0.06f}, {0.74f, 0.09f, 0.11f}, kMdGold, MAT_GOLD);
+    for (float x : {-0.25f, 0.0f, 0.25f}) s.ball({x, 0.51f, 0.06f}, {0.10f, 0.13f, 0.09f}, kMdGold, MAT_GOLD);
+}
+
+// L'orologio fermo alle 21:17 (la x locale va a sinistra per chi guarda).
+void wallClock(Shape& s) {
+    s.part(MESH_CYL, {0, 0, 0.045f}, {1.16f, 0.09f, 1.16f}, kMdStone, MAT_MARBLE, 0, PI * 0.5f);
+    s.part(MESH_CYL, {0, 0, 0.075f}, {0.92f, 0.07f, 0.92f}, {0.95f, 0.93f, 0.84f}, MAT_PLASTER, 0, PI * 0.5f);
+    for (int k = 0; k < 12; k++) {
+        const float a = TAU * k / 12;
+        s.box({std::sin(a) * 0.37f, std::cos(a) * 0.37f, 0.115f}, {0.035f, k % 3 ? 0.07f : 0.13f, 0.012f}, kMdIron, MAT_PLAIN, 0, 0, -a);
+    }
+    auto hand = [&](float turn, float len, float thick) {
+        const float a = turn * TAU, x = -std::sin(a), y = std::cos(a);
+        s.box({x * len * 0.5f, y * len * 0.5f, 0.125f}, {thick, len, 0.012f}, kMdIron, MAT_PLAIN, 0, 0, std::atan2(-x, y));
+    };
+    hand((9.0f + 17.0f / 60) / 12, 0.24f, 0.055f);
+    hand(17.0f / 60, 0.36f, 0.035f);
+    s.ball({0, 0, 0.13f}, {0.07f, 0.07f, 0.04f}, kMdGold, MAT_GOLD);
+}
+
+// Edicola votiva: nicchia col tettuccio, una figuretta col manto azzurro e il suo lume (la fiamma e una copia a parte).
+void shrine(Shape& s) {
+    s.box({0, 0.42f, 0.02f}, {0.66f, 0.86f, 0.05f}, {0.16f, 0.18f, 0.34f}, MAT_PLASTER);
+    for (float x : {-0.36f, 0.36f}) s.box({x, 0.42f, 0.09f}, {0.09f, 0.90f, 0.14f}, kMdMarble, MAT_MARBLE);
+    for (float side : {-1.0f, 1.0f}) s.box({side * 0.22f, 1.00f, 0.11f}, {0.55f, 0.08f, 0.22f}, kMdMarble, MAT_MARBLE, 0, 0, -side * 0.52f);
+    s.box({0, -0.05f, 0.14f}, {0.90f, 0.09f, 0.28f}, kMdMarble, MAT_MARBLE);
+    s.part(MESH_CONE, {0, 0.30f, 0.09f}, {0.34f, 0.52f, 0.16f}, {0.14f, 0.26f, 0.62f}, MAT_CLOTH);
+    s.ball({0, 0.60f, 0.10f}, {0.14f, 0.17f, 0.12f}, {0.86f, 0.68f, 0.55f}, MAT_PLASTER);
+    s.part(MESH_CYL, {0, 0.66f, 0.055f}, {0.30f, 0.02f, 0.30f}, kMdGold, MAT_GOLD, 0, PI * 0.5f);
+    s.part(MESH_CYL, {0.22f, 0.06f, 0.19f}, {0.07f, 0.13f, 0.07f}, {0.60f, 0.10f, 0.08f}, MAT_GLOSS);
+    for (float x : {-0.26f, -0.16f, -0.21f}) s.ball({x, 0.07f, 0.18f}, {0.09f, 0.08f, 0.08f}, {0.85f, 0.25f, 0.30f}, MAT_CLOTH);
+}
+
+// Persiane alla pisana: chiuse in alto, con lo sportello di sotto spinto in fuori (vano 1,1 x 1,7; la copia le tinge).
+void gelosia(Shape& s) {
+    const Vec3 white(1, 1, 1), dim(0.6f, 0.6f, 0.6f);
+    for (float cx : {-0.275f, 0.275f}) {
+        for (float x : {-0.24f, 0.24f}) s.box({cx + x, 1.25f, 0.015f}, {0.055f, 0.90f, 0.05f}, white, MAT_WOOD);
+        for (float y : {0.82f, 1.67f}) s.box({cx, y, 0.015f}, {0.50f, 0.075f, 0.05f}, white, MAT_WOOD);
+        for (int k = 0; k < 8; k++) s.box({cx, 0.91f + 0.095f * k, 0.012f}, {0.46f, 0.07f, 0.014f}, white, MAT_WOOD, 0, 0.55f);
+        s.box({cx, 1.25f, -0.012f}, {0.48f, 0.84f, 0.008f}, dim, MAT_WOOD);
+        // Lo sportello inclinato: la cerniera sta a y = 0,80.
+        const float tilt = 0.50f, co = std::cos(tilt), si = std::sin(tilt);
+        auto flap = [&](float x, float down, float w, float h, float off, const Vec3& tint) {
+            s.box({cx + x, 0.80f - down * co + off * si, 0.02f + down * si + off * co}, {w, h, 0.035f}, tint, MAT_WOOD, 0, -tilt);
+        };
+        for (float x : {-0.24f, 0.24f}) flap(x, 0.39f, 0.055f, 0.78f, 0, white);
+        for (float d : {0.035f, 0.755f}) flap(0, d, 0.50f, 0.07f, 0, white);
+        for (int k = 0; k < 6; k++) flap(0, 0.13f + 0.105f * k, 0.46f, 0.075f, -0.008f, white);
+        flap(0, 0.39f, 0.48f, 0.72f, -0.035f, dim);
+    }
+}
+
+// Un metro di balcone a balaustri di pietra (la copia lo allarga quanto la campata).
+void balustrade(Shape& s) {
+    s.box({0, -0.085f, 0.33f}, {1.01f, 0.15f, 0.70f}, kMdMarble, MAT_MARBLE);
+    s.box({0.44f, -0.23f, 0.16f}, {0.09f, 0.18f, 0.32f}, kMdStone, MAT_MARBLE);
+    for (int k = 0; k < 4; k++) {
+        const float x = -0.375f + 0.25f * k;
+        s.part(MESH_CYL, {x, 0.08f, 0.60f}, {0.055f, 0.16f, 0.085f}, kMdMarble, MAT_MARBLE);
+        s.ball({x, 0.30f, 0.60f}, {0.11f, 0.30f, 0.16f}, kMdMarble, MAT_MARBLE);
+        s.part(MESH_CYL, {x, 0.62f, 0.60f}, {0.045f, 0.42f, 0.070f}, kMdMarble, MAT_MARBLE);
+    }
+    s.box({0, 0.89f, 0.60f}, {1.01f, 0.11f, 0.17f}, kMdMarble, MAT_MARBLE);
+}
+
+// L'altana: la loggetta sul tetto (3 x 2,4; y = 0 sul filo di gronda).
+void altana(Shape& s) {
+    const Vec3 wall(1, 1, 1);
+    s.box({0, 0.35f, 0}, {3.0f, 1.0f, 2.4f}, wall, MAT_PLASTER);
+    for (float x : {-1.38f, -0.46f, 0.46f, 1.38f})
+        for (float z : {-1.08f, 1.08f}) s.box({x, 1.55f, z}, {0.20f, 1.42f, 0.20f}, wall, MAT_PLASTER);
+    for (float x : {-0.92f, 0.0f, 0.92f}) s.part(MESH_ARCH, {x, 1.86f, 1.08f}, {0.86f, 0.62f, 0.16f}, kMdMarble, MAT_MARBLE);
+    s.box({0, 2.38f, 0}, {3.04f, 0.20f, 2.44f}, wall, MAT_PLASTER);
+    for (float side : {-1.0f, 1.0f})
+        s.box({0, 2.78f, side * 0.72f}, {3.50f, 0.11f, 1.66f}, {0.92f, 0.82f, 0.74f}, MAT_ROOF, 0, side * 0.42f);
+    s.box({0, 3.14f, 0}, {3.52f, 0.13f, 0.22f}, {0.85f, 0.72f, 0.64f}, MAT_ROOF);
+}
 }  // namespace
 
 void buildModules(CityBuilder& b) {
@@ -750,4 +930,21 @@ void buildModules(CityBuilder& b) {
     street(MOD_SEAT, 76, seat, 80.0f);
     street(MOD_BIN, 77, bin, 70.0f);
     street(MOD_CASK, 78, cask, 70.0f);
+    // Gli ornamenti delle case compaiono insieme ai muri forati; lesene, gronde e altane restano piu a lungo.
+    street(MOD_BIFORA, 80, bifora, kNearRange);
+    street(MOD_ARCH_BRICK, 81, brickArch, kNearRange, false);
+    street(MOD_PEDIMENT_TRI, 82, pedimentTri, kNearRange);
+    street(MOD_PEDIMENT_ARC, 83, pedimentArc, kNearRange);
+    street(MOD_LINTEL, 84, lintel, kNearRange);
+    street(MOD_QUOIN, 85, quoin, 130.0f, false);
+    street(MOD_PIER, 86, pier, 130.0f);
+    street(MOD_BRACKET, 87, bracket, kNearRange);
+    street(MOD_DENTILS, 88, dentils, kNearRange, false);
+    street(MOD_RAFTERS, 89, rafters, 110.0f);
+    street(MOD_STEMMA, 90, stemma, kNearRange, false);
+    street(MOD_CLOCK, 91, wallClock, 120.0f, false);
+    street(MOD_SHRINE, 92, shrine, kNearRange);
+    street(MOD_GELOSIA, 93, gelosia, kNearRange);
+    street(MOD_BALUSTRADE, 94, balustrade, kNearRange);
+    street(MOD_ALTANA, 95, altana, 320.0f);
 }

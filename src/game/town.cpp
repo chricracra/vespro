@@ -31,7 +31,14 @@ float buildingHeight(const MapBuilding& b, int index) {
     return (p < 0.18f ? 7.65f : p < 0.66f ? 10.95f : p < 0.93f ? 14.25f : 17.55f) + r.range(-0.3f, 0.45f);
 }
 
+// Le famiglie di case (vedi facades.inl).
+enum Family { FAM_POPOLARE, FAM_MEDIEVALE, FAM_RINASCIMENTO, FAM_SIGNORILE };
+
 struct Style {
+    int family = FAM_POPOLARE, pediment = 0;   // timpani: 0 niente, 1 a triangolo, 2 ad arco, 3 alternati
+    bool arches = false, bifore = false, gelosie = false, rustic = false, longBalcony = false;
+    bool fixed = false;                         // colore deciso (il Palazzo Blu)
+    Vec3 trim = Vec3(1, 1, 1);                  // tinta di cornici e riquadri
     int mat = MAT_PLASTER, groundMat = MAT_PLASTER;
     Vec3 wall, ground, shutter, awning;
     float height = 10, ground_ = kGround, floorH = 3.3f, bay = 2.7f;
@@ -151,6 +158,8 @@ void classify(const Map& map, Edge& e) {
     e.facing = e.yard = true;
 }
 
+#include "facades.inl"
+
 struct Town {
     CityBuilder& b;
     World& w;
@@ -216,6 +225,7 @@ struct Town {
             s.wall = {0.54f, 0.66f, 0.78f};
             s.ground = s.wall * 0.9f;
             s.shutter = kTwShutter[3];
+            s.fixed = true;
         }
         return s;
     }
@@ -231,7 +241,8 @@ struct Town {
         const float bw = (e.len - 2 * margin) / bays;
         if (bw < 1.35f) return;
         const bool house = m.kind == 0;
-        const int balcony = e.facing && house && s.floors > 0 && r.f() < 0.35f ? r.irange(0, bays - 1) : -1;
+        int from = e.facing && house && s.floors > 0 && r.f() < 0.35f ? r.irange(0, bays - 1) : -1, to = from;
+        if (e.facing && house && s.longBalcony && s.floors > 1 && bays >= 3) from = bays / 2 - 1, to = from + 2;
         const float shopChance = e.yard ? 0.0f : e.commercial ? 0.82f : (e.lungarno ? 0.22f : 0.14f);
         for (int i = 0; i < bays; i++) {
             const float uc = margin + (i + 0.5f) * bw;
@@ -284,7 +295,7 @@ struct Town {
                 const bool attic = s.floors >= 3 && f == s.floors - 1;
                 const float tall = minf(attic ? 1.35f : 1.75f, s.floorH - 1.25f);
                 if (!e.facing && r.f() < 0.2f) continue;
-                if (f == 0 && i == balcony && s.floorH > 2.9f) add(OP_FRENCH, f + 1, ww, yb + 0.03f, yb + 2.55f);
+                if (f == 0 && i >= from && i <= to && s.floorH > 2.9f) add(OP_FRENCH, f + 1, ww, yb + 0.03f, yb + 2.55f);
                 else add(OP_WINDOW, f + 1, ww, yb + 0.85f, yb + 0.85f + tall);
             }
         }
@@ -308,6 +319,11 @@ struct Town {
                 if (u1 - u0 < 0.005f || v1 - v0 < 0.005f) return;
                 b.quad(e.at(u0, v0, depth), e.at(u1, v0, depth), e.at(u1, v1, depth), e.at(u0, v1, depth), {e.n.x, 0, e.n.z}, tint,
                        mat, lod);
+                if (row != 0 || !s.rustic || recess <= 0) return;
+                for (float y = 0.46f; y < v1 - 0.03f; y += 0.46f)   // i solchi del bugnato
+                    if (y > v0 + 0.03f)
+                        b.quad(e.at(u0, y - 0.028f, depth - 0.006f), e.at(u1, y - 0.028f, depth - 0.006f), e.at(u1, y + 0.028f, depth - 0.006f),
+                               e.at(u0, y + 0.028f, depth - 0.006f), {e.n.x, 0, e.n.z}, tint * 0.50f, mat, lod);
             };
             auto strip = [&](float u0, float u1, float v0, float v1) {
                 if (v0 >= passH || gaps.empty()) {
@@ -392,6 +408,8 @@ struct Town {
     // Cornici, persiane, porte e lumini: i pezzi ripetuti dei vani (si vedono solo da vicino).
     void fittings(const Edge& e, const Style& s, const std::vector<Opening>& list, float groundDepth) {
         const float yaw = e.yaw();
+        const int bays = std::max(1, (int)((e.len - 0.7f) / s.bay));
+        const float bw = (e.len - 0.7f) / bays;
         for (const Opening& o : list) {
             const float uc = (o.u0 + o.u1) * 0.5f, wide = o.u1 - o.u0, tall = o.v1 - o.v0;
             const float depth = o.row == 0 ? groundDepth : 0.0f;
@@ -400,10 +418,36 @@ struct Town {
             case OP_WINDOW:
             case OP_FRENCH: {
                 const Vec3 scale(wide / 1.1f, tall / 1.7f, 1);
-                b.copy(s.arched && o.row == 1 ? MOD_FRAME_ARCH : MOD_FRAME, sill, yaw, scale);
-                if (o.type == OP_FRENCH) b.copy(MOD_BALCONY, e.at(uc, o.v0 - 0.02f, depth), yaw, {1, 1, 1});
-                else if (o.closed) b.copy(MOD_SHUTTER_CLOSED, sill, yaw, scale, s.shutter);
-                else if (o.open) b.copy(MOD_SHUTTER_OPEN, sill, yaw, scale, s.shutter);
+                const bool bifora = s.bifore && o.row == 1 && o.type == OP_WINDOW && s.floors >= 2;
+                if (bifora) b.copy(MOD_BIFORA, sill, yaw, scale, {1.05f, 1.04f, 1.0f});
+                else b.copy(s.arched && o.row == 1 ? MOD_FRAME_ARCH : MOD_FRAME, sill, yaw, scale, s.trim);
+                if (o.type == OP_FRENCH) {
+                    if (s.longBalcony) {   // pezzi di un metro, che si toccano da una campata all'altra
+                        const int pieces = std::max(1, (int)(bw + 0.5f));
+                        const float step = bw / pieces;
+                        for (int k = 0; k < pieces; k++)
+                            b.copy(MOD_BALUSTRADE, e.at(uc - bw * 0.5f + (k + 0.5f) * step, o.v0 - 0.02f, depth), yaw, {step, 1, 1});
+                    } else {
+                        b.copy(MOD_BALCONY, e.at(uc, o.v0 - 0.02f, depth), yaw, {1, 1, 1});
+                    }
+                } else if (!bifora) {
+                    if (s.gelosie && (o.closed || (o.open && ((int)(o.u0 * 3.7f + o.v0) & 1)))) b.copy(MOD_GELOSIA, sill, yaw, scale, s.shutter);
+                    else if (o.closed) b.copy(MOD_SHUTTER_CLOSED, sill, yaw, scale, s.shutter);
+                    else if (o.open && s.family != FAM_MEDIEVALE) b.copy(MOD_SHUTTER_OPEN, sill, yaw, scale, s.shutter);
+                }
+                const bool pedimented = s.pediment && o.row == 1 && !bifora;
+                if (pedimented) {
+                    const bool curved = s.pediment == 2 || (s.pediment == 3 && ((int)(o.u0 / bw) & 1));
+                    b.copy(curved ? MOD_PEDIMENT_ARC : MOD_PEDIMENT_TRI, e.at(uc, o.v1 + (o.type == OP_FRENCH ? 0.0f : 0.02f), depth), yaw,
+                           {wide / 1.1f, 1, 1}, s.trim);
+                } else if ((s.family == FAM_SIGNORILE || s.family == FAM_RINASCIMENTO) && o.row >= 1 && !(s.arched && o.row == 1)) {
+                    b.copy(MOD_LINTEL, e.at(uc, o.v1 + 0.02f, depth), yaw, {wide / 1.1f, 1, 1}, s.trim);
+                }
+                if (s.arches && o.row >= 1) {   // l'arco di scarico, se c'e posto prima del piano di sopra
+                    const float room = minf(s.ground_ + o.row * s.floorH, s.height - 0.3f) - o.v1;
+                    if (room > 0.45f)
+                        b.copy(MOD_ARCH_BRICK, e.at(uc, o.v1 + 0.03f, depth), yaw, {(wide + 0.34f) / 1.4f, minf(1.0f, (room - 0.02f) / 1.0f), 1});
+                }
                 if (e.lungarno && o.type == OP_WINDOW) {
                     b.copy(MOD_LUMINARIA, sill, yaw, {scale.x, scale.y, 1});
                     b.copy(MOD_LUMINARIA_LIGHTS, sill, yaw, {scale.x, scale.y, 1}, {1, 1, 1}, 6.0f);
@@ -412,7 +456,7 @@ struct Town {
             }
             case OP_TALL: b.copy(MOD_FRAME_ARCH, sill, yaw, {wide / 1.1f, tall / 1.7f, 1}); break;
             case OP_SLIT: b.copy(MOD_FRAME, sill, yaw, {wide / 1.1f, tall / 1.7f, 1}, {0.85f, 0.8f, 0.75f}); break;
-            case OP_SMALL: b.copy(MOD_FRAME_SMALL, sill, yaw, {wide / 1.0f, tall / 1.3f, 1}); break;
+            case OP_SMALL: b.copy(MOD_FRAME_SMALL, sill, yaw, {wide / 1.0f, tall / 1.3f, 1}, s.trim); break;
             case OP_DOOR: b.copy(MOD_DOOR, sill, yaw, {wide / 1.4f, tall / 2.9f, 1}); break;
             case OP_SHOP:
                 b.copy(MOD_SHOP, sill, yaw, {wide / 2.2f, tall / 2.9f, 1});
@@ -425,13 +469,13 @@ struct Town {
     }
 
     // Oltre 85 m (l'altra riva) i pezzi spariscono: cornici e persiane restano disegnate, quattro quadrati per vano.
-    void farTrim(const Edge& e, const Style& s, const std::vector<Opening>& list, float groundDepth) {
+    void farTrim(const Edge& e, const Style& s, const std::vector<Opening>& list, float groundDepth, Lod lod = LOD_FAR) {
         const Vec3 n(e.n.x, 0, e.n.z);
         for (const Opening& o : list) {
             if (o.type != OP_WINDOW && o.type != OP_FRENCH && o.type != OP_SMALL) continue;
             const float d = (o.row == 0 ? groundDepth : 0.0f) - 0.03f;
             auto rect = [&](float u0, float u1, float v0, float v1, const Vec3& tint, int mat) {
-                b.quad(e.at(u0, v0, d), e.at(u1, v0, d), e.at(u1, v1, d), e.at(u0, v1, d), n, tint, mat, LOD_FAR);
+                b.quad(e.at(u0, v0, d), e.at(u1, v0, d), e.at(u1, v1, d), e.at(u0, v1, d), n, tint, mat, lod);
             };
             rect(o.u0 - 0.14f, o.u1 + 0.14f, o.v1, o.v1 + 0.15f, kTwStone, MAT_MARBLE);   // architrave
             rect(o.u0 - 0.17f, o.u1 + 0.17f, o.v0 - 0.12f, o.v0, kTwStone, MAT_MARBLE);   // davanzale
@@ -444,7 +488,7 @@ struct Town {
         }
         if (s.floors > 0)   // marcapiano
             b.quad(e.at(0, s.ground_ - 0.07f, -0.035f), e.at(e.len, s.ground_ - 0.07f, -0.035f), e.at(e.len, s.ground_ + 0.07f, -0.035f),
-                   e.at(0, s.ground_ + 0.07f, -0.035f), n, kTwStone, MAT_MARBLE, LOD_FAR);
+                   e.at(0, s.ground_ + 0.07f, -0.035f), n, kTwStone, MAT_MARBLE, lod);
     }
 
     // I lumini visti da lontano (dall'altra riva): punti di luce attorno alle finestre.
@@ -466,15 +510,27 @@ struct Town {
 
     void cornices(const Edge& e, const Style& s) {
         const float yaw = std::atan2(-e.dir.z, e.dir.x);
-        const Vec3 tint = s.mat == MAT_MARBLE ? kTwMarble : Vec3(0.83f, 0.79f, 0.70f);
-        b.block(e.at(e.len * 0.5f, s.height - 0.14f, -0.06f), {e.len + 0.16f, 0.22f, 0.24f}, tint, MAT_MARBLE, yaw, 0.05f);
+        const Vec3 tint = s.mat == MAT_MARBLE ? kTwMarble
+                          : s.family == FAM_RINASCIMENTO ? Vec3(0.60f, 0.59f, 0.56f)
+                          : s.family == FAM_SIGNORILE ? Vec3(0.96f, 0.94f, 0.87f) : Vec3(0.83f, 0.79f, 0.70f);
+        const bool wooden = s.family == FAM_MEDIEVALE && e.facing && e.len > 1.2f;
+        if (!wooden) b.block(e.at(e.len * 0.5f, s.height - 0.14f, -0.06f), {e.len + 0.16f, 0.22f, 0.24f}, tint, MAT_MARBLE, yaw, 0.05f);
         if (s.floors > 0)
-            b.block(e.at(e.len * 0.5f, s.ground_, -0.03f), {e.len + 0.04f, 0.13f, 0.13f}, tint, MAT_MARBLE, yaw, 0.03f, 0, 0, LOD_NEAR);
+            b.block(e.at(e.len * 0.5f, s.ground_, -0.03f), {e.len + 0.04f, 0.16f, 0.15f}, tint, MAT_MARBLE, yaw, 0.03f, 0, 0, LOD_NEAR);
+        if (e.facing && e.len > 1.2f) {
+            const int count = std::max(1, (int)(e.len / 1.2f + 0.5f));
+            const float step = e.len / count;
+            for (int i = 0; i < count; i++) {
+                const float u = (i + 0.5f) * step;
+                if (wooden) b.copy(MOD_RAFTERS, e.at(u, s.height - 0.02f), e.yaw(), {step / 1.2f, 1, 1});
+                else if (s.family == FAM_SIGNORILE) b.copy(MOD_DENTILS, e.at(u, s.height - 0.25f), e.yaw(), {step / 1.2f, 1, 1}, {1.14f, 1.12f, 1.05f});
+                else if (s.family == FAM_RINASCIMENTO) b.copy(MOD_BRACKET, e.at(u, s.height - 0.25f), e.yaw(), {1, 1, 1}, {0.70f, 0.71f, 0.72f});
+            }
+        }
         // Pluviale all'inizio della facciata.
         b.put(MESH_CYL, e.at(0.11f, s.height * 0.5f, -0.085f), {0.09f, s.height - 0.3f, 0.09f}, {0.34f, 0.25f, 0.19f}, MAT_METAL, 0,
               0, 0, LOD_NEAR);
     }
-
     void eaves(const Edge& e, const Style& s) {
         const int count = (int)(e.len / 1.2f + 0.5f);
         if (count < 1) return;
@@ -699,7 +755,9 @@ struct Town {
         float perimeter = 0;
         for (size_t i = 0; i < m.ring.size(); i++) perimeter += len2(m.ring[(i + 1) % m.ring.size()] - m.ring[i]);
         const float area = ringArea(m.ring), width = 2.0f * area / maxf(perimeter, 1.0f);
-        const Vec3 tint = b.shade(kTwRoofTint, 0.14f);
+        // Tetti di eta diverse: dal cotto nuovo a quello annerito.
+        static const Vec3 tiles[5] = {{0.92f, 0.82f, 0.74f}, {0.72f, 0.60f, 0.54f}, {0.84f, 0.66f, 0.52f}, {0.66f, 0.64f, 0.60f}, {1.02f, 0.90f, 0.76f}};
+        const Vec3 tint = b.shade(tiles[(int)(std::fabs(m.ring[0].x * 0.71f + m.ring[0].z * 1.37f)) % 5], 0.10f);
         if (m.holes.empty() && m.kind != 2 && width > 1.6f && m.ring.size() <= 24) {
             float d = clampf(width * 0.85f, 1.0f, 3.4f);
             for (int attempt = 0; attempt < 4; attempt++, d *= 0.66f) {
@@ -894,7 +952,11 @@ struct Town {
         b.place(c);
         Rng r((uint32_t)index * 747796405u + 2891336453u);
         r.f();
-        const Style s = style(m, index, r);
+        Style s = style(m, index, r);
+        // Le scelte delle case vengono da un generatore a parte: non spostano il resto.
+        Rng look((uint32_t)index * 2246822519u + 374761393u);
+        look.f();
+        if (m.kind == 0) dressHouse(s, false, false, look);
         const bool near_ = !b.current->distant;
         bool needDoor = true;
         std::vector<Opening> list;
@@ -908,55 +970,86 @@ struct Town {
         bool solid = near_;
         for (const P2& p : m.ring) solid = solid || b.playable(p, 2);
         std::vector<Side> sides;
+        Style house = s;
+        float left = 0;   // quanti metri di fronte restano alla casa di adesso
+        bool onRiver = false;
         auto ring = [&](const std::vector<P2>& points) {
             sides.clear();
             for (size_t i = 0; i < points.size(); i++) {
                 Edge e = makeEdge(points[i], points[(i + 1) % points.size()]);
                 if (e.len < 0.05f) continue;
                 if (near_) classify(map, e);
-                openings(e, m, index, s, r, needDoor, list);
-                if (s.floors == 0 && m.kind == 3) list.clear();
-                {
-                    // I voltoni di questa casa, piu i portici che attraversano i suoi muri di confine.
-                    std::vector<Passage> here = pass;
-                    std::vector<Passage> foreign = pass;   // per le collisioni il proprio portico non buca niente
-                    if (near_)
-                        for (const Passage& a : arcades)
-                            if (segDist(e.a, a.a, a.b) < e.len + 2.0f) {
-                                here.push_back(a);
-                                if (!m.contains((a.a + a.b) * 0.5f)) foreign.push_back(a);
-                            }
-                    findGaps(e, here, gaps);
-                    findGaps(e, foreign, solidGaps);
-                }
-                if (!gaps.empty())
-                    list.erase(std::remove_if(list.begin(), list.end(),
-                                              [&](const Opening& o) { return o.v0 < passH && inGaps(gaps, o.u0 - 0.3f, o.u1 + 0.3f); }),
-                               list.end());
+                // I voltoni di questa casa, piu i portici che attraversano i suoi muri di confine.
+                std::vector<Passage> here = pass;
+                std::vector<Passage> foreign = pass;   // per le collisioni il proprio portico non buca niente
+                if (near_)
+                    for (const Passage& a : arcades)
+                        if (segDist(e.a, a.a, a.b) < e.len + 2.0f) {
+                            here.push_back(a);
+                            if (!m.contains((a.a + a.b) * 0.5f)) foreign.push_back(a);
+                        }
+                findGaps(e, foreign, solidGaps);
                 const bool arcade = e.portico && s.floors > 0 && m.kind == 0;
+                const float back = arcade ? kPortico : 0.0f;
                 if (e.facing && near_) {
-                    // Due versioni: forata e con i pezzi da vicino, piatta da lontano.
-                    if (arcade) {
-                        for (Opening& o : list)
-                            if (o.row == 0) o.awning = false;
+                    // I fronti lunghi si dividono in case di dieci metri; i tagli non cadono mai dentro un voltone.
+                    findGaps(e, here, gaps);
+                    std::vector<float> cuts = {0.0f};
+                    if (m.kind == 0 && !arcade && e.len > 15.0f) {
+                        const int parts = (int)(e.len / 10.5f + 0.5f);
+                        for (int k = 1; k < parts; k++) {
+                            const float u = e.len * k / parts;
+                            if (!inGaps(gaps, u - 0.8f, u + 0.8f)) cuts.push_back(u);
+                        }
                     }
-                    facadeWall(e, s, list, 0.17f, arcade ? kPortico : 0.0f, LOD_NEAR, gaps, passH);
-                    facadeWall(e, s, list, 0.0f, arcade ? kPortico : 0.0f, LOD_FAR, gaps, passH);
-                    if (e.lungarno) farTrim(e, s, list, arcade ? kPortico : 0.0f);
-                    voltMouth(e, s, gaps, passH, arcade ? kPortico : 0.0f);
-                    fittings(e, s, list, arcade ? kPortico : 0.0f);
-                    if (!arcade && m.kind == 0) {
-                        Front front{e.a, e.dir, e.n, e.len, s.height, e.lungarno, {}};
-                        for (const Opening& o : list) front.holes.push_back({o.u0, o.u1, o.v0, o.v1, o.type, o.row});
-                        // i voltoni sono passaggi: niente manifesti nel vuoto e niente oggetti davanti
-                        for (const auto& gap : gaps) front.holes.push_back({gap.first, gap.second, 0.0f, passH, OP_DOOR, 0});
-                        b.fronts.push_back(front);
+                    cuts.push_back(e.len);
+                    for (size_t k = 0; k + 1 < cuts.size(); k++) {
+                        Edge part = e;
+                        part.a = e.a + e.dir * cuts[k];
+                        part.b = e.a + e.dir * cuts[k + 1];
+                        part.len = cuts[k + 1] - cuts[k];
+                        if (m.kind == 0) {
+                            if (left <= 0.0f || onRiver != e.lungarno) {
+                                house = s;
+                                dressHouse(house, e.lungarno, e.commercial, look);
+                                left = look.range(8.0f, 13.0f);
+                                onRiver = e.lungarno;
+                            }
+                            left -= part.len;
+                        } else {
+                            house = s;
+                        }
+                        openings(part, m, index, house, r, needDoor, list);
+                        if (house.floors == 0 && m.kind == 3) list.clear();
+                        findGaps(part, here, gaps);
+                        if (!gaps.empty())
+                            list.erase(std::remove_if(list.begin(), list.end(),
+                                                      [&](const Opening& o) { return o.v0 < passH && inGaps(gaps, o.u0 - 0.3f, o.u1 + 0.3f); }),
+                                       list.end());
+                        if (arcade)
+                            for (Opening& o : list)
+                                if (o.row == 0) o.awning = false;
+                        // Due versioni: forata e con i pezzi da vicino, piatta da lontano.
+                        facadeWall(part, house, list, 0.17f, back, LOD_NEAR, gaps, passH);
+                        facadeWall(part, house, list, 0.0f, back, LOD_FAR, gaps, passH);
+                        if (part.lungarno) farTrim(part, house, list, back);
+                        voltMouth(part, house, gaps, passH, back);
+                        fittings(part, house, list, back);
+                        if (!arcade && m.kind == 0) {
+                            Front front{part.a, part.dir, part.n, part.len, house.height, part.lungarno, {}};
+                            for (const Opening& o : list) front.holes.push_back({o.u0, o.u1, o.v0, o.v1, o.type, o.row});
+                            // i voltoni sono passaggi: niente manifesti nel vuoto e niente oggetti davanti
+                            for (const auto& gap : gaps) front.holes.push_back({gap.first, gap.second, 0.0f, passH, OP_DOOR, 0});
+                            b.fronts.push_back(front);
+                        }
+                        if (part.lungarno) farLumini(part, list);
+                        cornices(part, house);
+                        if (m.kind != 2) eaves(part, house);
+                        if (m.kind == 0) decorate(b, part, house, list, gaps, passH, arcade, look);
+                        if (arcade) portico(part, house, gaps);
                     }
-                    if (e.lungarno) farLumini(e, list);
-                    cornices(e, s);
-                    if (m.kind != 2) eaves(e, s);
+                    findGaps(e, here, gaps);
                     if (m.kind == 1) churchRelief(b, e.a, e.b, s.height, s.wall, s.mat);
-                    if (arcade) portico(e, s, gaps);
                     if (!arcade && m.kind == 0 && r.f() < 0.3f && s.ground_ > 3.4f) {
                         const float u = r.range(0.4f, maxf(0.41f, e.len - 0.4f));
                         const Vec3 p = e.at(u, inGaps(gaps, u - 0.4f, u + 0.4f) ? passH + 0.5f : 3.25f);
@@ -971,7 +1064,15 @@ struct Town {
                                    {e.n.x, 0, e.n.z}, kTwCandle, MAT_PLAIN, LOD_ALL, L_LUMINI);
                     if (e.lungarno && e.len > 4.0f) b.light(e.at(e.len * 0.5f, 5.5f, -2.0f), {1.9f, 1.1f, 0.46f}, 11.0f);
                 } else {
+                    openings(e, m, index, s, r, needDoor, list);
+                    if (s.floors == 0 && m.kind == 3) list.clear();
+                    findGaps(e, here, gaps);
+                    if (!gaps.empty())
+                        list.erase(std::remove_if(list.begin(), list.end(),
+                                                  [&](const Opening& o) { return o.v0 < passH && inGaps(gaps, o.u0 - 0.3f, o.u1 + 0.3f); }),
+                                   list.end());
                     facadeWall(e, s, list, 0.0f, 0.0f, LOD_ALL, gaps, passH);
+                    farTrim(e, s, list, 0.0f, LOD_ALL);   // anche i retri hanno davanzali e persiane: sopra i tetti si vedono
                     voltMouth(e, s, gaps, passH, 0.0f);
                 }
                 if (solid) sides.push_back({e, solidGaps, e.facing && arcade && near_ ? kPortico : 0.0f});
@@ -983,7 +1084,6 @@ struct Town {
         if (!pass.empty()) voltShell(m, s, pass, passH);
         roof(m, s);
     }
-
     // ------------------------------------------------------------ Suolo, acqua, ponti
     bool dry(const P2& p) const { return !map.inWater(p); }
 
